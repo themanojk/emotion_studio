@@ -4,6 +4,7 @@ speaker (one revision per clip), and later builds follow it."""
 
 from __future__ import annotations
 
+import logging
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -19,6 +20,8 @@ from ..db.repo import get_project, lock_project
 from .clips import require_writer
 
 NAME_MAX = 200
+
+logger = logging.getLogger(__name__)
 
 
 class SpeakerNotFoundError(LookupError):
@@ -123,6 +126,7 @@ def create(s: Session, tenant: Tenant, user: User | None, name: str, project: st
     speaker = Speaker(project_id=proj.id, key=f"speaker_{uuid4().hex}", name=name)
     s.add(speaker)
     s.flush()
+    logger.info("speaker %s %r created by %s", speaker.key, name, user.handle if user else "nobody")
     return speaker
 
 
@@ -147,8 +151,12 @@ def rename(s: Session, tenant: Tenant, user: User | None, speaker: Speaker, name
             raise SpeakerError(
                 f"{clash.key} is already called {clash.name!r}; if it is the same voice, merge them"
             )
+    old = speaker.name
     speaker.name = name
     s.flush()
+    logger.info(
+        "speaker %s renamed %r -> %r by %s", speaker.key, old, name, user.handle if user else "nobody"
+    )
     return speaker
 
 
@@ -183,4 +191,13 @@ def merge(s: Session, tenant: Tenant, user: User | None, speaker: Speaker, into:
         into.name, speaker.name = speaker.name, None
     speaker.merged_into_id = into.id
     s.flush()
+    logger.info(
+        "speaker %s (%s) merged into %s (%s) by %s: %d clips moved",
+        speaker.key,
+        speaker.name or into.name,
+        into.key,
+        into.name,
+        user.handle if user else "nobody",
+        moved,
+    )
     return moved

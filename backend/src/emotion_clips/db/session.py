@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from functools import cache
@@ -59,8 +60,36 @@ def _engine(url: str) -> Engine:
             cur.execute("PRAGMA foreign_keys=ON")
             cur.close()
 
+    _watch(engine)
     logger.debug("Database engine for %s", safe_url(url))
     return engine
+
+
+SLOW_QUERY_MS = 1000.0
+
+
+def _watch(engine: Engine) -> None:
+    """Count each statement's time into the current request's stats, and warn about slow ones."""
+    from ..core.logging import db_stats
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def _start(conn: Any, _cur: Any, _st: str, *_: Any) -> None:
+        conn.info.setdefault("t0", []).append(time.perf_counter())
+
+    @event.listens_for(engine, "after_cursor_execute")
+    def _end(conn: Any, cur: Any, statement: str, *_: Any) -> None:
+        starts = conn.info.get("t0")
+        if not starts:
+            return
+        ms = (time.perf_counter() - starts.pop()) * 1000
+        stats = db_stats.get()
+        if stats is not None:
+            stats["queries"] += 1
+            stats["ms"] += ms
+        if ms >= SLOW_QUERY_MS:
+            logger.warning(
+                "slow query (%.0f ms, %s rows): %s", ms, cur.rowcount, " ".join(statement.split())[:200]
+            )
 
 
 @contextmanager

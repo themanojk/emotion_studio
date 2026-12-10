@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -21,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from ..core.categories import Category, event_categories
 from ..core.errors import UserError
+from ..core.logging import bind_context, reset_context
 from ..core.media import local_media, signed_url, store_file
 from ..core.settings import get_settings
 from ..db import session_scope
@@ -176,6 +178,13 @@ def decide(s: Session, moment: Moment, user: User | None, decision: str) -> Mome
     moment.decided_at = None if undone else _now()
     moment.decision_reason = None if undone else "answered in the moments page"
     s.flush()
+    logger.info(
+        "moment %s at %.1f s: %s by %s",
+        moment.id,
+        moment.anchor_ms / 1000,
+        decision,
+        user.handle if user else "nobody",
+    )
     return moment
 
 
@@ -367,6 +376,23 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
     last = [0.0]
     shown: dict[str, Any] = {"step": "starting", "pct": 0}
     stop = threading.Event()
+    # every line the job logs says which run and recording it is about, and how long each stage took
+    ctx = bind_context(run=run_id, source=src.seq, job=_JOB_NAMES.get(kind, kind))
+    t0 = stage_t0 = time.perf_counter()
+    stage = [""]
+    logger.info("%s of %s started (run %s)", _JOB_NAMES.get(kind, kind), src.file_name, run_id)
+
+    def log_step(step: str, pct: int | None) -> None:
+        nonlocal stage_t0
+        # a stage is the step's words without its counts ("transcribing and cutting: 5 of 1220")
+        name = re.split(r"[:(\d]", step, maxsplit=1)[0].strip()
+        if name != stage[0]:
+            if stage[0]:
+                logger.info("stage %r took %.1f s", stage[0], time.perf_counter() - stage_t0)
+            stage[0], stage_t0 = name, time.perf_counter()
+            logger.info("%s%s", step, f" ({pct}%)" if pct is not None else "")
+        else:
+            logger.debug("%s%s", step, f" ({pct}%)" if pct is not None else "")
 
     def stamp() -> None:
         with session_scope() as s2:
@@ -375,6 +401,7 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
                 r.progress = {**shown, "at": _now().isoformat()}
 
     def report(step: str, pct: int | None = None, force: bool = False) -> None:
+        log_step(step, pct)
         shown.update(step=step, pct=pct)
         if not force and time.monotonic() - last[0] < 1.0:
             return
@@ -399,12 +426,13 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
         require_source_permission(src)
         yield run, src, reporter
     except Exception as e:
-        logger.exception("%s run %s failed", kind, run_id)
+        logger.exception("%s run %s failed after %.0f s", kind, run_id, time.perf_counter() - t0)
         stop.set()
         with session_scope() as s2:
             r = s2.get(Run, run_id)
             if r is not None:
                 finish_run(r, str(e)[:2000])
+        reset_context(ctx)
         raise
     stop.set()
     with session_scope() as s2:
@@ -413,6 +441,10 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
             r.progress = {"step": "done", "pct": 100}
             if r.status == RUNNING:
                 finish_run(r)
+    if stage[0]:
+        logger.info("stage %r took %.1f s", stage[0], time.perf_counter() - stage_t0)
+    logger.info("%s done in %.1f min", _JOB_NAMES.get(kind, kind), (time.perf_counter() - t0) / 60)
+    reset_context(ctx)
 
 
 def run_scan(run_id: int) -> None:

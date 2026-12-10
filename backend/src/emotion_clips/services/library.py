@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 import re
 import shutil
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -128,6 +129,14 @@ def save_upload(
             src.upload_speakers = speakers
             src.num_speakers = len(speakers)
             s.flush()
+        logger.info(
+            "upload %s (%.1f MB) by %s: %s as recording #%s",
+            name,
+            size / 1e6,
+            user.handle if user else "nobody",
+            "added" if created else "already in the library",
+            src.seq,
+        )
         return src, created
 
 
@@ -247,6 +256,12 @@ def set_source_speakers(
     )
     source.num_speakers = len(source.upload_speakers) or None
     s.flush()
+    logger.info(
+        "recording #%s speakers set to %s by %s",
+        source.seq,
+        [sp.name or sp.key for sp in source.upload_speakers],
+        user.handle if user else "nobody",
+    )
     return source
 
 
@@ -362,6 +377,14 @@ def create_export(
         )
     stamp = datetime.now(UTC).strftime("%Y-%m-%d-%H%M%S")
     out = get_settings().data / "exports" / f"{tenant.slug}-{proj.name}-{scope}{part}-{stamp}"
+    t0 = time.perf_counter()
+    logger.info(
+        "export %s started by %s (%s%s)",
+        out.name,
+        user.handle if user else "nobody",
+        scope,
+        f", {words}" if words else "",
+    )
     export_package(s, out, proj.name, tenant.slug, scope, make_zip=True, only=only)
     exp = s.scalar(select(Export).where(Export.path == str(out.resolve())).order_by(Export.id.desc()))
     if exp is None:
@@ -370,6 +393,7 @@ def create_export(
         zipped = out.parent / f"{out.name}.zip"
         exp.summary = {**exp.summary, "gcs_uri": store_file(zipped, f"tenants/{tenant.id}/exports")}
         s.flush()
+    logger.info("export %s done: %d clips in %.0f s", out.name, exp.clip_count, time.perf_counter() - t0)
     return exp
 
 

@@ -39,6 +39,10 @@ NOISY = (
 )
 
 
+# database work of the current request or job: {"queries": n, "ms": total}, see db/session.py
+db_stats: contextvars.ContextVar[dict[str, float] | None] = contextvars.ContextVar("db_stats", default=None)
+
+
 def bind_context(**fields: object) -> contextvars.Token[dict[str, object]]:
     """Like log_context, for code that cannot use a with-block. Undo with reset_context(token)."""
     return _context.set({**_context.get({}), **{k: v for k, v in fields.items() if v is not None}})
@@ -147,4 +151,7 @@ def setup_logging(
 
     for name in NOISY:  # third-party chatter only at WARNING, even with -v
         logging.getLogger(name).setLevel(logging.WARNING)
+    # the API logs every request itself (with user, timing and database work): uvicorn's own
+    # access line would only repeat it with less
+    logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
     logging.captureWarnings(True)

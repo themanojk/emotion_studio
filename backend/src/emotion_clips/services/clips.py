@@ -309,7 +309,11 @@ def apply_source_rights(
     source.rights_scope, source.rights_expiry = scope, expiry
     source.rights_set_by_id = user.id if user else None
     source.rights_set_at = datetime.now(UTC)
-    siblings = s.scalars(_queue_query(tenant, QueueFilter()).where(Clip.source_id == source.id)).all()
+    # loaded at once and written in one flush (see review.record_loads): a recording split into
+    # a thousand clips would otherwise take minutes of round trips
+    siblings = s.scalars(
+        _queue_query(tenant, QueueFilter()).where(Clip.source_id == source.id).options(*rv.record_loads())
+    ).all()
     changed = 0
     for c in siblings:
         same = (c.rights_status, c.rights_evidence_ref, c.rights_scope, c.rights_expiry) == (
@@ -319,8 +323,9 @@ def apply_source_rights(
             expiry,
         )
         if not same:
-            rv.set_rights(s, c, user, status, evidence_ref, scope, expiry)
+            rv.set_rights(s, c, user, status, evidence_ref, scope, expiry, batch=True)
             changed += 1
+    s.flush()
     logger.info(
         "Rights %s set on %d clip(s) of %s by %s",
         status,

@@ -4,6 +4,7 @@ and only in projects that turned automatic approval on, as the reviewer "auto"."
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -41,6 +42,9 @@ class Span:
     end_s: float
     intensity: str | None = None
     notes: str | None = None
+
+
+logger = logging.getLogger(__name__)
 
 
 def _now() -> datetime:
@@ -92,6 +96,14 @@ def revise(
     )
     change()
     clip.revision += 1
+    logger.log(
+        logging.DEBUG if batch else logging.INFO,
+        "clip %s revision %d by %s: %s",
+        clip.display_number,
+        clip.revision,
+        user.handle if user else "nobody",
+        note,
+    )
     if batch:
         clip.training_eligible = not problems(clip)
         return clip
@@ -272,9 +284,10 @@ def set_rights(
     evidence_ref: str | None = None,
     scope: str | None = None,
     expiry: str | None = None,
+    batch: bool = False,
 ) -> Clip:
     def change() -> None:
         clip.rights_status = status
         clip.rights_evidence_ref, clip.rights_scope, clip.rights_expiry = evidence_ref, scope, expiry
 
-    return revise(s, clip, user, "rights", change)
+    return revise(s, clip, user, "rights", change, batch)
