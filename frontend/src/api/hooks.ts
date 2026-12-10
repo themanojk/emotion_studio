@@ -1,16 +1,41 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "./client";
 import type { components } from "./schema";
 
-export type DatasetStats = components["schemas"]["DatasetStats"];
-export type Source = components["schemas"]["SourceOut"];
+type Schemas = components["schemas"];
+export type DatasetStats = Schemas["DatasetStats"];
+export type Source = Schemas["SourceOut"];
+export type User = Schemas["UserOut"];
+export type ClipSummary = Schemas["ClipSummary"];
+export type ClipDetail = Schemas["ClipDetail"];
+export type ClipRecord = Schemas["Record"];
+export type SpanIn = Schemas["SpanIn"];
+export type ReviewStatus = Schemas["ReviewEdit"]["status"];
 
-async function unwrap<T>(p: Promise<{ data?: T; error?: unknown }>): Promise<T> {
-  const { data, error } = await p;
+/** An API error with its HTTP status, so pages can tell "changed elsewhere" (409) apart. */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+type Result<T> = { data?: T; error?: unknown; response: Response };
+
+async function unwrap<T>(p: Promise<Result<T>>): Promise<T> {
+  const { data, error, response } = await p;
   if (error !== undefined || data === undefined) {
-    const detail = (error as { detail?: string } | undefined)?.detail;
-    throw new Error(detail ?? "Request failed");
+    const detail = (error as { detail?: unknown } | undefined)?.detail;
+    const message =
+      typeof detail === "string"
+        ? detail
+        : Array.isArray(detail)
+          ? detail.map((d: { msg?: string }) => d.msg ?? "invalid value").join("; ")
+          : "Request failed";
+    throw new ApiError(message, response.status);
   }
   return data;
 }
@@ -26,5 +51,91 @@ export function useSources() {
   return useQuery({
     queryKey: ["sources"],
     queryFn: () => unwrap(api.GET("/api/v1/sources")),
+  });
+}
+
+export function useUsers() {
+  return useQuery({
+    queryKey: ["users"],
+    queryFn: () => unwrap(api.GET("/api/v1/users")),
+    staleTime: Infinity,
+  });
+}
+
+/** Queue filter, shared by the queue and the clip page (for previous / next). */
+export type ClipFilter = {
+  status?: ReviewStatus;
+  has_suggestion?: boolean;
+};
+
+export function useClips(filter: ClipFilter) {
+  return useQuery({
+    queryKey: ["clips", filter],
+    queryFn: () =>
+      unwrap(api.GET("/api/v1/clips", { params: { query: { ...filter, limit: 500 } } })),
+  });
+}
+
+export function useClip(clipId: number, filter: ClipFilter) {
+  return useQuery({
+    queryKey: ["clip", clipId, filter],
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/clips/{clip_id}", {
+          params: { path: { clip_id: clipId }, query: filter },
+        }),
+      ),
+  });
+}
+
+type Bodies = {
+  spans: Schemas["SpansEdit"];
+  transcript: Schemas["TranscriptEdit"];
+  speaker: Schemas["SpeakerEdit"];
+  quality: Schemas["QualityEdit"];
+  rights: Schemas["RightsEdit"];
+  review: Schemas["ReviewEdit"];
+};
+
+function put<K extends keyof Bodies>(part: K, clipId: number, body: Bodies[K]) {
+  const path = { params: { path: { clip_id: clipId } } };
+  switch (part) {
+    case "spans":
+      return api.PUT("/api/v1/clips/{clip_id}/spans", { ...path, body: body as Bodies["spans"] });
+    case "transcript":
+      return api.PUT("/api/v1/clips/{clip_id}/transcript", {
+        ...path,
+        body: body as Bodies["transcript"],
+      });
+    case "speaker":
+      return api.PUT("/api/v1/clips/{clip_id}/speaker", {
+        ...path,
+        body: body as Bodies["speaker"],
+      });
+    case "quality":
+      return api.PUT("/api/v1/clips/{clip_id}/quality", {
+        ...path,
+        body: body as Bodies["quality"],
+      });
+    case "rights":
+      return api.PUT("/api/v1/clips/{clip_id}/rights", { ...path, body: body as Bodies["rights"] });
+    default:
+      return api.PUT("/api/v1/clips/{clip_id}/review", { ...path, body: body as Bodies["review"] });
+  }
+}
+
+/** Save one part of a clip's review. The answer is the updated clip, which replaces the cached
+ * one; the queue and the dashboard numbers are refreshed. */
+export function useClipEdit<K extends keyof Bodies>(part: K, clipId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Bodies[K]) => unwrap<ClipDetail>(put(part, clipId, body)),
+    onSuccess: (clip) => {
+      qc.setQueriesData<ClipDetail>({ queryKey: ["clip", clipId] }, (old) =>
+        old ? { ...clip, prev_id: old.prev_id, next_id: old.next_id } : clip,
+      );
+      void qc.invalidateQueries({ queryKey: ["clips"] });
+      void qc.invalidateQueries({ queryKey: ["stats"] });
+    },
   });
 }

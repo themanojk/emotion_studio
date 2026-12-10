@@ -1,5 +1,7 @@
 import { NavLink, Outlet } from "react-router";
 
+import { ReviewerPicker } from "./ReviewerPicker";
+
 const NAV = [
   { to: "/", label: "Dashboard" },
   { to: "/library", label: "Library" },
@@ -13,7 +15,7 @@ export function Layout() {
   return (
     <div className="min-h-screen bg-neutral-50 text-neutral-900">
       <header className="border-b border-neutral-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center gap-8 px-6 py-3">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 gap-y-2 px-6 py-3">
           <span className="font-semibold">Emotion Clip Studio</span>
           <nav aria-label="Main" className="flex gap-1">
             {NAV.map((item) => (
@@ -29,6 +31,7 @@ export function Layout() {
               </NavLink>
             ))}
           </nav>
+          <ReviewerPicker />
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-6 py-8">
