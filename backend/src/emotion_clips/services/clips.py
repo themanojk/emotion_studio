@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -235,7 +236,29 @@ def set_recording_rights(
     (each clip gets its own revision). Clips that already carry exactly these rights are left
     alone. Returns how many clips changed."""
     require_writer(user)
-    siblings = s.scalars(_queue_query(tenant, QueueFilter()).where(Clip.source_id == clip.source_id)).all()
+    return apply_source_rights(s, tenant, clip.source, user, status, evidence_ref, scope, expiry)
+
+
+def apply_source_rights(
+    s: Session,
+    tenant: Tenant,
+    source: Source,
+    user: User | None,
+    status: str,
+    evidence_ref: str | None,
+    scope: str | None,
+    expiry: str | None,
+) -> int:
+    """Record the rights decision on the recording and copy it to each of its clips (a revision
+    per changed clip). Clips built later take it from the recording. Returns clips changed."""
+    require_writer(user)
+    if status not in ("pending", "approved", "rejected"):
+        raise ReviewError("rights status must be pending, approved or rejected")
+    source.rights_status, source.rights_evidence_ref = status, evidence_ref
+    source.rights_scope, source.rights_expiry = scope, expiry
+    source.rights_set_by_id = user.id if user else None
+    source.rights_set_at = datetime.now(UTC)
+    siblings = s.scalars(_queue_query(tenant, QueueFilter()).where(Clip.source_id == source.id)).all()
     changed = 0
     for c in siblings:
         same = (c.rights_status, c.rights_evidence_ref, c.rights_scope, c.rights_expiry) == (
@@ -251,7 +274,7 @@ def set_recording_rights(
         "Rights %s set on %d clip(s) of %s by %s",
         status,
         changed,
-        clip.source.file_name,
+        source.file_name,
         user.handle if user else "-",
     )
     return changed

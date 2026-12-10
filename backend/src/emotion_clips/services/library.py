@@ -19,7 +19,7 @@ from ..dataset.package import SCOPES, export_package, project_clips
 from ..db.models import Export, Project, Source, Tenant, User
 from ..db.repo import add_source, file_sha256, get_project
 from ..pipeline.audio import AUDIO_EXTS
-from .clips import ClipNotFoundError, require_writer
+from .clips import ClipNotFoundError, apply_source_rights, require_writer
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +42,8 @@ def save_upload(
     file_name: str,
     stream: BinaryIO,
     project: str | None = None,
+    permission: bool = False,
+    evidence_ref: str | None = None,
 ) -> tuple[Source, bool]:
     """Copy an uploaded recording into <data>/sources/ and register it. The same audio uploaded
     again is recognised by its hash and not added twice. Returns (source, created)."""
@@ -65,6 +67,9 @@ def save_upload(
         tmp.unlink(missing_ok=True)
     proj = get_project(s, project or "default", tenant.slug)
     src, created = add_source(s, dest, proj.name, tenant=tenant.slug)
+    if permission and src.rights_status != "approved":
+        # the uploader confirms, for this recording, that it may be used for TTS training
+        apply_source_rights(s, tenant, src, user, "approved", evidence_ref or None, None, None)
     logger.info("Upload %s -> source #%s (%s)", name, src.id, "new" if created else "already known")
     return src, created
 

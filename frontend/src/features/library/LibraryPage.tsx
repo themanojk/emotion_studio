@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/table";
 import { hhmmss } from "@/lib/format";
 
+import { RightsCell } from "./RightsCell";
 import { UploadButton } from "./UploadButton";
 
 /** The recordings the studio knows about. */
@@ -45,6 +46,7 @@ export function LibraryPage() {
                   <TableHead>File</TableHead>
                   <TableHead>Length</TableHead>
                   <TableHead>Licence</TableHead>
+                  <TableHead>Rights</TableHead>
                   <TableHead>Added</TableHead>
                   <TableHead className="pr-4 text-right">
                     <span className="sr-only">Actions</span>
@@ -62,6 +64,9 @@ export function LibraryPage() {
                       {s.duration_s == null ? "?" : hhmmss(s.duration_s)}
                     </TableCell>
                     <TableCell className="text-muted-foreground">{s.licence_note}</TableCell>
+                    <TableCell>
+                      <RightsCell source={s} />
+                    </TableCell>
                     <TableCell className="text-muted-foreground">
                       {new Date(s.added_at).toLocaleDateString()}
                     </TableCell>

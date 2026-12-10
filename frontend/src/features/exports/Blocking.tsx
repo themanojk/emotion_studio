@@ -6,8 +6,8 @@ type Props = { blocking: Record<string, number> };
 const HELP: Record<string, { say: string; to: string; where: string }> = {
   "rights not approved": {
     say: "rights for the recording are not set",
-    to: "/review?status=all",
-    where: "open any of its clips → Rights → Save for the recording (once covers all its clips)",
+    to: "/library",
+    where: "Library → Approve rights on the recording (once covers all its clips)",
   },
   "expressive span needs a second listener": {
     say: "a second, different listener has not confirmed the laughter",

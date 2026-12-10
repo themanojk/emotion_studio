@@ -290,6 +290,9 @@ def record_build(
             c.uid, c.start_s, c.end_s = uid, start, end
             counts["updated"] += 1
         claimed.append(c)
+        # rights were decided for the recording, by a person: the clip carries that decision
+        c.rights_status, c.rights_evidence_ref = source.rights_status, source.rights_evidence_ref
+        c.rights_scope, c.rights_expiry = source.rights_scope, source.rights_expiry
         wav_rel, archive_rel = package_paths(f"{source.seq}-{c.seq}")
         x = extract(native, start, end, lib / wav_rel, lib / archive_rel)
         c.run_id = run_id

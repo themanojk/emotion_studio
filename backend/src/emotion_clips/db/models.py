@@ -143,6 +143,16 @@ class Source(Base):
     size_bytes: Mapped[int | None] = mapped_column(Integer)
     licence_note: Mapped[str] = mapped_column(String(200), default="own recording")
     num_speakers: Mapped[int | None] = mapped_column(Integer)  # if known (1 = skip diarization)
+    # permission to use the recording, decided once by a person for all its clips (each clip
+    # carries a copy in its own rights fields, as the contract record needs)
+    rights_status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
+    rights_evidence_ref: Mapped[str | None] = mapped_column(String(300))
+    rights_scope: Mapped[str | None] = mapped_column(Text)
+    rights_expiry: Mapped[str | None] = mapped_column(String(30))  # ISO date
+    rights_set_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", name="fk_sources_rights_set_by")
+    )
+    rights_set_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     project: Mapped[Project] = relationship(back_populates="sources")
     moments: Mapped[list[Moment]] = relationship(back_populates="source")

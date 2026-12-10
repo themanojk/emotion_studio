@@ -454,6 +454,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources/{source_id}/rights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Source Rights
+         * @description Permission to use a recording: saved on the recording and copied to all its clips.
+         */
+        put: operations["set_source_rights_api_v1_sources__source_id__rights_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -524,6 +544,17 @@ export interface components {
              * @description a recording: wav, mp3, m4a, flac, ...
              */
             file: string;
+            /**
+             * Permission
+             * @description the uploader confirms the recording may be used for TTS training
+             * @default false
+             */
+            permission: boolean;
+            /**
+             * Evidence Ref
+             * @description permission record reference
+             */
+            evidence_ref?: string | null;
         };
         /**
          * ClipDetail
@@ -1068,6 +1099,36 @@ export interface components {
              * Format: date-time
              */
             added_at: string;
+            /**
+             * Rights Status
+             * @enum {string}
+             */
+            rights_status: "pending" | "approved" | "rejected";
+            /** Rights Evidence Ref */
+            rights_evidence_ref: string | null;
+        };
+        /**
+         * SourceRightsEdit
+         * @description Permission to use a recording, for all its clips (now and built later).
+         */
+        SourceRightsEdit: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "approved" | "rejected";
+            /** Evidence Ref */
+            evidence_ref?: string | null;
+            /** Permitted Scope */
+            permitted_scope?: string | null;
+            /** Expiry */
+            expiry?: string | null;
+        };
+        /** SourceRightsResult */
+        SourceRightsResult: {
+            source: components["schemas"]["SourceOut"];
+            /** Clips Changed */
+            clips_changed: number;
         };
         /** SpanIn */
         SpanIn: {
@@ -2044,6 +2105,45 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_source_rights_api_v1_sources__source_id__rights_put: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path: {
+                source_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceRightsEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceRightsResult"];
+                };
             };
             /** @description Validation Error */
             422: {

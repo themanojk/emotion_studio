@@ -247,14 +247,15 @@ export type ExportScope = Schemas["ExportCreate"]["scope"];
 export function useUpload() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (file: File) =>
+    mutationFn: ({ file, permission }: { file: File; permission: boolean }) =>
       unwrap(
         api.POST("/api/v1/sources", {
           // the generated type says string; the form carries the File itself
-          body: { file: file as unknown as string },
+          body: { file: file as unknown as string, permission },
           bodySerializer: (b) => {
             const form = new FormData();
             form.append("file", b.file as unknown as File);
+            form.append("permission", String(b.permission ?? false));
             return form;
           },
         }),
@@ -280,5 +281,23 @@ export function useCreateExport() {
   return useMutation({
     mutationFn: (scope: ExportScope) => unwrap(api.POST("/api/v1/exports", { body: { scope } })),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["exports"] }),
+  });
+}
+
+/** Rights for a whole recording: saved on it and copied to all its clips. */
+export function useSourceRights() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: number } & Schemas["SourceRightsEdit"]) =>
+      unwrap(
+        api.PUT("/api/v1/sources/{source_id}/rights", {
+          params: { path: { source_id: id } },
+          body,
+        }),
+      ),
+    onSuccess: () => {
+      for (const key of ["sources", "clip", "clips", "stats", "exports"])
+        void qc.invalidateQueries({ queryKey: [key] });
+    },
   });
 }

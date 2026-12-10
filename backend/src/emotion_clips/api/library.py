@@ -6,7 +6,7 @@ import contextlib
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, File, Header, UploadFile
+from fastapi import APIRouter, File, Form, Header, UploadFile
 from fastapi.responses import FileResponse
 
 from ..db.models import Export
@@ -16,7 +16,15 @@ from ..services import library as svc
 from ..services import moments as moment_svc
 from .deps import SessionDep
 from .moments import EnqueueDep, run_out
-from .schemas import ExportCreate, ExportOut, ExportsPage, SourceOut, UploadResult
+from .schemas import (
+    ExportCreate,
+    ExportOut,
+    ExportsPage,
+    SourceOut,
+    SourceRightsEdit,
+    SourceRightsResult,
+    UploadResult,
+)
 
 router = APIRouter(prefix="/api/v1")
 
@@ -28,13 +36,19 @@ def upload_source(
     s: SessionDep,
     enqueue: EnqueueDep,
     file: Annotated[UploadFile, File(description="a recording: wav, mp3, m4a, flac, ...")],
+    permission: Annotated[
+        bool, Form(description="the uploader confirms the recording may be used for TTS training")
+    ] = False,
+    evidence_ref: Annotated[str | None, Form(description="permission record reference")] = None,
     x_user: UserHandle = None,
     tenant: str | None = None,
 ) -> UploadResult:
     """Add a recording to the library and queue its scan for laughter."""
     t = get_tenant(s, tenant)
     user = clip_svc.resolve_user(s, t, x_user)
-    src, created = svc.save_upload(s, t, user, file.filename or "recording", file.file)
+    src, created = svc.save_upload(
+        s, t, user, file.filename or "recording", file.file, None, permission, evidence_ref
+    )
     scan = None
     if created:  # the same audio again keeps its moments and answers; scan it from its page
         # a scan that can't be queued (no Redis) shows as failed on the recording's page, with
@@ -84,3 +98,22 @@ def download_export(export_id: int, s: SessionDep, tenant: str | None = None) ->
     """The export as one ZIP."""
     z = svc.zip_path(s, get_tenant(s, tenant), export_id)
     return FileResponse(z, media_type="application/zip", filename=z.name)
+
+
+@router.put("/sources/{source_id}/rights", response_model=SourceRightsResult, tags=["sources"])
+def set_source_rights(
+    source_id: int,
+    body: SourceRightsEdit,
+    s: SessionDep,
+    x_user: UserHandle = None,
+    tenant: str | None = None,
+) -> SourceRightsResult:
+    """Permission to use a recording: saved on the recording and copied to all its clips."""
+    t = get_tenant(s, tenant)
+    src = moment_svc.get_source(s, t, source_id)
+    user = clip_svc.resolve_user(s, t, x_user)
+    expiry = body.expiry.isoformat() if body.expiry else None
+    n = clip_svc.apply_source_rights(
+        s, t, src, user, body.status, body.evidence_ref, body.permitted_scope, expiry
+    )
+    return SourceRightsResult(source=SourceOut.model_validate(src), clips_changed=n)

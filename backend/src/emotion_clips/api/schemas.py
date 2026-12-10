@@ -53,6 +53,8 @@ class SourceOut(BaseModel):
     licence_note: str
     num_speakers: int | None
     added_at: datetime
+    rights_status: Literal["pending", "approved", "rejected"]
+    rights_evidence_ref: str | None
 
 
 class ErrorOut(BaseModel):
@@ -268,3 +270,17 @@ class ExportsPage(BaseModel):
 
 class ExportCreate(BaseModel):
     scope: Literal["eligible", "approved", "all"] = "eligible"
+
+
+class SourceRightsEdit(BaseModel):
+    """Permission to use a recording, for all its clips (now and built later)."""
+
+    status: Literal["pending", "approved", "rejected"]
+    evidence_ref: str | None = None
+    permitted_scope: str | None = None
+    expiry: date | None = None
+
+
+class SourceRightsResult(BaseModel):
+    source: SourceOut
+    clips_changed: int

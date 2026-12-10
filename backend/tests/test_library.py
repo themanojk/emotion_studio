@@ -58,3 +58,49 @@ def test_export_scopes_and_download(api, url, tmp_path):  # noqa: F811
     assert any(n.startswith("annotations/") for n in names) and any(n.endswith("-24k.wav") for n in names)
     assert [e["id"] for e in api.get("/api/v1/exports").json()["exports"]] == [exp["id"]]
     assert api.get("/api/v1/exports/999/download").status_code == 404
+
+
+def test_rights_once_per_recording(api, url, tmp_path):  # noqa: F811
+    # confirmed at upload: the recording carries it
+    wav = make_wav(tmp_path / "in.wav", seconds=3).read_bytes()
+    r = api.post(
+        "/api/v1/sources",
+        files={"file": ("ok.wav", wav, "audio/wav")},
+        data={"permission": "true", "evidence_ref": "perm-42"},
+        headers=MK,
+    ).json()
+    assert r["source"]["rights_status"] == "approved" and r["source"]["rights_evidence_ref"] == "perm-42"
+
+    # one call sets them for a recording's clips, and clips built later take them over
+    built(url, tmp_path)
+    with session_scope(url) as s:
+        src_id = s.scalar(select(Clip.source_id))
+    res = api.put(
+        f"/api/v1/sources/{src_id}/rights", json={"status": "approved", "evidence_ref": "p-1"}, headers=MK
+    )
+    assert res.status_code == 200 and res.json()["clips_changed"] == 3
+    assert {
+        c["record"]["rights"]["status"] for c in (api.get(f"/api/v1/clips/{i}").json() for i in (1, 2, 3))
+    } == {"approved"}
+    assert (
+        api.put(f"/api/v1/sources/{src_id}/rights", json={"status": "approved"}, headers=VIEWER).status_code
+        == 403
+    )
+
+    from emotion_clips.db.ingest import record_build
+    from emotion_clips.db.models import Source
+    from emotion_clips.db.repo import start_run
+    from test_ingest import ROWS, write_build
+
+    with session_scope(url) as s:
+        src = s.get(Source, src_id)
+        for c in s.scalars(select(Clip).where(Clip.source_id == src_id)):
+            s.delete(c)
+        s.flush()
+        write_build(tmp_path / "again", "talk.wav")
+        record_build(s, src, tmp_path / "again", "talk.wav", start_run(s, "build", src).id)
+        rights = {
+            (c.rights_status, c.rights_evidence_ref)
+            for c in s.scalars(select(Clip).where(Clip.source_id == src_id))
+        }
+    assert rights == {("approved", "p-1")} and ROWS
