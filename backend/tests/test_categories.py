@@ -10,7 +10,7 @@ def test_shipped_catalogue_has_laugh_only_enabled():
     assert "laugh" in cats
     laugh = get_category("laugh")
     assert laugh.family == "event" and laugh.detector == "panns"
-    assert laugh.threshold == 0.08 and laugh.min_length == 0.1
+    assert laugh.threshold == 0.07 and laugh.min_length == 0.1
     assert [c.name for c in event_categories()] == ["laugh"]
 
 

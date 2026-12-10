@@ -103,7 +103,7 @@ def parse_args(argv=None):
         "--threshold",
         type=float,
         default=LAUGH.threshold,
-        help="Laughter score threshold for automatic detection (default 0.08; quiet chuckles score 0.05-0.15)",
+        help=f"Laughter score threshold for automatic detection (default {LAUGH.threshold}; quiet chuckles score 0.05-0.15)",
     )
     g.add_argument("--at", help="Exact moments to cut, e.g. 17:09,41:39 or 0:17:09 (single file only)")
     g.add_argument(
