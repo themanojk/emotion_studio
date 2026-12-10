@@ -59,7 +59,7 @@ export interface paths {
         put?: never;
         /**
          * Upload Source
-         * @description Add a recording to the library and queue its scan for laughter.
+         * @description Save a recording; scanning starts only through the explicit scan endpoint.
          */
         post: operations["upload_source_api_v1_sources_post"];
         delete?: never;
@@ -424,6 +424,26 @@ export interface paths {
          * @description Import one authorized YouTube recording, reusing canonical IDs and exact decoded audio.
          */
         post: operations["import_youtube_api_v1_sources_youtube_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sources/{source_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Source
+         * @description Play the first 30 seconds without starting a scan.
+         */
+        get: operations["preview_source_api_v1_sources__source_id__preview_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2292,6 +2312,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["UploadResult"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_source_api_v1_sources__source_id__preview_get: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: never;
+            path: {
+                source_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

@@ -36,7 +36,7 @@ def test_file_video_id_is_canonical_and_duplicate_stops_before_decoding(api, tmp
     monkeypatch.setattr(library, "normalized_sha256", decoder)
     second = upload(api, b"different encoding")
     assert second.status_code == 409 and "YouTube video" in second.json()["detail"]
-    assert len(api.sent) == 1
+    assert not api.sent
     decoder.assert_not_called()
 
 

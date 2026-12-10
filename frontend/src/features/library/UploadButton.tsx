@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 
 const ACCEPT = ".wav,.mp3,.m4a,.flac,.ogg,.opus,.aac,.mp4,.webm,audio/*";
 
-/** Pick one or more recordings and upload them: each one's scan for laughter starts by itself. */
+/** Pick one or more recordings and upload them: scanning starts only when requested. */
 export function UploadButton() {
   const [open, setOpen] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
@@ -25,6 +25,7 @@ export function UploadButton() {
   const [speakerName, setSpeakerName] = useState("");
   const navigate = useNavigate();
 
+  const [percent, setPercent] = useState<number | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
 
   const canUpload = files.length > 0 && (origin !== "youtube" || !!videoId.trim());
@@ -32,6 +33,7 @@ export function UploadButton() {
   // one file opens its page; several are sent one after another and you stay in Library
   async function submit() {
     setError(null);
+    setPercent(0);
     if (files.length === 0 || !canUpload) return;
     if (origin === "youtube" && files.length !== 1) {
       toast.error("Upload one YouTube recording at a time with its own video ID");
@@ -41,9 +43,11 @@ export function UploadButton() {
     let added = 0;
     for (const [i, file] of files.entries()) {
       if (files.length > 1) setProgress(`Uploading ${i + 1} of ${files.length}…`);
+      setPercent(0);
       try {
         const r = await upload.mutateAsync({
           file,
+          onProgress: setPercent,
           permission: true,
           youtube_video_id: origin === "youtube" ? videoId.trim() : undefined,
           evidence_ref: "Uploader confirmed existing permission for TTS training",
@@ -67,6 +71,7 @@ export function UploadButton() {
       }
     }
     setProgress(null);
+    setPercent(null);
     if (added === files.length) {
       setOpen(false);
       setFiles([]);
@@ -76,7 +81,9 @@ export function UploadButton() {
     }
     if (files.length === 1 && last != null) void navigate(`/library/${last}`);
     else if (files.length > 1)
-      toast.info(`${added} of ${files.length} recordings added; their scans run one after another`);
+      toast.info(
+        `${added} of ${files.length} recordings added; choose Find laughs to process them`,
+      );
   }
 
   return (
@@ -189,6 +196,23 @@ export function UploadButton() {
                 </div>
               </div>
             </fieldset>
+            {upload.isPending && (
+              <div className="space-y-1" role="status" aria-live="polite">
+                <progress
+                  className="h-2 w-full"
+                  value={percent ?? undefined}
+                  max={100}
+                  aria-label="Audio upload progress"
+                />
+                <p className="text-sm text-muted-foreground">
+                  {percent === 100
+                    ? "File transferred. Checking audio and saving to cloud storage…"
+                    : percent == null
+                      ? "Uploading audio…"
+                      : `Uploading audio: ${percent}%`}
+                </p>
+              </div>
+            )}
             {error && (
               <p role="alert" className="text-sm text-destructive">
                 {error}
