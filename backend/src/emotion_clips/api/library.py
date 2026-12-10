@@ -62,7 +62,11 @@ def _export(e: Export) -> ExportOut:
 def list_exports(s: SessionDep, tenant: str | None = None) -> ExportsPage:
     """Exports so far, newest first, and how many clips each scope would hold now."""
     t = get_tenant(s, tenant)
-    return ExportsPage(exports=[_export(e) for e in svc.list_exports(s, t)], counts=svc.scope_counts(s, t))
+    return ExportsPage(
+        exports=[_export(e) for e in svc.list_exports(s, t)],
+        counts=svc.scope_counts(s, t),
+        blocking=svc.blocking(s, t),
+    )
 
 
 @router.post("/exports", response_model=ExportOut, status_code=201, tags=["exports"])

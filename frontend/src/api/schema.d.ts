@@ -681,6 +681,13 @@ export interface components {
             counts: {
                 [key: string]: number;
             };
+            /**
+             * Blocking
+             * @description why approved clips are not training-ready: open gate -> clips it holds back
+             */
+            blocking: {
+                [key: string]: number;
+            };
         };
         /** HTTPValidationError */
         HTTPValidationError: {

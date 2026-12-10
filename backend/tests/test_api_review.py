@@ -117,12 +117,37 @@ def test_each_edit(client, ids, url):
         and rec["split"] == "train"
         and rec["review"]["reviewer"] == "rev-mk"
     )
-    # an approved clip with its spans, text and speaker leaves the "to review" queue
+    # approved, but only one listening check answered: still to review until the rest are
+    todo = client.get("/api/v1/clips", params={"status": "to_review"}).json()["items"]
+    assert "1-1" in [c["display_number"] for c in todo]
+    checks = dict.fromkeys(
+        ("complete_words", "single_speaker", "no_background_or_music", "no_audible_artifacts",
+         "transcript_correct", "channel_mix_reviewed"),
+        True,
+    )  # fmt: skip
+    r = client.put(f"{base}/quality", json={"revision": rec["review"]["revision"], **checks})
+    assert r.status_code == 200
     todo = client.get("/api/v1/clips", params={"status": "to_review"}).json()["items"]
     assert "1-1" not in [c["display_number"] for c in todo]
 
+    # approved with spans, text and speaker but no listening checks stays in it (until /approve)
+    c2 = f"/api/v1/clips/{ids['1-2']}"
+    d2 = client.get(c2).json()
+    spans2 = [{"label": "neutral", "start_s": 0, "end_s": 1}]
+    rev = client.put(f"{c2}/spans", json={"revision": 1, "spans": spans2}).json()["record"]["review"][
+        "revision"
+    ]
+    rev = client.put(f"{c2}/transcript", json={"revision": rev, "verbatim": "x", "languages": ["hi"]}).json()
+    rev = client.put(
+        f"{c2}/speaker",
+        json={"revision": rev["record"]["review"]["revision"], "speaker_id": d2["proposed_speaker"]["id"]},
+    ).json()["record"]["review"]["revision"]
+    client.put(f"{c2}/review", json={"revision": rev, "status": "approved"})
+    todo = client.get("/api/v1/clips", params={"status": "to_review"}).json()["items"]
+    assert "1-2" in [c["display_number"] for c in todo]
+
     # one approved with only the decision saved stays in it
-    r = client.put(f"/api/v1/clips/{ids['1-2']}/review", json={"revision": 1, "status": "approved"})
+    r = client.put(f"/api/v1/clips/{ids['1-3']}/review", json={"revision": 1, "status": "approved"})
     assert r.status_code == 200
     todo = client.get("/api/v1/clips", params={"status": "to_review"}).json()["items"]
     assert "1-2" in [c["display_number"] for c in todo]

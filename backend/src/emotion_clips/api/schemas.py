@@ -261,6 +261,9 @@ class ExportOut(BaseModel):
 class ExportsPage(BaseModel):
     exports: list[ExportOut]
     counts: dict[str, int] = Field(description="clips each scope would export now")
+    blocking: dict[str, int] = Field(
+        description="why approved clips are not training-ready: open gate -> clips it holds back"
+    )
 
 
 class ExportCreate(BaseModel):

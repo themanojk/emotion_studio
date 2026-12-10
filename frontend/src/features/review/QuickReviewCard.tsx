@@ -55,12 +55,13 @@ export function QuickReviewCard(props: Props) {
   const failed = CHECKS.filter(([k]) => quality?.[k] === false).map(([, text]) => text);
   const unlabelled = spans.some((s) => !s.label);
 
-  // approved with only the decision saved (spans, text or speaker missing) still needs this step
+  // approved with the first listener's part unfinished (spans, text, speaker or a check missing)
   const unfinished =
     rv.status === "approved" &&
     (rec.delivery.reviewed_spans.length === 0 ||
       rec.speaker.assignment_status !== "confirmed" ||
-      rec.transcript.verbatim_text == null);
+      rec.transcript.verbatim_text == null ||
+      CHECKS.some(([k]) => k !== "own_laugh" && rec.quality[k] == null));
   const isDraft = rv.status === "draft" || rv.status === "needs_correction" || unfinished;
   const firstListener = rv.reviewer;
   const needsSecond =
@@ -194,7 +195,7 @@ export function QuickReviewCard(props: Props) {
       className="ring-primary/30"
       description={
         unfinished
-          ? "Approved, but only the decision was saved. Listen; if all of this is right, approve it as heard to save the rest in one step."
+          ? "Approved, but part of the review was never saved. Listen; if all of this is right, approve it as heard to save the rest in one step."
           : "Listen; if this is right, approve it in one step. Fix anything first in the cards below."
       }
     >

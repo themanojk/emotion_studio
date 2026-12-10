@@ -22,6 +22,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
+import { Blocking } from "./Blocking";
+
 const SCOPES: { value: ExportScope; name: string; about: string }[] = [
   {
     value: "eligible",
@@ -84,10 +86,8 @@ export function ExportsPage() {
           </SaveButton>
           <p className="basis-full text-sm text-muted-foreground">
             {chosen?.name}: {chosen?.about}.
-            {count === 0 &&
-              scope === "eligible" &&
-              " None yet: finish reviewing clips (approve, set rights, and a second listener for laughing clips)."}
           </p>
+          {data && <Blocking blocking={data.blocking} />}
         </CardContent>
       </Card>
       <Card className="py-0">

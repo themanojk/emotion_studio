@@ -22,6 +22,7 @@ from ..db.models import (
     ADMIN,
     ANNOTATOR,
     OWNER,
+    QUALITY_CHECKS,
     Clip,
     ClipRevision,
     DeliverySpan,
@@ -96,8 +97,8 @@ def _queue_query(tenant: Tenant, f: QueueFilter) -> Select[Clip]:
     if f.project:
         q = q.where(Project.name == f.project)
     if f.status == TO_REVIEW:
-        # undecided, or approved with only the decision saved (the first listener's spans, text or
-        # speaker still missing): both still need a listener
+        # undecided, or approved with the first listener's part unfinished (spans, text, speaker
+        # or a listening check missing): both still need a listener
         any_span = select(DeliverySpan.id).where(DeliverySpan.clip_id == Clip.id)
         unfinished = and_(
             Clip.review_status == "approved",
@@ -105,6 +106,8 @@ def _queue_query(tenant: Tenant, f: QueueFilter) -> Select[Clip]:
                 ~any_span.exists(),
                 Clip.speaker_status != "confirmed",
                 Clip.verbatim_text.is_(None),
+                # a listening check never answered (own_laugh is only asked of expressive clips)
+                *(getattr(Clip, k).is_(None) for k in QUALITY_CHECKS if k != "own_laugh"),
             ),
         )
         q = q.where(or_(Clip.review_status.in_(("draft", "needs_correction")), unfinished))

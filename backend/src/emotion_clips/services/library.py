@@ -75,6 +75,21 @@ def scope_counts(s: Session, tenant: Tenant, project: str | None = None) -> dict
     return {scope: len(project_clips(s, proj, scope)) for scope in SCOPES}
 
 
+def blocking(s: Session, tenant: Tenant, project: str | None = None) -> dict[str, int]:
+    """Why approved clips are not training-ready yet: {open gate: how many clips it holds back}."""
+    from collections import Counter
+
+    from ..dataset.contract import eligibility_problems
+    from ..dataset.records import to_record
+
+    proj = get_project(s, project or "default", tenant.slug)
+    held = Counter[str]()
+    for c in project_clips(s, proj, "approved"):
+        if not c.training_eligible:
+            held.update(eligibility_problems(to_record(c)))
+    return dict(held.most_common())
+
+
 def list_exports(s: Session, tenant: Tenant) -> list[Export]:
     """The tenant's exports, newest first."""
     return list(

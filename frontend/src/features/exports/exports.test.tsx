@@ -31,7 +31,11 @@ beforeEach(() => {
             : await request.clone().json();
       calls.push({ method: request.method, path, body });
       if (path === "/api/v1/exports" && request.method === "GET")
-        return json({ exports: [], counts: { eligible: 0, approved: 8, all: 11 } });
+        return json({
+          exports: [],
+          counts: { eligible: 0, approved: 8, all: 11 },
+          blocking: { "rights not approved": 8, "expressive span needs a second listener": 7 },
+        });
       if (path === "/api/v1/exports")
         return json(
           {
@@ -88,6 +92,11 @@ function renderAt(path: string) {
 test("export: nothing training-ready yet, so choose Approved, export, and download", async () => {
   renderAt("/exports");
   expect(await screen.findByRole("button", { name: /Export 0 clips/ })).toBeDisabled();
+  expect(await screen.findByText(/rights for the recording are not set/)).toBeInTheDocument();
+  expect(screen.getAllByRole("link", { name: "Fix" })[1]).toHaveAttribute(
+    "href",
+    "/review?status=second_listen",
+  );
   await userEvent.selectOptions(screen.getByLabelText("Clips"), "approved");
   await userEvent.click(screen.getByRole("button", { name: /Export 8 clips and download/ }));
   await waitFor(() =>

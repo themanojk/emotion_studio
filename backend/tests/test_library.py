@@ -34,9 +34,13 @@ def test_upload_registers_once_and_queues_a_scan(api, tmp_path, data_dir):  # no
 def test_export_scopes_and_download(api, url, tmp_path):  # noqa: F811
     built(url, tmp_path)
     page = api.get("/api/v1/exports").json()
-    assert page == {"exports": [], "counts": {"all": 3, "approved": 0, "eligible": 0}}
+    assert page == {"exports": [], "counts": {"all": 3, "approved": 0, "eligible": 0}, "blocking": {}}
     r = api.post("/api/v1/exports", json={"scope": "eligible"})
     assert r.status_code == 422 and "training-eligible" in r.json()["detail"]
+
+    r = api.put(f"/api/v1/clips/{1}/review", json={"revision": 1, "status": "approved"})
+    blocking = api.get("/api/v1/exports").json()["blocking"]
+    assert blocking["rights not approved"] == 1 and blocking["no reviewed delivery span"] == 1
 
     with session_scope(url) as s:
         approve_fully(s, s.scalar(select(Clip).where(Clip.seq == 1)))
