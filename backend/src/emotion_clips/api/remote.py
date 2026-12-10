@@ -306,5 +306,7 @@ def cancel_job(
     require_writer(resolve_user(s, organization, x_user))
     job = svc.get_job(s, organization, job_id, lock=True)
     svc.cancel_job(job)
+    if job.status == "cancelled" and job.state.get("members"):
+        svc.sync_batch_members(s, organization, job)
     s.flush()
     return job_out(job)

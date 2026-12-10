@@ -566,3 +566,20 @@ def test_batch_api_only_prepares_until_explicit_start(client, configured, monkey
     assert parent["gpu_seconds"] == 0 and parent["cpu_seconds"] == 0
     assert client.post(f"/api/v1/remote-jobs/{ids[0]}/start").status_code == 422
     assert client.post(f"/api/v1/remote-jobs/{parent['id']}/start").json()["status"] == "queued"
+
+
+def test_rejected_batch_placement_marks_members_failed(url, configured):
+    store, pods = MemoryStore(), Pods()
+    identity = prepare(url, store)
+    with session_scope(url) as s:
+        batch = jobs.create_batch(s, get_tenant(s), [identity], store)
+        parent_id = batch.id
+
+    def rejected(payload):
+        raise RunPodError("rejected", 400)
+
+    pods.create = rejected
+    start(url, parent_id)
+    assert tick(url, parent_id, store, pods).status == "failed"
+    with session_scope(url) as s:
+        assert s.get(RemoteMediaJob, identity).status == "failed"

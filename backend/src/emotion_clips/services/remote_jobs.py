@@ -271,6 +271,7 @@ def create_batch(
 
 def sync_batch_members(s: Session, tenant: Tenant, batch: RemoteMediaJob, store: RemoteStorage) -> None:
     """Expose per-recording checkpoints while shared compute belongs only to its parent."""
+    store = store or RemoteStorage()
     saved_results: dict[str, dict[str, str]] = {}
     for kind in ("gpu", "cpu"):
         details = batch.state.get(kind, {})
@@ -414,6 +415,12 @@ def reconcile(
     if job.status in TERMINAL:
         return job
     store, provider = store or RemoteStorage(), provider or RunPod()
+
+    def finish() -> RemoteMediaJob:
+        if job.state.get("members"):
+            sync_batch_members(s, tenant, job, store)
+        return job
+
     spec = JobSpec.model_validate(job.spec)
     state = copy.deepcopy(job.state)
     stage = state["stage"]
@@ -513,7 +520,7 @@ def reconcile(
             job.status = "queued"
             job.progress = {"step": "Queued behind another recording", "updated_at": now_iso()}
             job.state = state
-            return job
+            return finish()
         settings = get_settings()
         if settings.runpod_gpu_candidates and stage == "gpu":
             catalog = provider.request("GET", "/catalog/gpus?include=AVAILABILITY&product=POD")
@@ -532,7 +539,7 @@ def reconcile(
                     "No approved GPU is currently available within the price limit",
                 )
                 job.state = state
-                return job
+                return finish()
             chosen = min(eligible, key=lambda item: item["price"]["secure"])
             details["gpu_type"], details["quoted_hourly_usd"] = chosen["id"], chosen["price"]["secure"]
         if settings.runpod_gpu_candidates and stage == "cpu":
@@ -542,7 +549,7 @@ def reconcile(
             if price > settings.runpod_max_cpu_hourly_usd + 0.000001:
                 job.status, job.error = "failed", "CPU quote exceeds the approved hourly limit"
                 job.state = state
-                return job
+                return finish()
             details["quoted_hourly_usd"] = price
         details["attempted_at"] = now_iso()
         job.state, job.status = state, "launching"
@@ -564,15 +571,15 @@ def reconcile(
                 state[stage] = {"attempt": rejected["attempt"] + 1}
                 job.state, job.status = state, "queued"
                 job.error = "GPU capacity unavailable; trying the next approved GPU within the price limit"
-                return job
+                return finish()
             if exc.status in {400, 402, 403, 404, 409, 422}:
                 state = copy.deepcopy(job.state)
                 state[stage]["ended_at"] = now_iso()
                 job.state, job.status = state, "failed"
                 job.error = f"RunPod rejected placement (HTTP {exc.status}); no replacement was launched"
-                return job
+                return finish()
             job.error = "Pod creation response unavailable. Reconcile in RunPod before retrying."
-            return job
+            return finish()
         job = get_job(s, tenant, job_id, lock=True)
         state = copy.deepcopy(job.state)
         state[stage]["pod_id"] = created["id"]
@@ -588,9 +595,7 @@ def reconcile(
             job.progress = {"step": "Installing worker and models", "updated_at": now_iso()}
         job.error = None
     job.state = state
-    if state.get("members"):
-        sync_batch_members(s, tenant, job, store)
-    return job
+    return finish()
 
 
 def elapsed_seconds(details: dict[str, Any]) -> float:
