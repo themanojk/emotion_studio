@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+from ..dataset.contract import DeliveryLabel, Intensity, Record
 
 
 class Health(BaseModel):
@@ -54,3 +57,117 @@ class SourceOut(BaseModel):
 
 class ErrorOut(BaseModel):
     detail: str
+
+
+# ---------------------------------------------------------------- review
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    handle: str | None
+    role: str
+
+
+class SpeakerOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    key: str
+    name: str | None
+
+
+class ClipSummary(BaseModel):
+    id: int
+    display_number: str
+    source_file: str
+    start_s: float
+    end_s: float
+    duration_s: float
+    review_status: str
+    training_eligible: bool
+    suggestions: int
+    reviewed_spans: int
+    draft_text: str
+    proposed_speaker: SpeakerOut | None
+
+
+class ClipPage(BaseModel):
+    total: int
+    items: list[ClipSummary]
+
+
+class RevisionOut(BaseModel):
+    revision: int
+    note: str | None
+    changed_by: str | None
+    created_at: datetime
+
+
+class ClipDetail(BaseModel):
+    """One clip: its contract record plus what the review page needs around it."""
+
+    id: int
+    record: Record
+    proposed_speaker: SpeakerOut | None
+    speakers: list[SpeakerOut]
+    eligibility_problems: list[str]
+    revisions: list[RevisionOut]
+    prev_id: int | None
+    next_id: int | None
+
+
+class Edit(BaseModel):
+    """Every change names the revision the client saw; a stale one is refused (409)."""
+
+    revision: int = Field(ge=1)
+
+
+class SpanIn(BaseModel):
+    label: DeliveryLabel
+    start_s: float = Field(ge=0)
+    end_s: float
+    intensity: Intensity | None = None
+    notes: str | None = None
+
+
+class SpansEdit(Edit):
+    spans: list[SpanIn]
+
+
+class TranscriptEdit(Edit):
+    verbatim: str = Field(min_length=1)
+    languages: list[Literal["hi", "en"]] | None = None
+
+
+class SpeakerEdit(Edit):
+    speaker_id: int
+
+
+class QualityEdit(Edit):
+    """Only the checks present in the body change; null means "not checked"."""
+
+    intelligible: bool | None = None
+    complete_words: bool | None = None
+    single_speaker: bool | None = None
+    own_laugh: bool | None = None
+    no_background_or_music: bool | None = None
+    no_audible_artifacts: bool | None = None
+    transcript_correct: bool | None = None
+    channel_mix_reviewed: bool | None = None
+
+
+class RightsEdit(Edit):
+    status: Literal["pending", "approved", "rejected"]
+    evidence_ref: str | None = None
+    permitted_scope: str | None = None
+    expiry: date | None = None
+
+
+class ReviewEdit(Edit):
+    status: Literal["draft", "needs_correction", "approved", "rejected"]
+    reasons: list[str] = Field(default_factory=list)
+    split: Literal["unassigned", "train", "validation", "test"] | None = None
+    second: bool = False

@@ -1,25 +1,8 @@
 """API smoke tests against a migrated, seeded database."""
 
-import pytest
-from fastapi.testclient import TestClient
-
-from emotion_clips.api import deps
-from emotion_clips.api.main import create_app
 from emotion_clips.db import session_scope
 from emotion_clips.db.repo import add_source
 from helpers import make_wav
-
-
-@pytest.fixture
-def client(url):
-    app = create_app()
-
-    def session():
-        with session_scope(url) as s:
-            yield s
-
-    app.dependency_overrides[deps.get_session] = session
-    return TestClient(app)
 
 
 def test_health(client):

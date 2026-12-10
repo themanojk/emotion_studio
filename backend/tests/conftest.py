@@ -5,8 +5,11 @@ import os
 import uuid
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
+from emotion_clips.api import deps
+from emotion_clips.api.main import create_app
 from emotion_clips.core.settings import get_settings
 from emotion_clips.db import session_scope, upgrade
 from emotion_clips.db.repo import seed, sync_categories
@@ -38,3 +41,16 @@ def url(tmp_path):
         seed(s)
         sync_categories(s)
     return u
+
+
+@pytest.fixture
+def client(url):
+    """The API on the test database."""
+    app = create_app()
+
+    def session():
+        with session_scope(url) as s:
+            yield s
+
+    app.dependency_overrides[deps.get_session] = session
+    return TestClient(app)

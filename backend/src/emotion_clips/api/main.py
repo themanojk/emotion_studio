@@ -13,7 +13,10 @@ from fastapi.responses import JSONResponse
 from .. import __version__
 from ..core.logging import setup_logging
 from ..core.settings import get_settings
+from ..dataset.review import ReviewError
 from ..db.repo import TenantNotFoundError
+from ..services.clips import ClipNotFoundError, ForbiddenError, StaleRevisionError
+from . import review
 from .routes import router
 
 logger = logging.getLogger(__name__)
@@ -43,12 +46,28 @@ def create_app() -> FastAPI:
         )
         return response
 
-    @app.exception_handler(TenantNotFoundError)
-    async def tenant_missing(_: Request, exc: TenantNotFoundError) -> JSONResponse:
-        return JSONResponse(status_code=404, content={"detail": str(exc)})
+    # domain errors -> HTTP status, with the message as the detail
+    statuses: list[tuple[type[Exception], int]] = [
+        (TenantNotFoundError, 404),
+        (ClipNotFoundError, 404),
+        (ForbiddenError, 403),
+        (StaleRevisionError, 409),
+        (ReviewError, 422),
+    ]
+    for exc_type, code in statuses:
+        app.add_exception_handler(exc_type, _handler(code))
 
     app.include_router(router)
+    app.include_router(review.router)
     return app
+
+
+def _handler(code: int) -> Callable[[Request, Exception], Awaitable[Response]]:
+    async def handle(_: Request, exc: Exception) -> Response:
+        logger.info("-> %d: %s", code, exc)
+        return JSONResponse(status_code=code, content={"detail": str(exc).strip("'\"")})
+
+    return handle
 
 
 app = create_app()
