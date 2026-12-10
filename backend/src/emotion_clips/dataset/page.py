@@ -27,7 +27,11 @@ def _clip(rec: dict[str, Any]) -> str:
     status = {
         "draft": "Draft — not training approved.",
         "needs_correction": "Needs correction — not training approved.",
-        "approved": "Approved by review."
+        "approved": (
+            "Approved automatically — nobody listened."
+            if review["reviewer"] == "auto"
+            else "Approved by review."
+        )
         + ("" if review["training_eligible"] else " Not yet training eligible."),
         "rejected": "Rejected: " + ", ".join(review["rejection_reasons"] or ["no reason given"]) + ".",
     }[review["status"]]

@@ -324,11 +324,21 @@ class ProjectSettings(BaseModel):
     require_second_listener: bool = Field(
         description="expressive clips need a second, different listener before they are training-ready"
     )
+    auto_approve: bool = Field(
+        description='built clips are approved by the machine (reviewer "auto") without anyone listening'
+    )
 
 
 class ProjectSettingsEdit(BaseModel):
-    require_second_listener: bool
+    """Only the fields given change."""
+
+    require_second_listener: bool | None = None
+    auto_approve: bool | None = None
 
 
 class ProjectSettingsResult(ProjectSettings):
     clips_changed: int = Field(description="clips whose training-ready state changed")
+    clips_approved: int = Field(default=0, description="drafts the machine approved just now")
+    clips_left: dict[str, int] = Field(
+        default_factory=dict, description="drafts left for a person, by reason"
+    )

@@ -23,6 +23,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy import false as sa_false
 from sqlalchemy import true as sa_true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -116,6 +117,8 @@ class Project(Base):
     # collection rules section 7 asks a second, different listener for expressive clips; a project
     # owner may waive it (the exported rules then say so)
     require_second_listener: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa_true())
+    # built clips are approved by the machine (reviewer "auto") without anyone listening
+    auto_approve: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     tenant: Mapped[Tenant] = relationship(back_populates="projects")
     sources: Mapped[list[Source]] = relationship(back_populates="project")

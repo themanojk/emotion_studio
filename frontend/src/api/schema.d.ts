@@ -489,6 +489,7 @@ export interface paths {
         /**
          * Set Project Settings
          * @description Change the project's review rules (owner or admin); every clip's readiness is rechecked.
+         *     Turning automatic approval on also approves the drafts already waiting.
          */
         put: operations["set_project_settings_api_v1_project_settings_put"];
         post?: never;
@@ -931,11 +932,21 @@ export interface components {
              * @description expressive clips need a second, different listener before they are training-ready
              */
             require_second_listener: boolean;
+            /**
+             * Auto Approve
+             * @description built clips are approved by the machine (reviewer "auto") without anyone listening
+             */
+            auto_approve: boolean;
         };
-        /** ProjectSettingsEdit */
+        /**
+         * ProjectSettingsEdit
+         * @description Only the fields given change.
+         */
         ProjectSettingsEdit: {
             /** Require Second Listener */
-            require_second_listener: boolean;
+            require_second_listener?: boolean | null;
+            /** Auto Approve */
+            auto_approve?: boolean | null;
         };
         /** ProjectSettingsResult */
         ProjectSettingsResult: {
@@ -947,10 +958,28 @@ export interface components {
              */
             require_second_listener: boolean;
             /**
+             * Auto Approve
+             * @description built clips are approved by the machine (reviewer "auto") without anyone listening
+             */
+            auto_approve: boolean;
+            /**
              * Clips Changed
              * @description clips whose training-ready state changed
              */
             clips_changed: number;
+            /**
+             * Clips Approved
+             * @description drafts the machine approved just now
+             * @default 0
+             */
+            clips_approved: number;
+            /**
+             * Clips Left
+             * @description drafts left for a person, by reason
+             */
+            clips_left?: {
+                [key: string]: number;
+            };
         };
         /** QualityBlock */
         QualityBlock: {

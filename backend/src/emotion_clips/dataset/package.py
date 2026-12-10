@@ -31,6 +31,7 @@ from ..db.models import Clip, Export, Project, Source
 from ..db.repo import get_project, next_source_seq
 from . import page
 from .audio import sha256_file
+from .auto import AUTO_APPROVED_NOTE, AUTO_HANDLE
 from .contract import SECOND_LISTENER_WAIVED, validate
 from .records import apply_record, package_paths, to_record
 from .report import summary
@@ -142,6 +143,8 @@ def export_package(
     rules = (contract / "collection-rules.txt").read_text(encoding="utf-8")
     if not proj.require_second_listener:
         rules = rules.rstrip("\n") + SECOND_LISTENER_WAIVED
+    if any(rec["review"]["reviewer"] == AUTO_HANDLE for _, rec in records):
+        rules = rules.rstrip("\n") + AUTO_APPROVED_NOTE.format(handle=AUTO_HANDLE)
     (out / "collection-rules.txt").write_text(rules, encoding="utf-8")
     stats = summary(s, proj.name, proj.tenant.slug)
     zip_name = f"{out.name}.zip" if make_zip else None

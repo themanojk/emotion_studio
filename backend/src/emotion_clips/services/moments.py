@@ -531,3 +531,10 @@ def run_build(run_id: int) -> None:
             r = s.get(Run, run_id)
             if r is not None and r.status == "failed":
                 raise RuntimeError(r.error or "build failed")
+            project = s.get(Project, src.project_id)
+            if project is not None and project.auto_approve:
+                from ..dataset.auto import auto_approve_clips
+
+                report("approving the new clips automatically", 99)
+                clips = s.scalars(select(Clip).where(Clip.source_id == src.id, Clip.is_current)).all()
+                auto_approve_clips(s, list(clips), project.tenant_id)

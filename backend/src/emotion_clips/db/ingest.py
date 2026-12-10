@@ -156,7 +156,7 @@ def _rows(build_dir: Path, rel_name: str) -> list[dict]:
     return rows
 
 
-def _untouched(c: Clip) -> bool:
+def untouched(c: Clip) -> bool:
     """Nobody has reviewed or edited this clip yet, so the pipeline may redo it."""
     return c.review_status == DRAFT and c.revision == 1 and not c.spans and c.verbatim_text is None
 
@@ -282,7 +282,7 @@ def record_build(
         c = s.scalar(select(Clip).where(Clip.source_id == source.id, Clip.uid == uid))
         if c is None:  # same moment cut with slightly different times: redo that clip in place
             c = _overlapping(s, source.id, start, end, claimed)
-        if c is not None and not _untouched(c):
+        if c is not None and not untouched(c):
             counts["kept_reviewed"] += 1
             built.add(c.uid)
             claimed.append(c)
@@ -334,7 +334,7 @@ def record_build(
         counts["with_suggestion"] += bool(c.machine_suggestions)
     # clips an earlier build made that this build no longer produces, if nobody reviewed them
     for old in s.scalars(select(Clip).where(Clip.source_id == source.id, Clip.run_id.is_not(None))):
-        if old.uid not in built and _untouched(old):
+        if old.uid not in built and untouched(old):
             for rel in (old.wav_path, old.archive_path):
                 if rel:
                     data_abs(rel).unlink(missing_ok=True)

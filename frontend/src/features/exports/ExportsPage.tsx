@@ -24,6 +24,7 @@ import {
 
 import { Blocking } from "@/components/Blocking";
 
+import { AutoApproveSetting } from "./AutoApproveSetting";
 import { SecondListenerSetting } from "./SecondListenerSetting";
 
 const SCOPES: { value: ExportScope; name: string; about: string }[] = [
@@ -91,8 +92,9 @@ export function ExportsPage() {
             {chosen?.name}: {chosen?.about}.
           </p>
           {data && <Blocking blocking={data.blocking} />}
-          <div className="basis-full">
+          <div className="basis-full space-y-2">
             <SecondListenerSetting />
+            <AutoApproveSetting />
           </div>
         </CardContent>
       </Card>

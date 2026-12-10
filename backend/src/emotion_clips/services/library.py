@@ -146,17 +146,43 @@ def project_settings(s: Session, tenant: Tenant, project: str | None = None) -> 
     return get_project(s, project or "default", tenant.slug)
 
 
+def _owner_or_admin(user: User | None) -> None:
+    from ..db.models import ADMIN, OWNER
+
+    require_writer(user)
+    if user is not None and user.role not in (OWNER, ADMIN):
+        raise ForbiddenError(f"'{user.handle}' has the {user.role} role; only an owner or admin changes this")
+
+
+def set_auto_approve(
+    s: Session, tenant: Tenant, user: User | None, on: bool, project: str | None = None
+) -> tuple[Project, int, dict[str, int]]:
+    """Turn automatic approval on or off (owner or admin). Turning it on approves the project's
+    untouched drafts at once, as the reviewer "auto". Returns the project, how many were approved,
+    and why the rest were left for a person."""
+    from ..dataset.auto import auto_approve_clips
+
+    _owner_or_admin(user)
+    proj = get_project(s, project or "default", tenant.slug)
+    proj.auto_approve = on
+    s.flush()
+    logger.info(
+        "%s: automatic approval %s by %s", proj.name, "on" if on else "off", user.handle if user else "-"
+    )
+    if not on:
+        return proj, 0, {}
+    approved, left = auto_approve_clips(s, project_clips(s, proj, "all"), tenant.id)
+    return proj, approved, left
+
+
 def set_second_listener(
     s: Session, tenant: Tenant, user: User | None, required: bool, project: str | None = None
 ) -> tuple[Project, int]:
     """Require (or waive) a second listener for expressive clips, and recheck every clip of the
     project. Only the owner or an admin decides it. Returns the project and clips that flipped."""
     from ..dataset.review import recheck
-    from ..db.models import ADMIN, OWNER
 
-    require_writer(user)
-    if user is not None and user.role not in (OWNER, ADMIN):
-        raise ForbiddenError(f"'{user.handle}' has the {user.role} role; only an owner or admin changes this")
+    _owner_or_admin(user)
     proj = get_project(s, project or "default", tenant.slug)
     proj.require_second_listener = required
     s.flush()

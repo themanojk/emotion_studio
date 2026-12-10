@@ -50,9 +50,16 @@ beforeEach(() => {
           201,
         );
       if (path === "/api/v1/project-settings" && request.method === "GET")
-        return json({ project: "default", require_second_listener: true });
+        return json({ project: "default", require_second_listener: true, auto_approve: false });
       if (path === "/api/v1/project-settings")
-        return json({ project: "default", require_second_listener: false, clips_changed: 8 });
+        return json({
+          project: "default",
+          require_second_listener: false,
+          auto_approve: true,
+          clips_changed: 8,
+          clips_approved: 25,
+          clips_left: {},
+        });
       if (path === "/api/v1/sources" && request.method === "GET") return json([]);
       if (path === "/api/v1/sources")
         return json(
@@ -132,6 +139,18 @@ test("the second listener can be waived for the project", async () => {
     ).toEqual({
       require_second_listener: false,
     }),
+  );
+});
+
+test("the machine can approve new clips for the project", async () => {
+  renderAt("/exports");
+  const box = await screen.findByRole("checkbox", { name: "Approve new clips automatically" });
+  expect(box).not.toBeChecked();
+  await userEvent.click(box);
+  await waitFor(() =>
+    expect(
+      calls.find((c) => c.path === "/api/v1/project-settings" && c.method === "PUT")?.body,
+    ).toEqual({ auto_approve: true }),
   );
 });
 

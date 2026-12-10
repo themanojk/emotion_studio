@@ -1,5 +1,6 @@
 """Review changes to a clip. Every change keeps the previous record in clip_revisions, bumps the
-revision, and re-checks training eligibility; nothing here is called by machine steps."""
+revision, and re-checks training eligibility. Only dataset/auto.py calls these for the machine,
+and only in projects that turned automatic approval on, as the reviewer "auto"."""
 
 from __future__ import annotations
 
@@ -127,12 +128,14 @@ class Approval:
     quality: dict[str, bool]
 
 
-def approve_as_heard(s: Session, clip: Clip, user: User | None, a: Approval) -> Clip:
+def approve_as_heard(
+    s: Session, clip: Clip, user: User | None, a: Approval, note: str = "review: approved as heard"
+) -> Clip:
     """The first listener's whole review in one revision: the delivery spans, the verbatim text and
     languages, the speaker, the listening checks, the split, and the decision "approved".
 
     Every value comes from the request, i.e. from what the listener saw and accepted on screen; the
-    caller is a person pressing "Approve as heard", never a machine step."""
+    caller is a person pressing "Approve as heard", or dataset/auto.py as the reviewer "auto"."""
     ordered = _checked(clip, a.spans)
     if not ordered:
         raise ReviewError("approve needs at least one reviewed delivery span")
@@ -163,7 +166,7 @@ def approve_as_heard(s: Session, clip: Clip, user: User | None, a: Approval) -> 
         clip.reviewed_at = _now()
         clip.reviewer_id = user.id if user else None
 
-    return revise(s, clip, user, "review: approved as heard", change)
+    return revise(s, clip, user, note, change)
 
 
 def set_quality(s: Session, clip: Clip, user: User | None, **checks: bool | None) -> Clip:

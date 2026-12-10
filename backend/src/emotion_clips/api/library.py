@@ -128,7 +128,9 @@ def get_project_settings(
 ) -> ProjectSettings:
     """The project's review rules."""
     p = svc.project_settings(s, get_tenant(s, tenant), project)
-    return ProjectSettings(project=p.name, require_second_listener=p.require_second_listener)
+    return ProjectSettings(
+        project=p.name, require_second_listener=p.require_second_listener, auto_approve=p.auto_approve
+    )
 
 
 @router.put("/project-settings", response_model=ProjectSettingsResult, tags=["projects"])
@@ -139,10 +141,21 @@ def set_project_settings(
     tenant: str | None = None,
     project: str | None = None,
 ) -> ProjectSettingsResult:
-    """Change the project's review rules (owner or admin); every clip's readiness is rechecked."""
+    """Change the project's review rules (owner or admin); every clip's readiness is rechecked.
+    Turning automatic approval on also approves the drafts already waiting."""
     t = get_tenant(s, tenant)
     user = clip_svc.resolve_user(s, t, x_user)
-    p, n = svc.set_second_listener(s, t, user, body.require_second_listener, project)
+    p = svc.project_settings(s, t, project)
+    n, approved, left = 0, 0, dict[str, int]()
+    if body.require_second_listener is not None:
+        p, n = svc.set_second_listener(s, t, user, body.require_second_listener, project)
+    if body.auto_approve is not None:
+        p, approved, left = svc.set_auto_approve(s, t, user, body.auto_approve, project)
     return ProjectSettingsResult(
-        project=p.name, require_second_listener=p.require_second_listener, clips_changed=n
+        project=p.name,
+        require_second_listener=p.require_second_listener,
+        auto_approve=p.auto_approve,
+        clips_changed=n,
+        clips_approved=approved,
+        clips_left=left,
     )
