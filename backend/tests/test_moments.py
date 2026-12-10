@@ -156,3 +156,33 @@ def test_a_build_started_by_the_app_keeps_its_moments(url, tmp_path, monkeypatch
     with session_scope(url) as s:
         params = s.get(Run, run_id).params
     assert params["moments"] == [1.5] and "asr" in params  # the app's kept, the CLI's added
+
+
+def test_a_job_whose_worker_went_quiet_can_be_started_again(api, url, tmp_path):
+    """A running job stamps its run every 30 s; one silent for minutes lost its worker (a restart)
+    and must not block starting it again, which carries on from the saved work."""
+    from datetime import UTC, datetime, timedelta
+
+    from emotion_clips.db import Run
+
+    built(url, tmp_path)
+    with session_scope(url) as s:
+        src_id = s.scalar(select(Moment.source_id))
+    api.put(f"/api/v1/sources/{src_id}/rights", json={"status": "approved", "evidence_ref": "synthetic-test"})
+    first = api.post(f"/api/v1/sources/{src_id}/scan", headers=MK).json()["id"]
+
+    def beat(minutes_ago):
+        with session_scope(url) as s:
+            run = s.get(Run, first)
+            run.status = "running"
+            at = datetime.now(UTC) - timedelta(minutes=minutes_ago)
+            run.progress = {"step": "finding who speaks", "pct": 30, "at": at.isoformat()}
+
+    beat(0.5)
+    assert api.post(f"/api/v1/sources/{src_id}/scan", headers=MK).status_code == 409  # alive
+    beat(10)
+    again = api.post(f"/api/v1/sources/{src_id}/scan", headers=MK)
+    assert again.status_code == 202 and again.json()["id"] != first
+    with session_scope(url) as s:
+        old = s.get(Run, first)
+        assert old.status == "failed" and old.error.startswith("interrupted")

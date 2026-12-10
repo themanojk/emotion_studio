@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -39,6 +40,7 @@ from .models import ACCEPTED, DRAFT, PENDING, REJECTED, Clip, Moment, Source, Sp
 from .repo import lock_project
 
 logger = logging.getLogger(__name__)
+UPLOAD_THREADS = 8
 DETECTOR_ORIGIN = {"laugh": "PANNs CNN14"}
 SMILE_SUGGESTION_LABEL = "smile_candidate"
 SMILE_ORIGIN = "PANNs CNN14 laughter score just under the laugh threshold (a guess)"
@@ -243,10 +245,13 @@ def record_build(
     run_id: int | None,
     category: str = "laugh",
     native: NativeAudio | None = None,
+    rows: list[dict] | None = None,
 ) -> dict:
-    """Record one source's clips from a finished build folder. Returns counts."""
+    """Record one source's clips from a finished build folder (or just `rows` of it, so a long
+    build can be saved in batches). Returns counts. Clips already recorded, by their content
+    address, are skipped: recording the same rows again adds nothing."""
     lock_project(s, source.project_id)
-    rows = _rows(build_dir, rel_name)
+    rows = _rows(build_dir, rel_name) if rows is None else rows
     counts = {
         "new": 0,
         "updated": 0,
@@ -268,6 +273,7 @@ def record_build(
     lib = library_dir(source.project)
     next_seq = (s.scalar(select(func.max(Clip.seq)).where(Clip.source_id == source.id)) or 0) + 1
     claimed: list[Clip] = []  # clips this build has already produced or kept
+    uploads: list[tuple[Clip, Path, Path, str]] = []  # to the bucket together, after the loop
     for r in rows:
         start_ms, end_ms = round(float(r["source_start"]) * 1000), round(float(r["source_end"]) * 1000)
         start, end = start_ms / 1000, end_ms / 1000
@@ -323,8 +329,7 @@ def record_build(
                 f"tenants/{source.project.tenant_id}/projects/{source.project_id}/clips/"
                 f"{source.youtube_video_id or source.sha256}/{start_ms}_{end_ms}"
             )
-            c.wav_path = store_file(x.wav_path, prefix)
-            c.archive_path = store_file(x.archive_path, prefix)
+            uploads.append((c, x.wav_path, x.archive_path, prefix))
         c.transformations = x.transformations
         c.peak_dbfs, c.clipped_sample_fraction = x.peak_dbfs, x.clipped_sample_fraction
         c.speaker_id = speaker.id if speaker else None
@@ -348,6 +353,14 @@ def record_build(
         } | {"build_id": r["id"], "build_dir": str(build_dir)}
         c.moments = moments
         counts["with_suggestion"] += bool(c.machine_suggestions)
+    if uploads:  # each upload is a network round trip: send them side by side
+
+        def upload(u: tuple[Clip, Path, Path, str]) -> tuple[str, str]:
+            return store_file(u[1], u[3]), store_file(u[2], u[3])
+
+        with ThreadPoolExecutor(max_workers=UPLOAD_THREADS) as pool:
+            for (c, *_), (wav_uri, archive_uri) in zip(uploads, pool.map(upload, uploads), strict=True):
+                c.wav_path, c.archive_path = wav_uri, archive_uri
     # Preserve prior clips and media; overlap or absence from a later build is not a deletion signal.
     s.flush()
     logger.info(

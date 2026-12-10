@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import logging
+import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -47,6 +48,14 @@ SNIPPET_SR = 16000
 SNIPPET_PAD_S = 4.0  # context before and after a moment, so the listener hears what led up to it
 NEAR_MS = 2000  # a candidate this close to a known moment is the same laugh
 STALE_AFTER = timedelta(hours=2)  # a job "running" longer than this is treated as dead
+# a live job's process stamps its run every HEARTBEAT_S; a run not stamped for SILENT_AFTER lost
+# its worker (stopped or restarted) and may be started again: the work done so far is kept
+HEARTBEAT_S = 30.0
+SILENT_AFTER = timedelta(minutes=3)
+INTERRUPTED = (
+    "interrupted: the worker stopped during this job (restarted?). Start it again: it carries on "
+    "from where it got to."
+)
 
 
 class JobAlreadyRunningError(UserError):
@@ -219,6 +228,12 @@ def _busy(s: Session, src: Source) -> Run | None:
     )
     if run is None:
         return None
+    beat = (run.progress or {}).get("at")
+    if run.status == RUNNING and beat:
+        if _now() - datetime.fromisoformat(beat) > SILENT_AFTER:
+            finish_run(run, INTERRUPTED)
+            return None
+        return run
     started = run.started_at if run.started_at.tzinfo else run.started_at.replace(tzinfo=UTC)
     if _now() - started > STALE_AFTER:
         finish_run(run, "abandoned: no progress for over 2 hours (was the worker stopped?)")
@@ -343,16 +358,32 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
         assert src is not None
         s.expunge_all()
     last = [0.0]
+    shown: dict[str, Any] = {"step": "starting", "pct": 0}
+    stop = threading.Event()
+
+    def stamp() -> None:
+        with session_scope() as s2:
+            r = s2.get(Run, run_id)
+            if r is not None and r.status == RUNNING:
+                r.progress = {**shown, "at": _now().isoformat()}
 
     def report(step: str, pct: int | None = None, force: bool = False) -> None:
+        shown.update(step=step, pct=pct)
         if not force and time.monotonic() - last[0] < 1.0:
             return
         last[0] = time.monotonic()
-        with session_scope() as s2:
-            r = s2.get(Run, run_id)
-            if r is not None:
-                r.progress = {"step": step, "pct": pct}
+        stamp()
 
+    def heartbeat() -> None:  # proves the job is alive, even inside one long step
+        while not stop.wait(HEARTBEAT_S):
+            try:
+                stamp()
+            except Exception:  # a missed beat is not worth failing the job over
+                logger.debug("heartbeat of run %s failed", run_id, exc_info=True)
+
+    stamp()
+    beating = threading.Thread(target=heartbeat, name=f"run-{run_id}-heartbeat", daemon=True)
+    beating.start()
     try:
 
         def reporter(step: str, pct: int | None = None) -> None:
@@ -362,11 +393,13 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
         yield run, src, reporter
     except Exception as e:
         logger.exception("%s run %s failed", kind, run_id)
+        stop.set()
         with session_scope() as s2:
             r = s2.get(Run, run_id)
             if r is not None:
                 finish_run(r, str(e)[:2000])
         raise
+    stop.set()
     with session_scope() as s2:
         r = s2.get(Run, run_id)
         if r is not None:

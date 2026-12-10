@@ -136,3 +136,30 @@ def test_aac_named_mp3_is_decoded_by_what_it_is(tmp_path):
     native = load_native(m4a)
     assert native.samples.shape[1] == 2 and abs(len(native.samples) / native.sample_rate - 3.0) < 0.1
     assert abs(probe(m4a)["duration_s"] - 3.0) < 0.1
+
+
+def test_saving_in_batches_skips_what_is_already_saved(url, tmp_path):
+    rows = [
+        {"kind": "split", "id": f"split1_{i}", "speaker": "v1", "speaker_name": "Voice 1",
+         "transcript": "हाँ", "source_start": a, "source_end": a + 3.0, "words": [], "laughs": [],
+         "source_file": "talk.wav"}
+        for i, a in enumerate((2.0, 10.0, 20.0))
+    ]  # fmt: skip
+    write_build(tmp_path / "split", "talk.wav", rows)
+    with session_scope(url) as s:
+        src = make_source(s, tmp_path)
+        run = start_run(s, "split", src)
+        assert record_build(s, src, tmp_path / "split", "talk.wav", run.id, rows=rows[:2])["new"] == 2
+    with session_scope(url) as s:  # after a restart: the whole list again
+        src = s.get(type(src), src.id)
+        counts = record_build(s, src, tmp_path / "split", "talk.wav", None, rows=rows)
+        assert counts["new"] == 1 and counts["duplicates"] == 2
+        assert s.scalar(select(func.count()).select_from(Clip)) == 3
+
+
+def test_saved_transcripts_survive_a_cut_off_line(tmp_path):
+    from emotion_clips.services.split import _read_transcripts
+
+    f = tmp_path / "split-asr-vosk.jsonl"
+    f.write_text('{"key": "v1@1.00-4.00", "words": [{"word": "हाँ"}]}\n{"key": "v1@5.00-9', encoding="utf-8")
+    assert _read_transcripts(f) == {"v1@1.00-4.00": [{"word": "हाँ"}]}

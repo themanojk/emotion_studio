@@ -159,12 +159,25 @@ class PyannoteDiarizer:
             raise RuntimeError(f"Could not load {model}: accept its terms on Hugging Face and set HF_TOKEN")
         if device == "cuda":
             pipe.to(torch.device("cuda"))
+        elif torch.backends.mps.is_available():
+            # the Mac GPU (pick_device says "cpu" there, for the other models): ~15x faster than
+            # the CPU for pyannote here, 5 min of audio in 13-20 s
+            pipe.to(torch.device("mps"))
         self.pipe = pipe
 
     def __call__(self, y16: np.ndarray, **kw) -> list[tuple[float, float, str]]:
         import torch
 
         kw = {k: v for k, v in kw.items() if v}
+        if "progress" in kw:  # progress(step, done, total) from pyannote's hook
+            progress = kw.pop("progress")
+
+            def hook(step: str, _artifact: object, file: object = None, total: int | None = None,
+                     completed: int | None = None) -> None:  # fmt: skip
+                if total and completed is not None:
+                    progress(step, completed, total)
+
+            kw["hook"] = hook
         out = self.pipe({"waveform": torch.from_numpy(y16).float().unsqueeze(0), "sample_rate": EMB_SR}, **kw)
         ann = getattr(out, "speaker_diarization", None)
         return _turns_from(ann if ann is not None else out)

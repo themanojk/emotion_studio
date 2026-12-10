@@ -10,6 +10,10 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import re
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -28,11 +32,14 @@ from .moments import (
     _job,
     _queue,
     _scores,
+    cache_dir,
     get_source,
     require_source_permission,
 )
 
 logger = logging.getLogger(__name__)
+ASR_THREADS = max(1, min(8, (os.cpu_count() or 2) - 2))
+SAVE_BATCH = 25  # clips committed together while saving
 
 
 def start_split(s: Session, tenant: Tenant, source_id: int, user: User | None, enqueue: Enqueue) -> Run:
@@ -82,9 +89,28 @@ def run_split(run_id: int) -> None:
             argv += ["--num-speakers", str(n_speakers)]
         args = parse_args(argv)  # type: ignore[no-untyped-call]
         device = pick_device(args.device)
-        report(f"finding who speaks across {total / 60:.0f} min (the longest step)", 22)
-        diarizer = build_diarizer(args, SpeakerEmbedder(device), device)  # type: ignore[no-untyped-call]
-        raw = diarizer(resample(y, sr, EMB_SR), num_speakers=n_speakers)
+        # checkpoints, next to the cached scores: a stopped or failed split carries on from them
+        saved = cache_dir(src)
+        saved.mkdir(parents=True, exist_ok=True)
+        model_slug = re.sub(r"[^A-Za-z0-9]+", "-", str(args.diarization_model)).strip("-")
+        turns_file = saved / f"split-turns-{model_slug}-{n_speakers or 'auto'}.json"
+        raw: list[tuple[float, float, str]]
+        if turns_file.is_file():
+            report("who speaks: using the saved result", 38)
+            raw = [(float(a), float(b), str(lab)) for a, b, lab in json.loads(turns_file.read_text())]
+        else:
+            report(f"finding who speaks across {total / 60:.0f} min (the longest step)", 22)
+            diarizer = build_diarizer(args, SpeakerEmbedder(device), device)  # type: ignore[no-untyped-call]
+            shown = {"at": -1}
+
+            def diarizing(step: str, done: int, total: int) -> None:
+                pct = 22 + round(16 * done / max(1, total))
+                if pct != shown["at"]:
+                    shown["at"] = pct
+                    report(f"finding who speaks ({step.replace('_', ' ')} {done}/{total})", pct)
+
+            raw = diarizer(resample(y, sr, EMB_SR), num_speakers=n_speakers, progress=diarizing)
+            _write_atomic(turns_file, json.dumps(raw))
         talk: dict[str, float] = {}
         for a, b, lab in raw:
             talk[lab] = talk.get(lab, 0.0) + (b - a)
@@ -108,50 +134,115 @@ def run_split(run_id: int) -> None:
         report("loading the speech recogniser", 40)
         asr = VoskASR(args.vosk_model)
         rows = []
-        for i, p in enumerate(pieces, 1):
-            if i == 1 or i % 5 == 0:
-                report(
-                    f"transcribing and cutting: {i} of {len(pieces)} stretches",
-                    40 + round(50 * i / len(pieces)),
-                )
+        asr_file = saved / f"split-asr-{asr.name}.jsonl"
+        heard = _read_transcripts(asr_file)
+        if heard:
+            logger.info("%s: %d stretches already transcribed", src.file_name, len(heard))
+
+        def transcribe(p: dict[str, Any]) -> list[dict[str, Any]]:
+            done = heard.get(_stretch_key(p))
+            if done is not None:
+                return done
             words = asr.words(y[int(p["start"] * sr) : int(p["end"] * sr)], sr)
-            words = [{**w, "start": w["start"] + p["start"], "end": w["end"] + p["start"]} for w in words]
-            for r in clip_rows(p, words, probs, by_owner, o):
-                confs = [w["probability"] for w in r["words"] if w.get("probability") is not None]
-                r.update(
-                    id=f"split{run_id}_{round(r['source_start'] * 100):08d}",
-                    speaker_name=voice_name[r["speaker"]],
-                    source_file=src.file_name,
-                    video_start=r["source_start"],
-                    asr_engine=asr.name,
-                    asr_confidence=round(sum(confs) / len(confs), 3) if confs else None,
-                    owner_confidence=None,
-                    owner_ambiguous=False,
-                    hindi_prob=None,
-                )
-                rows.append(r)
+            return [{**w, "start": w["start"] + p["start"], "end": w["end"] + p["start"]} for w in words]
+
+        # Vosk decodes on one core per recogniser and releases the GIL: transcribe stretches in
+        # parallel, sharing one model, and cut them in order
+        with ThreadPoolExecutor(max_workers=ASR_THREADS) as pool, asr_file.open("a", encoding="utf-8") as log:
+            for i, (p, words) in enumerate(zip(pieces, pool.map(transcribe, pieces), strict=True), 1):
+                if _stretch_key(p) not in heard:  # one line per stretch, written as it is heard
+                    log.write(json.dumps({"key": _stretch_key(p), "words": words}, ensure_ascii=False) + "\n")
+                    log.flush()
+                if i == 1 or i % 5 == 0:
+                    report(
+                        f"transcribing and cutting: {i} of {len(pieces)} stretches",
+                        40 + round(50 * i / len(pieces)),
+                    )
+                for r in clip_rows(p, words, probs, by_owner, o):
+                    confs = [w["probability"] for w in r["words"] if w.get("probability") is not None]
+                    r.update(
+                        id=f"split{run_id}_{round(r['source_start'] * 100):08d}",
+                        speaker_name=voice_name[r["speaker"]],
+                        source_file=src.file_name,
+                        video_start=r["source_start"],
+                        asr_engine=asr.name,
+                        asr_confidence=round(sum(confs) / len(confs), 3) if confs else None,
+                        owner_confidence=None,
+                        owner_ambiguous=False,
+                        hindi_prob=None,
+                    )
+                    rows.append(r)
         out = get_settings().data / "build" / f"split-{run_id}"
         out.mkdir(parents=True, exist_ok=True)
         (out / "metadata.jsonl").write_text(
             "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8"
         )
         (out / "turns.json").write_text(json.dumps(turns), encoding="utf-8")
-        report(f"saving {len(rows)} clips", 92)
-        _ingest(src.id, out, src.file_name, run_id, auto, tenant_id, o.stats)
+        report(f"saving {len(rows)} clips", 90)
+        _ingest(src.id, out, src.file_name, run_id, rows, auto, tenant_id, o.stats, report)
         logger.info("Split of %s: %s", src.file_name, o.stats)
 
 
+def _stretch_key(p: dict[str, Any]) -> str:
+    return f"{p['speaker']}@{p['start']:.2f}-{p['end']:.2f}"
+
+
+def _read_transcripts(path: Path) -> dict[str, list[dict[str, Any]]]:
+    """Stretches transcribed by an earlier attempt (a cut-off last line is ignored)."""
+    out: dict[str, list[dict[str, Any]]] = {}
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                d = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            out[d["key"]] = d["words"]
+    return out
+
+
+def _write_atomic(path: Path, text: str) -> None:
+    tmp = path.with_name(path.name + ".part")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+
+
 def _ingest(
-    source_id: int, out: Path, rel_name: str, run_id: int, auto: bool, tenant_id: int, stats: dict[str, int]
+    source_id: int,
+    out: Path,
+    rel_name: str,
+    run_id: int,
+    rows: list[dict[str, Any]],
+    auto: bool,
+    tenant_id: int,
+    stats: dict[str, int],
+    report: Callable[[str, int | None], None],
 ) -> None:
+    """Save the clips in batches, each committed on its own: after a stop, the clips saved so far
+    stay, and a new split skips them (a clip is known by its content address)."""
+    from ..dataset.audio import load_native
     from ..dataset.auto import auto_approve_clips
     from ..db.ingest import record_build
 
     with session_scope() as s:
-        src = s.get_one(Source, source_id)
-        counts = record_build(s, src, out, rel_name, run_id)
+        path = s.get_one(Source, source_id).path
+    native = load_native(local_media(str(path)))
+    added = 0
+    for k in range(0, len(rows), SAVE_BATCH):
+        with session_scope() as s:
+            src = s.get_one(Source, source_id)
+            counts = record_build(s, src, out, rel_name, run_id, native=native, rows=rows[k : k + SAVE_BATCH])
+        added += counts["new"]
+        done = min(len(rows), k + SAVE_BATCH)
+        report(f"saving clips: {done} of {len(rows)}", 90 + round(8 * done / max(1, len(rows))))
+    with session_scope() as s:
         if auto:
-            mine = s.scalars(select(Clip).where(Clip.source_id == source_id, Clip.run_id == run_id)).all()
-            auto_approve_clips(s, list(mine), tenant_id)
+            report("approving automatically", 99)
+            drafts = s.scalars(
+                select(Clip).where(Clip.source_id == source_id, Clip.review_status == "draft")
+            ).all()
+            split_drafts = [
+                c for c in drafts if str((c.metrics or {}).get("build_id", "")).startswith("split")
+            ]
+            auto_approve_clips(s, split_drafts, tenant_id)
         r = s.get_one(Run, run_id)
-        r.params = {**r.params, "found": stats.get("clips", 0), "added": counts["new"], "stats": stats}
+        r.params = {**r.params, "found": stats.get("clips", 0), "added": added, "stats": stats}
