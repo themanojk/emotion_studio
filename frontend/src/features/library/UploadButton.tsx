@@ -12,7 +12,7 @@ const PERMISSION_KEY = "emotion-clips:upload-permission";
 
 const ACCEPT = ".wav,.mp3,.m4a,.flac,.ogg,.opus,.aac,.mp4,.webm,audio/*";
 
-/** Pick a recording, upload it, and open its page: its scan for laughter starts by itself. */
+/** Pick one or more recordings and upload them: each one's scan for laughter starts by itself. */
 export function UploadButton() {
   const input = useRef<HTMLInputElement>(null);
   const upload = useUpload();
@@ -22,23 +22,34 @@ export function UploadButton() {
     () => localStorage.getItem(PERMISSION_KEY) === "true",
   );
 
-  function onFile(file: File | undefined) {
-    if (!file) return;
-    upload.mutate(
-      { file, permission },
-      {
-        onSuccess: (r) => {
-          toast.success(
-            r.created
-              ? `${r.source.file_name} added${r.scan ? ": finding its laughs" : ""}`
-              : `${r.source.file_name} is already in the library`,
-          );
-          void navigate(`/library/${r.source.id}`);
-        },
-        onError: (e) => toast.error(`Not uploaded: ${e.message}`),
-      },
-    );
+  const [progress, setProgress] = useState<string | null>(null);
+
+  // one file opens its page; several are sent one after another and you stay in Library
+  async function onFiles(list: FileList | null) {
+    const files = Array.from(list ?? []);
     if (input.current) input.current.value = "";
+    if (files.length === 0) return;
+    let last: number | null = null;
+    let added = 0;
+    for (const [i, file] of files.entries()) {
+      if (files.length > 1) setProgress(`Uploading ${i + 1} of ${files.length}…`);
+      try {
+        const r = await upload.mutateAsync({ file, permission });
+        last = r.source.id;
+        added += r.created ? 1 : 0;
+        toast.success(
+          r.created
+            ? `${r.source.file_name} added${r.scan ? ": finding its laughs" : ""}`
+            : `${r.source.file_name} is already in the library`,
+        );
+      } catch (e) {
+        toast.error(`${file.name} not uploaded: ${(e as Error).message}`);
+      }
+    }
+    setProgress(null);
+    if (files.length === 1 && last != null) void navigate(`/library/${last}`);
+    else if (files.length > 1)
+      toast.info(`${added} of ${files.length} recordings added; their scans run one after another`);
   }
 
   return (
@@ -62,11 +73,16 @@ export function UploadButton() {
         accept={ACCEPT}
         className="sr-only"
         tabIndex={-1}
-        aria-label="Recording to upload"
-        onChange={(e) => onFile(e.target.files?.[0])}
+        aria-label="Recordings to upload"
+        multiple
+        onChange={(e) => void onFiles(e.target.files)}
       />
-      <SaveButton saving={upload.isPending} onClick={() => input.current?.click()}>
-        <UploadIcon aria-hidden /> {upload.isPending ? "Uploading…" : "Upload recording"}
+      <SaveButton
+        saving={progress != null || upload.isPending}
+        onClick={() => input.current?.click()}
+      >
+        <UploadIcon aria-hidden />{" "}
+        {progress ?? (upload.isPending ? "Uploading…" : "Upload recordings")}
       </SaveButton>
     </div>
   );

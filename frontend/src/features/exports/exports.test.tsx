@@ -112,7 +112,7 @@ test("export: nothing training-ready yet, so choose Approved, export, and downlo
 test("upload sends the file and opens the recording's page", async () => {
   renderAt("/library");
   const file = new File(["RIFF"], "talk.mp3", { type: "audio/mpeg" });
-  await userEvent.upload(await screen.findByLabelText("Recording to upload"), file);
+  await userEvent.upload(await screen.findByLabelText("Recordings to upload"), file);
   expect(await screen.findByText("recording page")).toBeInTheDocument();
   const sent = calls.find((c) => c.method === "POST")?.body as FormData;
   // (jsdom drops the file name when it re-reads a form; the bytes are what it keeps)
@@ -133,4 +133,16 @@ test("the second listener can be waived for the project", async () => {
       require_second_listener: false,
     }),
   );
+});
+
+test("several recordings upload one after another and you stay in Library", async () => {
+  renderAt("/library");
+  const files = ["a.mp3", "b.mp3"].map((n) => new File(["RIFF"], n, { type: "audio/mpeg" }));
+  await userEvent.upload(await screen.findByLabelText("Recordings to upload"), files);
+  await waitFor(() =>
+    expect(calls.filter((c) => c.path === "/api/v1/sources" && c.method === "POST")).toHaveLength(
+      2,
+    ),
+  );
+  expect(screen.queryByText("recording page")).not.toBeInTheDocument();
 });

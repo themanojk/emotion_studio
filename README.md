@@ -25,7 +25,7 @@ make dev                      # API, job worker and frontend (http://127.0.0.1:5
 
 Upload → scan → review → export, all at http://127.0.0.1:5173:
 
-1. **Library → Upload recording** (wav, mp3, m4a, flac…). It is copied to `data/sources/` and a
+1. **Library → Upload recordings** (wav, mp3, m4a, flac…; several at once is fine). It is copied to `data/sources/` and a
    worker scans it for laughter at once (scores cached in `data/scores/`). The same audio
    uploaded twice is recognised and not added again.
 2. **Answer the moments** on the recording's page, strongest first: each snippet plays by itself;
