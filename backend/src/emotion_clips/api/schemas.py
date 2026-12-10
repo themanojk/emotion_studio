@@ -315,6 +315,10 @@ class SpeakerSummary(BaseModel):
     sample_clip_id: int | None = Field(description="a clip to hear the voice in")
 
 
+class SpeakerCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+
+
 class SpeakerRename(BaseModel):
     name: str | None = Field(default=None, max_length=200, description="blank clears the name")
 

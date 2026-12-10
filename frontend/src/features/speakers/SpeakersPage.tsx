@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/table";
 import { minutes, speakerName } from "@/lib/format";
 
+import { CreateSpeaker } from "./CreateSpeaker";
 import { MergeControl } from "./MergeControl";
 import { SpeakerName } from "./SpeakerName";
 
@@ -30,13 +31,14 @@ export function SpeakersPage() {
       <PageHeader
         id="speakers-title"
         title="Speakers"
+        actions={<CreateSpeaker />}
         description="Each voice gets an id (spk_001) and is matched across recordings. Play a sample, give it a name, and if one person got two ids, merge them. Names are for you; the dataset keeps the id."
       />
       <Card className="gap-0 py-0">
         <QueryState isPending={isPending} error={error} skeleton={<TableSkeleton />}>
           {data?.length === 0 ? (
             <EmptyState icon={UsersIcon} title="No speakers yet">
-              Speakers appear once clips are built from a recording.
+              Create a speaker now, add one during upload, or build clips to discover voices.
             </EmptyState>
           ) : (
             <Table>

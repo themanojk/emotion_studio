@@ -551,7 +551,11 @@ export interface paths {
          */
         get: operations["list_speakers_api_v1_speakers_get"];
         put?: never;
-        post?: never;
+        /**
+         * Create Speaker
+         * @description Create a named speaker for selecting on future recordings.
+         */
+        post: operations["create_speaker_api_v1_speakers_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1359,6 +1363,11 @@ export interface components {
             assignment_status: "unreviewed" | "confirmed";
             /** Reviewer */
             reviewer: string | null;
+        };
+        /** SpeakerCreate */
+        SpeakerCreate: {
+            /** Name */
+            name: string;
         };
         /** SpeakerEdit */
         SpeakerEdit: {
@@ -2582,6 +2591,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SpeakerSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_speaker_api_v1_speakers_post: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+                project?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpeakerCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeakerOut"];
                 };
             };
             /** @description Validation Error */

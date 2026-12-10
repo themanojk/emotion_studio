@@ -343,6 +343,16 @@ export function useSourceRights() {
   });
 }
 
+export function useCreateSpeaker() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Schemas["SpeakerCreate"]) => unwrap(api.POST("/api/v1/speakers", { body })),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["speakers"] });
+    },
+  });
+}
+
 export function useSpeakers() {
   return useQuery({
     queryKey: ["speakers"],

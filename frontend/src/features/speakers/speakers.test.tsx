@@ -44,6 +44,24 @@ beforeEach(() => {
       const body = request.method === "GET" ? undefined : await request.clone().json();
       calls.push({ method: request.method, url, body });
       const path = url.pathname;
+      if (path === "/api/v1/speakers" && request.method === "POST") {
+        const name = (body as { name: string }).name;
+        if (speakers.some((s) => s.name?.toLowerCase() === name.toLowerCase()))
+          return json({ detail: "A speaker with this name already exists in this project" }, 422);
+        const added = speaker({
+          id: 3,
+          key: "speaker_new",
+          name,
+          clips: 0,
+          approved: 0,
+          confirmed: 0,
+          recordings: [],
+          sample_clip_id: null,
+          seconds: 0,
+        });
+        speakers.push(added);
+        return json(added, 201);
+      }
       if (path === "/api/v1/speakers") return json(speakers);
       if (path === "/api/v1/speakers/1" && request.method === "PATCH") {
         const name = (body as { name: string }).name.trim();
@@ -130,4 +148,20 @@ test("clips: filters live in the URL and reach the API", async () => {
   });
   await userEvent.click(screen.getByRole("button", { name: /Clear filters/ }));
   expect(router.state.location.search).toBe("");
+});
+
+test("create a named speaker from the Speakers page before uploading audio", async () => {
+  renderAt("/speakers");
+  await userEvent.click(screen.getByRole("button", { name: "Create speaker" }));
+  expect(screen.getByRole("button", { name: "Save speaker" })).toBeDisabled();
+  await userEvent.type(screen.getByLabelText("Speaker name"), "  Meera  ");
+  await userEvent.click(screen.getByRole("button", { name: "Save speaker" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(await screen.findByDisplayValue("Meera")).toBeInTheDocument();
+  expect(calls.find((c) => c.method === "POST")?.body).toEqual({ name: "Meera" });
+  await userEvent.click(screen.getByRole("button", { name: "Create speaker" }));
+  await userEvent.type(screen.getByLabelText("Speaker name"), "Meera");
+  await userEvent.click(screen.getByRole("button", { name: "Save speaker" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("already exists");
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
 });
