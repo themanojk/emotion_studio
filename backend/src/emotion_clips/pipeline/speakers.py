@@ -318,8 +318,26 @@ def diarize_around(
     return raw
 
 
+def hf_token(args) -> str | None:
+    """--hf-token, then the settings (which read the repo's .env), then $HF_TOKEN. The token is
+    always passed explicitly, so a different account saved by `hf auth login` is never used when
+    one is configured. Logs where it came from, never the value."""
+    from ..core.settings import get_settings
+
+    for source, token in (
+        ("--hf-token", getattr(args, "hf_token", None)),
+        ("settings (.env)", get_settings().hf_token),
+        ("HF_TOKEN environment variable", os.environ.get("HF_TOKEN")),
+    ):
+        if token:
+            logger.debug(f"Hugging Face token from {source}")
+            return token
+    logger.debug("No Hugging Face token configured; huggingface_hub may use a saved login")
+    return None
+
+
 def build_diarizer(args, embedder, device):
-    token = args.hf_token or os.environ.get("HF_TOKEN")
+    token = hf_token(args)
     if args.diarizer in ("auto", "pyannote"):
         try:
             d = PyannoteDiarizer(args.diarization_model, token, device)

@@ -96,7 +96,9 @@ def parse_args(argv=None):
         action="store_true",
         help="Diarize files even when they contain no laughter (builds the speaker registry)",
     )
-    g.add_argument("--hf-token", help="Hugging Face token (or HF_TOKEN env)")
+    g.add_argument(
+        "--hf-token", help="Hugging Face token (default: HF_TOKEN from .env, then the environment)"
+    )
 
     g = p.add_argument_group("laughter")
     g.add_argument(

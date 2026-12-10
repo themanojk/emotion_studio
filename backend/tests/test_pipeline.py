@@ -54,3 +54,48 @@ def test_tags():
     over = [{"start": 0.45, "end": 1.35}]
     assert tag_detailed(words, over) == "हाँ <laughing> ठीक है </laughing> चलो"
     assert is_hindi("हाँ ठीक है") and not is_hindi("okay fine")
+
+
+def test_hf_token_prefers_flag_then_settings_then_environment(monkeypatch):
+    from types import SimpleNamespace
+
+    from emotion_clips.core.settings import get_settings
+    from emotion_clips.pipeline import speakers
+
+    monkeypatch.setenv("HF_TOKEN", "from-env")
+    monkeypatch.setenv("EMOTION_CLIPS_HF_TOKEN", "from-settings")
+    get_settings.cache_clear()
+    try:
+        assert speakers.hf_token(SimpleNamespace(hf_token="from-flag")) == "from-flag"
+        assert speakers.hf_token(SimpleNamespace(hf_token=None)) == "from-settings"
+        monkeypatch.delenv("EMOTION_CLIPS_HF_TOKEN")
+        monkeypatch.setattr(get_settings(), "hf_token", None)
+        assert speakers.hf_token(SimpleNamespace(hf_token=None)) == "from-env"
+    finally:
+        get_settings.cache_clear()
+
+
+def test_build_diarizer_passes_the_settings_token(monkeypatch):
+    from types import SimpleNamespace
+
+    from emotion_clips.core.settings import get_settings
+    from emotion_clips.pipeline import speakers
+
+    seen = {}
+
+    class FakePyannote:
+        def __init__(self, model, token, device):
+            seen["token"] = token
+
+    monkeypatch.setattr(speakers, "PyannoteDiarizer", FakePyannote)
+    monkeypatch.setenv("HF_TOKEN", "from-env")
+    monkeypatch.setenv("EMOTION_CLIPS_HF_TOKEN", "from-settings")
+    get_settings.cache_clear()
+    try:
+        args = SimpleNamespace(
+            hf_token=None, diarizer="pyannote", diarization_model="m", speaker_threshold=0.5
+        )
+        assert isinstance(speakers.build_diarizer(args, None, "cpu"), FakePyannote)
+        assert seen["token"] == "from-settings"
+    finally:
+        get_settings.cache_clear()
