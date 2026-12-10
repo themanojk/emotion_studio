@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/table";
 import { hhmmss } from "@/lib/format";
 
+import { SourceSpeakers } from "./SourceSpeakers";
 import { RightsCell } from "./RightsCell";
 import { UploadButton } from "./UploadButton";
 import { YouTubeImport } from "./YouTubeImport";
@@ -49,7 +50,7 @@ export function LibraryPage() {
                   <TableHead>File</TableHead>
                   <TableHead>Length</TableHead>
                   <TableHead>Preview (30 sec)</TableHead>
-                  <TableHead>Licence</TableHead>
+                  <TableHead>Speakers</TableHead>
                   <TableHead>Rights</TableHead>
                   <TableHead>Added</TableHead>
                   <TableHead className="pr-4 text-right">
@@ -78,7 +79,9 @@ export function LibraryPage() {
                         <track kind="captions" />
                       </audio>
                     </TableCell>
-                    <TableCell className="text-muted-foreground">{s.licence_note}</TableCell>
+                    <TableCell>
+                      <SourceSpeakers source={s} />
+                    </TableCell>
                     <TableCell>
                       <RightsCell source={s} />
                     </TableCell>

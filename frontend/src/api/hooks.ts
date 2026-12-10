@@ -343,6 +343,33 @@ export function useSourceRights() {
   });
 }
 
+export function useSourceSpeakers() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ sourceId, ...body }: { sourceId: number } & Schemas["SourceSpeakersEdit"]) =>
+      unwrap(
+        api.PUT("/api/v1/sources/{source_id}/speakers", {
+          params: { path: { source_id: sourceId } },
+          body,
+        }),
+      ),
+    onSuccess: () => {
+      for (const key of ["sources", "speakers", "moments"])
+        void qc.invalidateQueries({ queryKey: [key] });
+    },
+  });
+}
+
+export function useCreateSpeaker() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Schemas["SpeakerCreate"]) => unwrap(api.POST("/api/v1/speakers", { body })),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["speakers"] });
+    },
+  });
+}
+
 export function useSpeakers() {
   return useQuery({
     queryKey: ["speakers"],

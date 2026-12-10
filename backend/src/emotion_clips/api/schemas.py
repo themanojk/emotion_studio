@@ -294,6 +294,11 @@ class SourceRightsEdit(BaseModel):
     expiry: date | None = None
 
 
+class SourceSpeakersEdit(BaseModel):
+    speaker_ids: list[int] = Field(default_factory=list, max_length=100)
+    speaker_names: list[str] = Field(default_factory=list, max_length=100)
+
+
 class SourceRightsResult(BaseModel):
     source: SourceOut
     clips_changed: int
@@ -313,6 +318,10 @@ class SpeakerSummary(BaseModel):
     seconds: float = Field(description="audio in approved clips")
     recordings: list[str]
     sample_clip_id: int | None = Field(description="a clip to hear the voice in")
+
+
+class SpeakerCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
 
 
 class SpeakerRename(BaseModel):

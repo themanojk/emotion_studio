@@ -7,6 +7,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -14,6 +15,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..core.errors import UserError
 from ..dataset import review as rv
 from ..db.models import Clip, Project, Source, Speaker, Tenant, User
+from ..db.repo import get_project, lock_project
 from .clips import require_writer
 
 NAME_MAX = 200
@@ -89,6 +91,25 @@ def list_speakers(s: Session, tenant: Tenant, project: str | None = None) -> lis
         st.sample_clip_id = best[i][1] if i in best else None
         st.seconds = round(st.seconds, 2)
     return sorted(stats.values(), key=lambda x: (-x.seconds, -x.clips, x.speaker.key))
+
+
+def create(s: Session, tenant: Tenant, user: User | None, name: str, project: str | None = None) -> Speaker:
+    """Create a named speaker before any recording or clips exist."""
+    require_writer(user)
+    name = name.strip()
+    if not name or len(name) > NAME_MAX:
+        raise SpeakerError(f"Enter a speaker name between 1 and {NAME_MAX} characters")
+    proj = get_project(s, project or "default", tenant.slug)
+    lock_project(s, proj.id)
+    for existing in s.scalars(
+        select(Speaker).where(Speaker.project_id == proj.id, Speaker.merged_into_id.is_(None))
+    ):
+        if existing.name and existing.name.casefold() == name.casefold():
+            raise SpeakerError("A speaker with this name already exists in this project")
+    speaker = Speaker(project_id=proj.id, key=f"speaker_{uuid4().hex}", name=name)
+    s.add(speaker)
+    s.flush()
+    return speaker
 
 
 def rename(s: Session, tenant: Tenant, user: User | None, speaker: Speaker, name: str | None) -> Speaker:

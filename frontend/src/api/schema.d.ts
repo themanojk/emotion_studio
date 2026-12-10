@@ -430,6 +430,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources/{source_id}/speakers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Edit Source Speakers
+         * @description Add/remove participant tags without starting analysis or changing reviewed clips.
+         */
+        put: operations["edit_source_speakers_api_v1_sources__source_id__speakers_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sources/{source_id}/preview": {
         parameters: {
             query?: never;
@@ -551,7 +571,11 @@ export interface paths {
          */
         get: operations["list_speakers_api_v1_speakers_get"];
         put?: never;
-        post?: never;
+        /**
+         * Create Speaker
+         * @description Create a named speaker for selecting on future recordings.
+         */
+        post: operations["create_speaker_api_v1_speakers_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1325,6 +1349,13 @@ export interface components {
             /** Clips Changed */
             clips_changed: number;
         };
+        /** SourceSpeakersEdit */
+        SourceSpeakersEdit: {
+            /** Speaker Ids */
+            speaker_ids?: number[];
+            /** Speaker Names */
+            speaker_names?: string[];
+        };
         /** SpanIn */
         SpanIn: {
             /**
@@ -1359,6 +1390,11 @@ export interface components {
             assignment_status: "unreviewed" | "confirmed";
             /** Reviewer */
             reviewer: string | null;
+        };
+        /** SpeakerCreate */
+        SpeakerCreate: {
+            /** Name */
+            name: string;
         };
         /** SpeakerEdit */
         SpeakerEdit: {
@@ -2324,6 +2360,45 @@ export interface operations {
             };
         };
     };
+    edit_source_speakers_api_v1_sources__source_id__speakers_put: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path: {
+                source_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceSpeakersEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     preview_source_api_v1_sources__source_id__preview_get: {
         parameters: {
             query?: {
@@ -2582,6 +2657,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SpeakerSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_speaker_api_v1_speakers_post: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+                project?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpeakerCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeakerOut"];
                 };
             };
             /** @description Validation Error */
