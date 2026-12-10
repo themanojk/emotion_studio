@@ -164,7 +164,11 @@ def job_out(job: RemoteMediaJob) -> RemoteJobOut:
         output_uri=job.spec["output_uri"],
         status=job.status,
         stage=stage,
-        provider_status=job.state.get(stage, {}).get("provider_status"),
+        provider_status=(
+            "TERMINATED"
+            if job.state.get(stage, {}).get("ended_at") and job.state.get(stage, {}).get("pod_id")
+            else job.state.get(stage, {}).get("provider_status")
+        ),
         gpu_type=job.state.get("gpu", {}).get("gpu_type"),
         stage_hourly_usd=job.state.get(stage, {}).get("quoted_hourly_usd"),
         gpu_seconds=times["gpu"],

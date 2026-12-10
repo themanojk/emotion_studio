@@ -216,7 +216,11 @@ def test_cancel_releases_compute_and_does_not_start_cpu(url, configured):
     with session_scope(url) as s:
         jobs.cancel_job(jobs.get_job(s, get_tenant(s), identity, lock=True))
     tick(url, identity, store, pods)
-    assert tick(url, identity, store, pods).status == "cancelled"
+    from emotion_clips.api.remote import job_out
+
+    cancelled = tick(url, identity, store, pods)
+    assert cancelled.status == "cancelled"
+    assert job_out(cancelled).provider_status == "TERMINATED"
     assert len(pods.created) == 1 and not pods.pods
 
 
