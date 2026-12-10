@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import contextlib
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, File, Form, Header, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse, Response
 
+from ..core.media import signed_url
 from ..dataset.auto import spot_check_tally
 from ..dataset.package import Only
 from ..db.models import Export
@@ -17,7 +17,6 @@ from ..services import clips as clip_svc
 from ..services import library as svc
 from ..services import moments as moment_svc
 from .deps import SessionDep
-from .moments import EnqueueDep, run_out
 from .schemas import (
     ExportCreate,
     ExportOut,
@@ -40,7 +39,6 @@ UserHandle = Annotated[str | None, Header(alias="X-User-Handle")]
 @router.post("/sources", response_model=UploadResult, status_code=201, tags=["sources"])
 def upload_source(
     s: SessionDep,
-    enqueue: EnqueueDep,
     file: Annotated[UploadFile, File(description="a recording: wav, mp3, m4a, flac, ...")],
     permission: Annotated[
         bool, Form(description="the uploader confirms the recording may be used for TTS training")
@@ -54,7 +52,7 @@ def upload_source(
     x_user: UserHandle = None,
     tenant: str | None = None,
 ) -> UploadResult:
-    """Add a recording to the library and queue its scan for laughter."""
+    """Save a recording; scanning starts only through the explicit scan endpoint."""
     t = get_tenant(s, tenant)
     user = clip_svc.resolve_user(s, t, x_user)
     src, created = svc.save_upload(
@@ -70,22 +68,13 @@ def upload_source(
         speaker_ids,
         speaker_names,
     )
-    scan = None
-    if created:  # the same audio again keeps its moments and answers; scan it from its page
-        # a scan that can't be queued (no Redis) shows as failed on the recording's page, with
-        # what to start; the upload itself still counts
-        with contextlib.suppress(moment_svc.QueueUnavailableError):
-            scan = moment_svc.start_scan(s, t, src.id, user, enqueue)
-    return UploadResult(
-        source=SourceOut.model_validate(src), created=created, scan=run_out(scan) if scan else None
-    )
+    return UploadResult(source=SourceOut.model_validate(src), created=created, scan=None)
 
 
 @router.post("/sources/youtube", response_model=UploadResult, status_code=201, tags=["sources"])
 def import_youtube(
     body: YouTubeImport,
     s: SessionDep,
-    enqueue: EnqueueDep,
     x_user: UserHandle = None,
     tenant: str | None = None,
 ) -> UploadResult:
@@ -93,13 +82,16 @@ def import_youtube(
     t = get_tenant(s, tenant)
     user = clip_svc.resolve_user(s, t, x_user)
     src, created = svc.import_youtube(s, t, user, body.url, body.permission, body.evidence_ref)
-    scan = None
-    if created:
-        with contextlib.suppress(moment_svc.QueueUnavailableError):
-            scan = moment_svc.start_scan(s, t, src.id, user, enqueue)
-    return UploadResult(
-        source=SourceOut.model_validate(src), created=created, scan=run_out(scan) if scan else None
-    )
+    return UploadResult(source=SourceOut.model_validate(src), created=created, scan=None)
+
+
+@router.get("/sources/{source_id}/preview", response_class=Response, tags=["sources"])
+def preview_source(source_id: int, s: SessionDep, tenant: str | None = None) -> Response:
+    """Play the first 30 seconds without starting a scan."""
+    value = svc.source_preview(s, get_tenant(s, tenant), source_id)
+    if value.startswith("gs://"):
+        return RedirectResponse(signed_url(value), headers={"Cache-Control": "no-store"})
+    return FileResponse(value, media_type="audio/wav")
 
 
 def _export(e: Export) -> ExportOut:

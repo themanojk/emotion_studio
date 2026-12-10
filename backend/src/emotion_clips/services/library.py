@@ -16,13 +16,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..core.errors import UserError
-from ..core.media import store_file
+from ..core.media import local_media, store_file
 from ..core.settings import get_settings
 from ..dataset.package import SCOPES, Only, export_package, project_clips
 from ..db.models import Export, Project, Source, SourceVideo, Speaker, Tenant, User
 from ..db.repo import add_source, file_sha256, get_project, lock_project
 from ..pipeline.audio import AUDIO_EXTS
-from ..pipeline.identity import NORMALIZATION, download_youtube, normalized_sha256, youtube_id
+from ..pipeline.identity import NORMALIZATION, download_youtube, normalized_sha256, snippet_bytes, youtube_id
 from .clips import ClipNotFoundError, ForbiddenError, apply_source_rights, require_writer
 
 logger = logging.getLogger(__name__)
@@ -224,6 +224,30 @@ def import_youtube(
             evidence_ref.strip(),
             video_id,
         )
+
+
+def source_preview(s: Session, tenant: Tenant, source_id: int) -> str:
+    """Cache a short playback preview without launching detection or changing review state."""
+    from .moments import get_source
+
+    source = get_source(s, tenant, source_id)
+    if not source.path:
+        raise ClipNotFoundError("Recording audio is unavailable")
+    folder = get_settings().data / "source-previews"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{source.id}-{source.sha256}-30.wav"
+    if not path.exists():
+        audio = snippet_bytes(local_media(source.path), 0, 30)
+        from tempfile import NamedTemporaryFile
+
+        with NamedTemporaryFile(dir=folder, delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(audio)
+        try:
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+    return store_file(path, f"tenants/{tenant.id}/projects/{source.project_id}/previews")
 
 
 def scope_counts(

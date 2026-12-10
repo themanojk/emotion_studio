@@ -9,6 +9,17 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { LibraryPage } from "../library/LibraryPage";
 import { ExportsPage } from "./ExportsPage";
 
+vi.mock("@/api/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/client")>();
+  return {
+    ...actual,
+    uploadWithProgress: (request: Request, _body: FormData, progress: (value: number) => void) => {
+      progress(100);
+      return globalThis.fetch(request);
+    },
+  };
+});
+
 type Call = { method: string; path: string; body: unknown };
 let calls: Call[] = [];
 
@@ -68,7 +79,7 @@ beforeEach(() => {
           {
             source: { id: 2, file_name: "talk.mp3" },
             created: true,
-            scan: { id: 9, status: "queued" },
+            scan: null,
           },
           201,
         );
