@@ -57,7 +57,11 @@ export interface paths {
          */
         get: operations["list_sources_api_v1_sources_get"];
         put?: never;
-        post?: never;
+        /**
+         * Upload Source
+         * @description Add a recording to the library and queue its scan for laughter.
+         */
+        post: operations["upload_source_api_v1_sources_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -406,6 +410,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Exports
+         * @description Exports so far, newest first, and how many clips each scope would hold now.
+         */
+        get: operations["list_exports_api_v1_exports_get"];
+        put?: never;
+        /**
+         * Create Export
+         * @description Write a dataset package (manifest.jsonl, annotations, audio, contract, index.html) and its ZIP.
+         */
+        post: operations["create_export_api_v1_exports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exports/{export_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Export
+         * @description The export as one ZIP.
+         */
+        get: operations["download_export_api_v1_exports__export_id__download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -467,6 +515,15 @@ export interface components {
             archive: components["schemas"]["ArchiveBlock"] | null;
             /** Transformations */
             transformations: string[];
+        };
+        /** Body_upload_source_api_v1_sources_post */
+        Body_upload_source_api_v1_sources_post: {
+            /**
+             * File
+             * Format: binary
+             * @description a recording: wav, mp3, m4a, flac, ...
+             */
+            file: string;
         };
         /**
          * ClipDetail
@@ -583,6 +640,47 @@ export interface components {
             machine_suggestions: components["schemas"]["Suggestion"][];
             /** Reviewed Spans */
             reviewed_spans: components["schemas"]["ReviewedSpan"][];
+        };
+        /** ExportCreate */
+        ExportCreate: {
+            /**
+             * Scope
+             * @default eligible
+             * @enum {string}
+             */
+            scope: "eligible" | "approved" | "all";
+        };
+        /** ExportOut */
+        ExportOut: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Scope */
+            scope: string;
+            /** Clip Count */
+            clip_count: number;
+            /** Minutes */
+            minutes: number;
+            /** Schema Version */
+            schema_version: string | null;
+        };
+        /** ExportsPage */
+        ExportsPage: {
+            /** Exports */
+            exports: components["schemas"]["ExportOut"][];
+            /**
+             * Counts
+             * @description clips each scope would export now
+             */
+            counts: {
+                [key: string]: number;
+            };
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1055,6 +1153,17 @@ export interface components {
             /** Languages */
             languages?: ("hi" | "en")[] | null;
         };
+        /** UploadResult */
+        UploadResult: {
+            source: components["schemas"]["SourceOut"];
+            /**
+             * Created
+             * @description false: the same audio was already in the library
+             */
+            created: boolean;
+            /** @description the scan queued for it, if one was */
+            scan: components["schemas"]["RunOut"] | null;
+        };
         /** UserOut */
         UserOut: {
             /** Id */
@@ -1171,6 +1280,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourceOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_source_api_v1_sources_post: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_source_api_v1_sources_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadResult"];
                 };
             };
             /** @description Validation Error */
@@ -1792,6 +1938,105 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RunOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_exports_api_v1_exports_get: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportsPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_export_api_v1_exports_post: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_export_api_v1_exports__export_id__download_get: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: never;
+            path: {
+                export_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

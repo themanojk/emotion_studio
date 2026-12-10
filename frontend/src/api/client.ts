@@ -28,3 +28,8 @@ export function clipAudioUrl(clipId: number, kind: "wav" | "archive"): string {
 export function momentAudioUrl(momentId: number): string {
   return `/api/v1/moments/${momentId}/audio`;
 }
+
+/** URL of an export's ZIP (the browser downloads it). */
+export function exportDownloadUrl(exportId: number): string {
+  return `/api/v1/exports/${exportId}/download`;
+}

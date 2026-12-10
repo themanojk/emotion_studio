@@ -239,3 +239,46 @@ export function useStartJob(sourceId: number, kind: "scan" | "build") {
     onSettled: () => void qc.invalidateQueries({ queryKey: ["moments", sourceId] }),
   });
 }
+
+export type ExportsPage = Schemas["ExportsPage"];
+export type ExportScope = Schemas["ExportCreate"]["scope"];
+
+/** Upload a recording; the API stores it and queues its scan. */
+export function useUpload() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) =>
+      unwrap(
+        api.POST("/api/v1/sources", {
+          // the generated type says string; the form carries the File itself
+          body: { file: file as unknown as string },
+          bodySerializer: (b) => {
+            const form = new FormData();
+            form.append("file", b.file as unknown as File);
+            return form;
+          },
+        }),
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["sources"] });
+      void qc.invalidateQueries({ queryKey: ["stats"] });
+    },
+  });
+}
+
+/** Exports so far, and how many clips each scope would export now. */
+export function useExports() {
+  return useQuery({
+    queryKey: ["exports"],
+    queryFn: () => unwrap(api.GET("/api/v1/exports")),
+  });
+}
+
+/** Write a dataset package and its ZIP. */
+export function useCreateExport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (scope: ExportScope) => unwrap(api.POST("/api/v1/exports", { body: { scope } })),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["exports"] }),
+  });
+}

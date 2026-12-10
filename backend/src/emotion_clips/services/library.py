@@ -1,0 +1,123 @@
+"""Recordings in and datasets out: uploads into data/sources/, and dataset packages (the
+reference-package format) into data/exports/, listed and downloadable from the app."""
+
+from __future__ import annotations
+
+import logging
+import re
+import shutil
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import BinaryIO
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..core.errors import UserError
+from ..core.settings import get_settings
+from ..dataset.package import SCOPES, export_package, project_clips
+from ..db.models import Export, Project, Source, Tenant, User
+from ..db.repo import add_source, file_sha256, get_project
+from ..pipeline.audio import AUDIO_EXTS
+from .clips import ClipNotFoundError, require_writer
+
+logger = logging.getLogger(__name__)
+
+SAFE = re.compile(r"[^A-Za-z0-9._ -]+")
+
+
+class UploadError(UserError):
+    pass
+
+
+def _safe_name(name: str) -> str:
+    base = SAFE.sub("_", Path(name).name).strip(" .") or "recording"
+    return base[:200]
+
+
+def save_upload(
+    s: Session,
+    tenant: Tenant,
+    user: User | None,
+    file_name: str,
+    stream: BinaryIO,
+    project: str | None = None,
+) -> tuple[Source, bool]:
+    """Copy an uploaded recording into <data>/sources/ and register it. The same audio uploaded
+    again is recognised by its hash and not added twice. Returns (source, created)."""
+    require_writer(user)
+    name = _safe_name(file_name)
+    if Path(name).suffix.lower() not in AUDIO_EXTS:
+        raise UploadError(f"{name}: not an audio file ({', '.join(sorted(AUDIO_EXTS))})")
+    folder = get_settings().data / "sources"
+    folder.mkdir(parents=True, exist_ok=True)
+    tmp = folder / f".upload-{datetime.now(UTC):%Y%m%d%H%M%S%f}-{name}"
+    try:
+        with tmp.open("wb") as f:
+            shutil.copyfileobj(stream, f, length=1 << 20)
+        if tmp.stat().st_size == 0:
+            raise UploadError(f"{name} is empty")
+        dest = folder / name
+        if dest.exists() and file_sha256(dest) != file_sha256(tmp):
+            dest = folder / f"{dest.stem}-{datetime.now(UTC):%Y%m%d-%H%M%S}{dest.suffix}"
+        tmp.replace(dest)
+    finally:
+        tmp.unlink(missing_ok=True)
+    proj = get_project(s, project or "default", tenant.slug)
+    src, created = add_source(s, dest, proj.name, tenant=tenant.slug)
+    logger.info("Upload %s -> source #%s (%s)", name, src.id, "new" if created else "already known")
+    return src, created
+
+
+def scope_counts(s: Session, tenant: Tenant, project: str | None = None) -> dict[str, int]:
+    """How many clips each export scope would hold."""
+    proj = get_project(s, project or "default", tenant.slug)
+    return {scope: len(project_clips(s, proj, scope)) for scope in SCOPES}
+
+
+def list_exports(s: Session, tenant: Tenant) -> list[Export]:
+    """The tenant's exports, newest first."""
+    return list(
+        s.scalars(
+            select(Export)
+            .join(Project, Export.project_id == Project.id)
+            .where(Project.tenant_id == tenant.id)
+            .order_by(Export.id.desc())
+        )
+    )
+
+
+def create_export(
+    s: Session, tenant: Tenant, user: User | None, scope: str, project: str | None = None
+) -> Export:
+    """Write a dataset package (folder + ZIP) of the clips in `scope` into <data>/exports/."""
+    require_writer(user)
+    if scope not in SCOPES:
+        raise UserError(f"scope must be one of {', '.join(SCOPES)}")
+    proj = get_project(s, project or "default", tenant.slug)
+    if not project_clips(s, proj, scope):
+        raise UserError(
+            {
+                "eligible": "no clip is training-eligible yet: finish its review (and second listener)",
+                "approved": "no clip is approved yet",
+                "all": "the project has no clips yet",
+            }[scope]
+        )
+    stamp = datetime.now(UTC).strftime("%Y-%m-%d-%H%M%S")
+    out = get_settings().data / "exports" / f"{tenant.slug}-{proj.name}-{scope}-{stamp}"
+    export_package(s, out, proj.name, tenant.slug, scope, make_zip=True)
+    exp = s.scalar(select(Export).where(Export.path == str(out.resolve())).order_by(Export.id.desc()))
+    if exp is None:
+        raise UserError("the export was written but not recorded")
+    return exp
+
+
+def zip_path(s: Session, tenant: Tenant, export_id: int) -> Path:
+    """The ZIP of an export of this tenant."""
+    exp = next((e for e in list_exports(s, tenant) if e.id == export_id), None)
+    if exp is None:
+        raise ClipNotFoundError(f"export {export_id} not found")
+    z = Path(exp.path).parent / f"{Path(exp.path).name}.zip"
+    if not z.is_file():
+        raise ClipNotFoundError(f"the ZIP of export {export_id} is no longer on this machine")
+    return z

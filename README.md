@@ -23,14 +23,21 @@ make dev                      # API, job worker and frontend (http://127.0.0.1:5
 
 ## In the app
 
-1. **Library → Find laughs** on a recording. A worker scans it once (scores are cached in
-   `data/scores/`) and lists the moments most likely to be laughter, strongest first, quiet
-   chuckles under the threshold included.
-2. **Answer them**: each snippet plays by itself; `Y` yes, `N` no, `→` skip, `U` undo.
-3. **Build clips from Yes answers**: speakers, transcription and cutting run on the worker.
-4. **Review**: on each clip the laughter is pre-marked; listen, then `A` approves it as heard
-   (spans, text, speaker, checks, split in one step) and opens the next. Rights are set once per
-   recording. Laughing clips then wait in the "Second listener" queue for a different person.
+Upload → scan → review → export, all at http://127.0.0.1:5173:
+
+1. **Library → Upload recording** (wav, mp3, m4a, flac…). It is copied to `data/sources/` and a
+   worker scans it for laughter at once (scores cached in `data/scores/`). The same audio
+   uploaded twice is recognised and not added again.
+2. **Answer the moments** on the recording's page, strongest first: each snippet plays by itself;
+   `Y` yes, `N` no, `→` skip, `U` undo. Then **Build clips from Yes answers** (speakers,
+   transcription and cutting run on the worker).
+3. **Review**: the laughter is pre-marked; listen, then `A` approves the clip as heard (spans,
+   text, speaker, checks, split in one step) and opens the next. Set rights once per recording.
+   Laughing clips then need a different person in the "Second listener" queue.
+4. **Exports**: pick Training-ready (fully reviewed), Approved or All, and the package
+   (`manifest.jsonl`, `annotations/`, `audio/` 24 kHz WAV + archive FLAC, the contract,
+   `index.html`) is written to `data/exports/` and downloaded as a ZIP, in the same layout as
+   `data/reference-package`.
 
 ## Everyday commands
 

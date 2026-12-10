@@ -33,7 +33,7 @@ def get_enqueue() -> svc.Enqueue:
 EnqueueDep = Annotated[svc.Enqueue, Depends(get_enqueue)]
 
 
-def _run(r: Run) -> RunOut:
+def run_out(r: Run) -> RunOut:
     p = r.progress or {}
     return RunOut(
         id=r.id,
@@ -84,7 +84,7 @@ def list_moments(source_id: int, s: SessionDep, tenant: str | None = None) -> Mo
         threshold=cat.threshold,
         moments=moments,
         to_build=sum(1 for x in moments if x.decision == "accepted" and not x.clips),
-        runs=[_run(r) for r in svc.latest_runs(s, src)],
+        runs=[run_out(r) for r in svc.latest_runs(s, src)],
     )
 
 
@@ -118,7 +118,7 @@ def start_scan(
     """Queue a scan of the recording for candidate moments (scores are cached per recording)."""
     t = get_tenant(s, tenant)
     user = clip_svc.resolve_user(s, t, x_user)
-    return _run(svc.start_scan(s, t, source_id, user, enqueue))
+    return run_out(svc.start_scan(s, t, source_id, user, enqueue))
 
 
 @router.post("/sources/{source_id}/build", response_model=RunOut, status_code=202)
@@ -128,4 +128,4 @@ def start_build(
     """Queue a build of clips from the yes answers that have no clip yet."""
     t = get_tenant(s, tenant)
     user = clip_svc.resolve_user(s, t, x_user)
-    return _run(svc.start_build(s, t, source_id, user, enqueue))
+    return run_out(svc.start_build(s, t, source_id, user, enqueue))

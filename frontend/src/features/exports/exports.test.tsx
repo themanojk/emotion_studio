@@ -1,0 +1,107 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import { TooltipProvider } from "@/components/ui/tooltip";
+
+import { LibraryPage } from "../library/LibraryPage";
+import { ExportsPage } from "./ExportsPage";
+
+type Call = { method: string; path: string; body: unknown };
+let calls: Call[] = [];
+
+const json = (b: unknown, status = 200) =>
+  new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
+
+beforeEach(() => {
+  calls = [];
+  vi.stubGlobal("location", { ...window.location, assign: vi.fn() });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      const type = request.headers.get("content-type") ?? "";
+      const body =
+        request.method === "GET"
+          ? undefined
+          : type.startsWith("multipart/")
+            ? await request.clone().formData()
+            : await request.clone().json();
+      calls.push({ method: request.method, path, body });
+      if (path === "/api/v1/exports" && request.method === "GET")
+        return json({ exports: [], counts: { eligible: 0, approved: 8, all: 11 } });
+      if (path === "/api/v1/exports")
+        return json(
+          {
+            id: 4,
+            name: "littra-default-approved-x",
+            created_at: "2026-12-10T06:00:00Z",
+            scope: "approved",
+            clip_count: 8,
+            minutes: 1.4,
+            schema_version: "aayam-expressive-1.0",
+          },
+          201,
+        );
+      if (path === "/api/v1/sources" && request.method === "GET") return json([]);
+      if (path === "/api/v1/sources")
+        return json(
+          {
+            source: { id: 2, file_name: "talk.mp3" },
+            created: true,
+            scan: { id: 9, status: "queued" },
+          },
+          201,
+        );
+      return json({ detail: "not found" }, 404);
+    }),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function renderAt(path: string) {
+  const router = createMemoryRouter(
+    [
+      { path: "/exports", element: <ExportsPage /> },
+      { path: "/library", element: <LibraryPage /> },
+      { path: "/library/:id", element: <p>recording page</p> },
+    ],
+    { initialEntries: [path] },
+  );
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <TooltipProvider>
+        <RouterProvider router={router} />
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+}
+
+test("export: nothing training-ready yet, so choose Approved, export, and download", async () => {
+  renderAt("/exports");
+  expect(await screen.findByRole("button", { name: /Export 0 clips/ })).toBeDisabled();
+  await userEvent.selectOptions(screen.getByLabelText("Clips"), "approved");
+  await userEvent.click(screen.getByRole("button", { name: /Export 8 clips and download/ }));
+  await waitFor(() =>
+    expect(window.location.assign).toHaveBeenCalledWith("/api/v1/exports/4/download"),
+  );
+  expect(calls.find((c) => c.method === "POST")?.body).toEqual({ scope: "approved" });
+});
+
+test("upload sends the file and opens the recording's page", async () => {
+  renderAt("/library");
+  const file = new File(["RIFF"], "talk.mp3", { type: "audio/mpeg" });
+  await userEvent.upload(await screen.findByLabelText("Recording to upload"), file);
+  expect(await screen.findByText("recording page")).toBeInTheDocument();
+  const sent = calls.find((c) => c.method === "POST")?.body as FormData;
+  // (jsdom drops the file name when it re-reads a form; the bytes are what it keeps)
+  expect(await (sent.get("file") as Blob).text()).toBe("RIFF");
+});

@@ -29,13 +29,13 @@ type Item = { to: string; label: string; icon: LucideIcon; soon?: boolean };
 
 const WORK: Item[] = [
   { to: "/", label: "Dashboard", icon: LayoutDashboardIcon },
-  { to: "/review", label: "Review", icon: ListChecksIcon },
   { to: "/library", label: "Library", icon: FolderOpenIcon },
+  { to: "/review", label: "Review", icon: ListChecksIcon },
+  { to: "/exports", label: "Exports", icon: DownloadIcon },
 ];
 const LATER: Item[] = [
   { to: "/clips", label: "Clips", icon: AudioLinesIcon, soon: true },
   { to: "/speakers", label: "Speakers", icon: UsersIcon, soon: true },
-  { to: "/exports", label: "Exports", icon: DownloadIcon, soon: true },
 ];
 
 function isActive(path: string, to: string): boolean {

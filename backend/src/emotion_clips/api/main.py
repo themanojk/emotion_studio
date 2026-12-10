@@ -14,11 +14,12 @@ from .. import __version__
 from ..core.errors import UserError
 from ..core.logging import setup_logging
 from ..core.settings import get_settings
+from ..dataset.package import PackageError
 from ..dataset.review import ReviewError
 from ..db.repo import TenantNotFoundError
 from ..services.clips import ClipNotFoundError, ForbiddenError, StaleRevisionError
 from ..services.moments import JobAlreadyRunningError, NothingToBuildError, QueueUnavailableError
-from . import moments, review
+from . import library, moments, review
 from .routes import router
 
 logger = logging.getLogger(__name__)
@@ -58,6 +59,7 @@ def create_app() -> FastAPI:
         (JobAlreadyRunningError, 409),
         (NothingToBuildError, 422),
         (QueueUnavailableError, 503),
+        (PackageError, 422),
         (UserError, 422),  # last: the more specific ones above win
     ]
     for exc_type, code in statuses:
@@ -66,6 +68,7 @@ def create_app() -> FastAPI:
     app.include_router(router)
     app.include_router(review.router)
     app.include_router(moments.router)
+    app.include_router(library.router)
     return app
 
 

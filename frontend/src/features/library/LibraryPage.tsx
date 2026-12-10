@@ -18,6 +18,8 @@ import {
 } from "@/components/ui/table";
 import { hhmmss } from "@/lib/format";
 
+import { UploadButton } from "./UploadButton";
+
 /** The recordings the studio knows about. */
 export function LibraryPage() {
   const { data, isPending, error } = useSources();
@@ -26,13 +28,14 @@ export function LibraryPage() {
       <PageHeader
         id="lib-title"
         title="Library"
-        description="Source recordings. Open one to find its laughs: listen to the candidates, answer Yes or No, and build clips from the Yes answers. The originals are never changed."
+        description="Source recordings. Upload one and its laughs are looked for at once; then listen to the candidates, answer Yes or No, and build clips from the Yes answers. The originals are never changed."
+        actions={<UploadButton />}
       />
       <Card className="py-0">
         <QueryState isPending={isPending} error={error} skeleton={<TableSkeleton rows={3} />}>
           {data?.length === 0 ? (
             <EmptyState icon={FolderOpenIcon} title="No recordings yet">
-              Add one with <code>emotion-clips build path/to/recording.mp3</code>.
+              Upload a recording (wav, mp3, m4a, flac…) with the button above.
             </EmptyState>
           ) : (
             <Table>

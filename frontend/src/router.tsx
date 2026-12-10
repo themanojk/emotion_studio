@@ -2,6 +2,7 @@ import { createBrowserRouter } from "react-router";
 
 import { Layout } from "./components/Layout";
 import { DashboardPage } from "./features/dashboard/DashboardPage";
+import { ExportsPage } from "./features/exports/ExportsPage";
 import { LibraryPage } from "./features/library/LibraryPage";
 import { ReviewQueuePage } from "./features/review/ReviewQueuePage";
 import { PlaceholderPage } from "./features/placeholder/PlaceholderPage";
@@ -28,7 +29,7 @@ export const router = createBrowserRouter([
       },
       { path: "clips", element: <PlaceholderPage title="Clips" milestone="Frontend v1" /> },
       { path: "speakers", element: <PlaceholderPage title="Speakers" milestone="Frontend v1" /> },
-      { path: "exports", element: <PlaceholderPage title="Exports" milestone="the export step" /> },
+      { path: "exports", element: <ExportsPage /> },
     ],
   },
 ]);

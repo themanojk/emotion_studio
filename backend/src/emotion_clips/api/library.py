@@ -1,0 +1,82 @@
+"""Routes for getting recordings in (upload) and datasets out (export, download)."""
+
+from __future__ import annotations
+
+import contextlib
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import APIRouter, File, Header, UploadFile
+from fastapi.responses import FileResponse
+
+from ..db.models import Export
+from ..db.repo import get_tenant
+from ..services import clips as clip_svc
+from ..services import library as svc
+from ..services import moments as moment_svc
+from .deps import SessionDep
+from .moments import EnqueueDep, run_out
+from .schemas import ExportCreate, ExportOut, ExportsPage, SourceOut, UploadResult
+
+router = APIRouter(prefix="/api/v1")
+
+UserHandle = Annotated[str | None, Header(alias="X-User-Handle")]
+
+
+@router.post("/sources", response_model=UploadResult, status_code=201, tags=["sources"])
+def upload_source(
+    s: SessionDep,
+    enqueue: EnqueueDep,
+    file: Annotated[UploadFile, File(description="a recording: wav, mp3, m4a, flac, ...")],
+    x_user: UserHandle = None,
+    tenant: str | None = None,
+) -> UploadResult:
+    """Add a recording to the library and queue its scan for laughter."""
+    t = get_tenant(s, tenant)
+    user = clip_svc.resolve_user(s, t, x_user)
+    src, created = svc.save_upload(s, t, user, file.filename or "recording", file.file)
+    scan = None
+    if created:  # the same audio again keeps its moments and answers; scan it from its page
+        # a scan that can't be queued (no Redis) shows as failed on the recording's page, with
+        # what to start; the upload itself still counts
+        with contextlib.suppress(moment_svc.QueueUnavailableError):
+            scan = moment_svc.start_scan(s, t, src.id, user, enqueue)
+    return UploadResult(
+        source=SourceOut.model_validate(src), created=created, scan=run_out(scan) if scan else None
+    )
+
+
+def _export(e: Export) -> ExportOut:
+    return ExportOut(
+        id=e.id,
+        name=Path(e.path).name,
+        created_at=e.created_at,
+        scope=str(e.summary.get("scope", "all")),
+        clip_count=e.clip_count,
+        minutes=e.minutes,
+        schema_version=e.schema_version,
+    )
+
+
+@router.get("/exports", response_model=ExportsPage, tags=["exports"])
+def list_exports(s: SessionDep, tenant: str | None = None) -> ExportsPage:
+    """Exports so far, newest first, and how many clips each scope would hold now."""
+    t = get_tenant(s, tenant)
+    return ExportsPage(exports=[_export(e) for e in svc.list_exports(s, t)], counts=svc.scope_counts(s, t))
+
+
+@router.post("/exports", response_model=ExportOut, status_code=201, tags=["exports"])
+def create_export(
+    body: ExportCreate, s: SessionDep, x_user: UserHandle = None, tenant: str | None = None
+) -> ExportOut:
+    """Write a dataset package (manifest.jsonl, annotations, audio, contract, index.html) and its ZIP."""
+    t = get_tenant(s, tenant)
+    user = clip_svc.resolve_user(s, t, x_user)
+    return _export(svc.create_export(s, t, user, body.scope))
+
+
+@router.get("/exports/{export_id}/download", response_class=FileResponse, tags=["exports"])
+def download_export(export_id: int, s: SessionDep, tenant: str | None = None) -> FileResponse:
+    """The export as one ZIP."""
+    z = svc.zip_path(s, get_tenant(s, tenant), export_id)
+    return FileResponse(z, media_type="application/zip", filename=z.name)

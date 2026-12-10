@@ -240,3 +240,28 @@ class MomentsPage(BaseModel):
 
 class DecisionEdit(BaseModel):
     decision: Literal["pending", "accepted", "rejected"]
+
+
+class UploadResult(BaseModel):
+    source: SourceOut
+    created: bool = Field(description="false: the same audio was already in the library")
+    scan: RunOut | None = Field(description="the scan queued for it, if one was")
+
+
+class ExportOut(BaseModel):
+    id: int
+    name: str
+    created_at: datetime
+    scope: str
+    clip_count: int
+    minutes: float
+    schema_version: str | None
+
+
+class ExportsPage(BaseModel):
+    exports: list[ExportOut]
+    counts: dict[str, int] = Field(description="clips each scope would export now")
+
+
+class ExportCreate(BaseModel):
+    scope: Literal["eligible", "approved", "all"] = "eligible"

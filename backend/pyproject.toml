@@ -18,6 +18,7 @@ dependencies = [
     "soundfile>=0.12",
     "soxr>=0.5",
     "flask>=3.0",            # legacy_app only; removed once the React app covers its flow
+    "python-multipart>=0.0.34",
 ]
 
 [project.optional-dependencies]
