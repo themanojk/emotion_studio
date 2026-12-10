@@ -130,6 +130,8 @@ test("the queue lists clips and filters by status and suggestion", async () => {
   );
   renderAt("/review");
   expect(await screen.findByRole("link", { name: "1-1" })).toHaveAttribute("href", "/review/7");
+  // by default the queue holds only what still needs a listener
+  expect(calls[0]?.url.searchParams.get("status")).toBe("to_review");
   expect(screen.getByRole("cell", { name: "0:17:04" })).toBeInTheDocument();
 
   await userEvent.click(screen.getByRole("combobox", { name: "Status" }));
@@ -186,6 +188,21 @@ test("a save on a stale revision says the clip changed elsewhere", async () => {
   await userEvent.click(within(quality).getByRole("button", { name: "Save quality checks" }));
   expect(await within(quality).findByRole("alert")).toHaveTextContent(/changed elsewhere/);
   expect(calls.find((c) => c.method === "PUT")?.body).toMatchObject({ revision: 3 });
+});
+
+test("a draft has no decision preselected, and a clip without laughter can be marked neutral", async () => {
+  const clip = clipDetail();
+  clip.record.delivery.reviewed_spans = [];
+  serve((c) => (c.url.pathname === "/api/v1/clips/7" ? json(clip) : undefined));
+  renderAt("/review/7");
+  const decision = await screen.findByRole("region", { name: "Decision" });
+  for (const r of within(decision).getAllByRole("radio")) expect(r).not.toBeChecked();
+  expect(within(decision).getByRole("button", { name: "Save decision" })).toBeDisabled();
+  await userEvent.click(within(decision).getByRole("radio", { name: "Approve" }));
+  expect(within(decision).getByRole("button", { name: "Save approval" })).toBeEnabled();
+
+  await userEvent.click(screen.getByRole("button", { name: "Mark the whole clip neutral" }));
+  expect(screen.getByLabelText("Label for span at 0.00 s")).toHaveValue("neutral");
 });
 
 test("overlap check", () => {

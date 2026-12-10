@@ -28,7 +28,8 @@ const SPLITS: Split[] = ["unassigned", "train", "validation", "test"];
 /** The review decision, the split, and whether this is the second listener. */
 export function DecisionSection({ clip, onReload }: Props) {
   const rv = clip.record.review;
-  const [status, setStatus] = useState<Decision>(rv.status === "draft" ? "approved" : rv.status);
+  // a draft has no decision yet: nothing is preselected, so nothing looks approved before it is
+  const [status, setStatus] = useState<Decision | null>(rv.status === "draft" ? null : rv.status);
   const [reasons, setReasons] = useState<string[]>(
     rv.rejection_reasons.filter((r) => COMMON_REASONS.includes(r)),
   );
@@ -89,7 +90,13 @@ export function DecisionSection({ clip, onReload }: Props) {
           },
         ]}
       />
-      {status !== "approved" && (
+      {status === null && (
+        <p className="text-sm text-muted-foreground">
+          Not decided yet. Choose one, then <strong>Save decision</strong>: until then the clip
+          stays a draft in the queue.
+        </p>
+      )}
+      {(status === "needs_correction" || status === "rejected") && (
         <fieldset className="space-y-3 rounded-lg border bg-muted/30 p-3">
           <legend className="px-1 text-sm font-medium">
             Reasons{status === "rejected" ? " (at least one)" : " (optional)"}
@@ -141,8 +148,9 @@ export function DecisionSection({ clip, onReload }: Props) {
       <div className="flex flex-wrap items-center gap-3">
         <SaveButton
           saving={save.isPending}
-          disabled={needsReason}
+          disabled={needsReason || status === null}
           onClick={() =>
+            status &&
             save.mutate({
               revision: rv.revision,
               status,
@@ -152,7 +160,11 @@ export function DecisionSection({ clip, onReload }: Props) {
             })
           }
         >
-          Save decision
+          {status === "rejected"
+            ? "Save rejection"
+            : status === "approved"
+              ? "Save approval"
+              : "Save decision"}
         </SaveButton>
         {needsReason && (
           <span className="text-sm text-destructive">A rejection needs a reason.</span>

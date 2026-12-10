@@ -250,9 +250,24 @@ export function AudioSection({ clip, onPlayer, onReload }: Props) {
         </Alert>
       )}
       {spans.length === 0 ? (
-        <p className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-          No reviewed spans yet. Drag across the waveform to draw one.
-        </p>
+        <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed px-4 py-5 text-center text-sm text-muted-foreground">
+          <p>No reviewed spans yet. Drag across the waveform to draw one.</p>
+          <p>
+            No laughter or smiling in this clip? Mark it as plain speech; neutral speech is useful
+            data too. Reject it in Decision only if the audio itself is unusable.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              apply([
+                { key: newKey(), label: "neutral", start_s: 0, end_s: duration, intensity: null },
+              ])
+            }
+          >
+            Mark the whole clip neutral
+          </Button>
+        </div>
       ) : (
         <div className="rounded-lg border">
           <Table>

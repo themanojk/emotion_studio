@@ -1,7 +1,7 @@
-import { InboxIcon, XIcon } from "lucide-react";
+import { CircleCheckBigIcon, InboxIcon, XIcon } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 
-import { useClips, type ReviewStatus } from "@/api/hooks";
+import { useClips, type QueueStatus } from "@/api/hooks";
 import { EligibleBadge } from "@/components/EligibleBadge";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
@@ -38,7 +38,9 @@ export function ReviewQueuePage() {
   const filter = filterFromParams(params);
   const { data, isPending, error } = useClips(filter);
   const query = filterToParams(filter);
-  const filtered = filter.status !== undefined || filter.has_suggestion !== undefined;
+  // the default view is "to review"; anything else counts as a filter the reviewer chose
+  const filtered = filter.status !== "to_review" || filter.has_suggestion !== undefined;
+  const reset = () => update({ status: "to_review" });
 
   function update(next: typeof filter) {
     setParams(new URLSearchParams(filterToParams(next).slice(1)));
@@ -49,22 +51,23 @@ export function ReviewQueuePage() {
       <PageHeader
         id="review-title"
         title="Review"
-        description="Every clip in recording order. Open one to listen, draw delivery spans and decide."
+        description="Clips that still need a listener, in recording order. A clip leaves this list once you save a decision (Approve or Reject); choose “All clips” to see every one."
       />
       <Card className="gap-0 py-0">
         <div className="flex flex-wrap items-center gap-3 border-b px-4 py-3">
           <Select
             value={filter.status ?? ALL}
             onValueChange={(v) =>
-              update({ ...filter, status: v === ALL ? undefined : (v as ReviewStatus) })
+              update({ ...filter, status: v === ALL ? undefined : (v as QueueStatus) })
             }
           >
-            <SelectTrigger aria-label="Status" className="w-44">
+            <SelectTrigger aria-label="Status" className="w-52">
               <span className="text-muted-foreground">Status:</span>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={ALL}>All</SelectItem>
+              <SelectItem value="to_review">To review</SelectItem>
+              <SelectItem value={ALL}>All clips</SelectItem>
               {STATUSES.map((s) => (
                 <SelectItem key={s} value={s}>
                   {labelName(s)}
@@ -89,8 +92,8 @@ export function ReviewQueuePage() {
             </SelectContent>
           </Select>
           {filtered && (
-            <Button variant="ghost" size="sm" onClick={() => update({})}>
-              <XIcon aria-hidden /> Clear filters
+            <Button variant="ghost" size="sm" onClick={reset}>
+              <XIcon aria-hidden /> Back to “to review”
             </Button>
           )}
           {data && (
@@ -100,14 +103,18 @@ export function ReviewQueuePage() {
           )}
         </div>
         <QueryState isPending={isPending} error={error} skeleton={<TableSkeleton />}>
-          {data?.total === 0 ? (
+          {data?.total === 0 && filter.status === "to_review" && !filter.has_suggestion ? (
+            <EmptyState icon={CircleCheckBigIcon} title="All caught up">
+              Every clip has a decision. Choose “All clips” or “Approved” above to see them.
+            </EmptyState>
+          ) : data?.total === 0 ? (
             <EmptyState
               icon={InboxIcon}
               title={filtered ? "No clips match these filters" : "Nothing to review yet"}
               action={
                 filtered && (
-                  <Button variant="outline" size="sm" onClick={() => update({})}>
-                    Clear filters
+                  <Button variant="outline" size="sm" onClick={reset}>
+                    Back to “to review”
                   </Button>
                 )
               }

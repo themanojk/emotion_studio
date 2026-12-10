@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "./client";
-import type { components } from "./schema";
+import type { components, operations } from "./schema";
 
 type Schemas = components["schemas"];
 export type DatasetStats = Schemas["DatasetStats"];
@@ -63,8 +63,12 @@ export function useUsers() {
 }
 
 /** Queue filter, shared by the queue and the clip page (for previous / next). */
+export type QueueStatus = NonNullable<
+  NonNullable<operations["list_clips_api_v1_clips_get"]["parameters"]["query"]>["status"]
+>;
 export type ClipFilter = {
-  status?: ReviewStatus;
+  /** A review status, or "to_review" (draft and needs correction); undefined means every clip. */
+  status?: QueueStatus;
   has_suggestion?: boolean;
 };
 

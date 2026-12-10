@@ -7,7 +7,8 @@ type Option<T extends string> = { value: T; label: ReactNode; className?: string
 
 type Props<T extends string> = {
   label: string;
-  value: T;
+  /** null: nothing chosen yet. */
+  value: T | null;
   options: Option<T>[];
   onChange: (value: T) => void;
   size?: "sm" | "default";
@@ -30,7 +31,7 @@ export function Segmented<T extends string>({
       size={size}
       spacing={0}
       aria-label={label}
-      value={value}
+      value={value ?? ""}
       // a click on the chosen option would clear it; a choice is always required here
       onValueChange={(v) => v && onChange(v as T)}
       className={cn("bg-background", className)}
