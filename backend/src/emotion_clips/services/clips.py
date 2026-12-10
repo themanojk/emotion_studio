@@ -213,6 +213,14 @@ def detail(s: Session, tenant: Tenant, clip: Clip, f: QueueFilter) -> dict[str, 
     }
 
 
+def playback_url(clip: Clip, kind: str) -> str | None:
+    """Sign only a tenant-checked clip's persisted private object reference."""
+    from ..core.media import signed_url
+
+    value = clip.wav_path if kind == "wav" else clip.archive_path
+    return signed_url(value) if value and value.startswith("gs://") else None
+
+
 def audio_path(clip: Clip, kind: str) -> Path:
     """The derived 24 kHz WAV or the archive FLAC of a clip, if the file is there."""
     rel = clip.wav_path if kind == "wav" else clip.archive_path

@@ -27,7 +27,7 @@ beforeEach(() => {
         request.method === "GET"
           ? undefined
           : type.startsWith("multipart/")
-            ? await request.clone().formData()
+            ? await request.clone().text()
             : await request.clone().json();
       calls.push({ method: request.method, path, body });
       if (path === "/api/v1/exports" && request.method === "GET")
@@ -80,6 +80,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function renderAt(path: string) {
@@ -119,13 +120,23 @@ test("export: nothing training-ready yet, so choose Approved, export, and downlo
 });
 
 test("upload sends the file and opens the recording's page", async () => {
+  const append = vi.spyOn(FormData.prototype, "append");
   renderAt("/library");
+  await userEvent.click(screen.getByRole("button", { name: "Upload recordings" }));
+  await userEvent.selectOptions(screen.getByLabelText("Recording source"), "other");
   const file = new File(["RIFF"], "talk.mp3", { type: "audio/mpeg" });
   await userEvent.upload(await screen.findByLabelText("Recordings to upload"), file);
+  await userEvent.click(screen.getByRole("button", { name: "Upload" }));
   expect(await screen.findByText("recording page")).toBeInTheDocument();
-  const sent = calls.find((c) => c.method === "POST")?.body as FormData;
-  // (jsdom drops the file name when it re-reads a form; the bytes are what it keeps)
-  expect(await (sent.get("file") as Blob).text()).toBe("RIFF");
+  const sent = calls.find((c) => c.method === "POST")?.body as string;
+  // Inspect the serialized multipart payload without crossing jsdom/Node File brands.
+  expect(sent).toContain('name="permission"');
+  expect(sent).toContain("true");
+  expect(sent).toContain('name="file"');
+  expect(sent).toContain("Content-Type: audio/mpeg");
+  // jsdom files cannot round-trip through Node multipart decoding; verify the original File
+  // reaches FormData unchanged, and verify the actual serialized permission field above.
+  expect(append).toHaveBeenCalledWith("file", file);
 });
 
 test("export only one speaker's clips", async () => {
@@ -172,8 +183,11 @@ test("the machine can approve new clips for the project", async () => {
 
 test("several recordings upload one after another and you stay in Library", async () => {
   renderAt("/library");
+  await userEvent.click(screen.getByRole("button", { name: "Upload recordings" }));
+  await userEvent.selectOptions(screen.getByLabelText("Recording source"), "other");
   const files = ["a.mp3", "b.mp3"].map((n) => new File(["RIFF"], n, { type: "audio/mpeg" }));
   await userEvent.upload(await screen.findByLabelText("Recordings to upload"), files);
+  await userEvent.click(screen.getByRole("button", { name: "Upload" }));
   await waitFor(() =>
     expect(calls.filter((c) => c.path === "/api/v1/sources" && c.method === "POST")).toHaveLength(
       2,

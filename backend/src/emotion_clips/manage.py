@@ -78,13 +78,18 @@ def sources_main(argv: list[str]) -> None:
     from sqlalchemy import select
 
     from .db import Project, Source, session_scope
-    from .db.repo import add_source, get_tenant
+    from .db.repo import acting_user, get_tenant
+    from .services.library import save_upload
 
     p = argparse.ArgumentParser(prog="emotion-clips sources")
     p.add_argument("--tenant", help="tenant slug (default from settings)")
     sub = p.add_subparsers(dest="action", required=True)
     add = sub.add_parser("add", help="register audio files or folders")
     add.add_argument("paths", nargs="+")
+    add.add_argument(
+        "--permission", action="store_true", help="confirm authorization to ingest for TTS training"
+    )
+    add.add_argument("--evidence-ref")
     add.add_argument("--project", default="default")
     add.add_argument(
         "--licence", default="own recording", help='where the audio came from, e.g. "licensed: Karya"'
@@ -107,7 +112,20 @@ def sources_main(argv: list[str]) -> None:
                     logger.warning("Skipped (not an audio file or folder): %s", raw)
             added = 0
             for f in files:
-                src, created = add_source(s, f, a.project, a.licence, a.num_speakers, a.tenant)
+                tenant = get_tenant(s, a.tenant)
+                with f.open("rb") as stream:
+                    src, created = save_upload(
+                        s,
+                        tenant,
+                        acting_user(s, tenant),
+                        f.name,
+                        stream,
+                        a.project,
+                        a.permission,
+                        a.evidence_ref,
+                    )
+                if created:
+                    src.licence_note, src.num_speakers = a.licence, a.num_speakers
                 added += created
                 print(
                     f"{'added' if created else 'known':<6} #{src.id} {src.file_name}"

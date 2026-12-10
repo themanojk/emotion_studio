@@ -4,6 +4,8 @@ version = "0.2.0"
 description = "Emotion Clip Studio backend: find emotional moments in Hindi recordings and build tagged TTS clips."
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "google-cloud-storage>=3.1,<4",
+    "yt-dlp>=2025.1.26",
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
     "pydantic>=2.9",
@@ -100,7 +102,7 @@ ignore_errors = true
 
 [[tool.mypy.overrides]]
 module = ["panns_inference.*", "vosk.*", "speechbrain.*", "pyannote.*", "faster_whisper.*", "librosa.*",
-          "soundfile.*", "soxr.*", "scipy.*", "sklearn.*", "dramatiq.*", "torch.*"]
+          "google.*", "soundfile.*", "soxr.*", "scipy.*", "sklearn.*", "dramatiq.*", "torch.*"]
 ignore_missing_imports = true
 
 # ------------------------------------------------------------------ pytest

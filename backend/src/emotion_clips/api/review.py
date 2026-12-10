@@ -9,7 +9,7 @@ from collections.abc import Callable
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Header, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse, Response
 
 from ..dataset import review as rv
 from ..db.models import Clip, User
@@ -129,12 +129,15 @@ def get_clip(
     return _detail(s, tenant, clip, _filter(project, status, has_suggestion))
 
 
-@router.get("/clips/{clip_id}/audio", response_class=FileResponse)
+@router.get("/clips/{clip_id}/audio", response_class=Response)
 def clip_audio(
     clip_id: int, s: SessionDep, tenant: str | None = None, kind: Literal["wav", "archive"] = "wav"
-) -> FileResponse:
+) -> Response:
     """The clip's derived 24 kHz WAV or its archive FLAC (supports Range requests for seeking)."""
     clip = svc.get_clip(s, get_tenant(s, tenant), clip_id)
+    remote = svc.playback_url(clip, kind)
+    if remote:
+        return RedirectResponse(remote, status_code=307, headers={"Cache-Control": "no-store"})
     path = svc.audio_path(clip, kind)
     media = "audio/wav" if kind == "wav" else "audio/flac"
     return FileResponse(path, media_type=media, filename=f"{clip.display_number}-{kind}{path.suffix}")

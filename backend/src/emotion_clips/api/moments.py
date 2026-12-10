@@ -5,8 +5,10 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Response
+from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 
+from ..core.settings import get_settings
 from ..db.models import Clip, Run
 from ..db.repo import get_tenant
 from ..services import clips as clip_svc
@@ -109,6 +111,8 @@ def moment_audio(moment_id: int, s: SessionDep, tenant: str | None = None) -> Re
     """The moment with a few seconds of context, as a 16 kHz WAV."""
     t = get_tenant(s, tenant)
     m = svc.get_moment(s, t, moment_id)
+    if get_settings().media_storage == "gcs":
+        return RedirectResponse(svc.snippet_playback(s, m), headers={"Cache-Control": "no-store"})
     return Response(svc.snippet_wav(s, m), media_type="audio/wav", headers={"Cache-Control": "max-age=3600"})
 
 

@@ -33,6 +33,16 @@ class Settings(BaseSettings):
     api_host: str = "127.0.0.1"
     api_port: int = 8000
     default_tenant: str = "littra"
+    media_storage: str = Field(default="gcs", pattern="^(gcs|local)$")
+    gcs_bucket: str = "voice-emotion"
+    gcs_prefix: str = Field(default="system_upload", pattern=r"^[A-Za-z0-9][A-Za-z0-9_/-]*$")
+    gcs_project: str | None = None
+    gcs_signer_email: str | None = None
+    signed_url_seconds: int = Field(default=900, ge=60, le=3600)
+    media_timeout_seconds: int = Field(default=3600, ge=1)
+    upload_max_bytes: int = Field(default=2_000_000_000, ge=1)
+    ffmpeg_binary: str = "ffmpeg"
+    ffprobe_binary: str = "ffprobe"
     hf_token: str | None = Field(
         default=None, validation_alias=AliasChoices("EMOTION_CLIPS_HF_TOKEN", "HF_TOKEN")
     )

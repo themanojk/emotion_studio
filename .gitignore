@@ -17,3 +17,6 @@ frontend/openapi.json
 .env
 data/
 .DS_Store
+
+# Local Google credentials
+/.secrets/

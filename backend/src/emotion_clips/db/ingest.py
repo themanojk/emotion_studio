@@ -17,9 +17,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
+from ..core.media import local_media, store_file
+from ..core.settings import get_settings
 from ..dataset.audio import (
     ARCHIVE_SUBTYPE,
     DERIVED_BITS,
@@ -30,9 +32,11 @@ from ..dataset.audio import (
     load_native,
 )
 from ..dataset.contract import SUGGESTION_LABEL
-from ..dataset.package import data_abs, data_rel, library_dir
+from ..dataset.package import data_rel, library_dir
 from ..dataset.records import package_paths
+from ..pipeline.identity import youtube_clip_id
 from .models import ACCEPTED, DRAFT, PENDING, REJECTED, Clip, Moment, Source, Speaker
+from .repo import lock_project
 
 logger = logging.getLogger(__name__)
 DETECTOR_ORIGIN = {"laugh": "PANNs CNN14"}
@@ -161,23 +165,6 @@ def untouched(c: Clip) -> bool:
     return c.review_status == DRAFT and c.revision == 1 and not c.spans and c.verbatim_text is None
 
 
-def _overlaps(a0: float, a1: float, b0: float, b1: float) -> bool:
-    """Two intervals are the same clip when they share more than half of the shorter one."""
-    return min(a1, b1) - max(a0, b0) > 0.5 * min(a1 - a0, b1 - b0)
-
-
-def _overlapping(s: Session, source_id: int, start: float, end: float, skip: list[Clip]) -> Clip | None:
-    """The existing clip of this source that overlaps [start, end] the most, if any."""
-    found = [
-        c
-        for c in s.scalars(
-            select(Clip).where(Clip.source_id == source_id, Clip.start_s < end, Clip.end_s > start)
-        )
-        if c not in skip and _overlaps(start, end, c.start_s, c.end_s)
-    ]
-    return max(found, key=lambda c: min(end, c.end_s) - max(start, c.start_s), default=None)
-
-
 def _words(r: dict, engine: str | None) -> list[dict[str, Any]]:
     origin = f"{(engine or 'ASR').capitalize()} automatic alignment"
     return [
@@ -247,6 +234,7 @@ def record_build(
     native: NativeAudio | None = None,
 ) -> dict:
     """Record one source's clips from a finished build folder. Returns counts."""
+    lock_project(s, source.project_id)
     rows = _rows(build_dir, rel_name)
     counts = {
         "new": 0,
@@ -259,43 +247,52 @@ def record_build(
     if not rows:
         return counts
     if native is None:
-        if not source.path or not Path(source.path).exists():
+        if not source.path or not local_media(source.path).exists():
             raise FileNotFoundError(f"original recording for source #{source.id} not found: {source.path}")
-        native = load_native(Path(source.path))
+        native = load_native(local_media(source.path))
     source.sample_rate = source.sample_rate or native.sample_rate
     source.channels = source.channels or native.channels
     source.duration_s = source.duration_s or round(len(native.samples) / native.sample_rate, 2)
     source.codec = source.codec or Path(source.path or rel_name).suffix.lstrip(".").lower() or None
     lib = library_dir(source.project)
     next_seq = (s.scalar(select(func.max(Clip.seq)).where(Clip.source_id == source.id)) or 0) + 1
-    built: set[str] = set()
     claimed: list[Clip] = []  # clips this build has already produced or kept
     for r in rows:
-        start, end = float(r["source_start"]), float(r["source_end"])
-        if any(_overlaps(start, end, k.start_s, k.end_s) for k in claimed):
+        start_ms, end_ms = round(float(r["source_start"]) * 1000), round(float(r["source_end"]) * 1000)
+        start, end = start_ms / 1000, end_ms / 1000
+        if any(start == k.start_s and end == k.end_s for k in claimed):
             # the build folder holds two rows for one moment (e.g. a marked run, then a full scan)
             counts["duplicates"] += 1
             continue
-        uid = clip_uid(source.sha256, start, end)
-        speaker = get_speaker(s, source.project_id, r.get("speaker"), r.get("speaker_name"))
+        uid = (
+            youtube_clip_id(source.youtube_video_id, start_ms, end_ms)
+            if source.youtube_video_id
+            else clip_uid(source.sha256, start, end)
+        )
+        selected = s.get(Speaker, source.upload_speaker_id) if source.upload_speaker_id else None
+        speaker = get_speaker(
+            s,
+            source.project_id,
+            selected.key if selected else r.get("speaker"),
+            selected.name if selected else r.get("speaker_name"),
+        )
         moments = _link_moments(s, source, r, category, run_id, speaker)
-        c = s.scalar(select(Clip).where(Clip.source_id == source.id, Clip.uid == uid))
-        if c is None:  # same moment cut with slightly different times: redo that clip in place
-            c = _overlapping(s, source.id, start, end, claimed)
-        if c is not None and not untouched(c):
-            counts["kept_reviewed"] += 1
-            built.add(c.uid)
+        c = s.scalar(
+            select(Clip)
+            .where(
+                Clip.source_id == source.id,
+                or_(Clip.uid == uid, and_(Clip.start_s == start, Clip.end_s == end)),
+            )
+            .order_by(Clip.id)
+        )
+        if c is not None:
+            counts["kept_reviewed" if not untouched(c) else "duplicates"] += 1
             claimed.append(c)
             continue
-        built.add(uid)
-        if c is None:
-            c = Clip(uid=uid, source=source, seq=next_seq, start_s=start, end_s=end)
-            next_seq += 1
-            s.add(c)
-            counts["new"] += 1
-        else:
-            c.uid, c.start_s, c.end_s = uid, start, end
-            counts["updated"] += 1
+        c = Clip(uid=uid, source=source, seq=next_seq, start_s=start, end_s=end)
+        next_seq += 1
+        s.add(c)
+        counts["new"] += 1
         claimed.append(c)
         # rights were decided for the recording, by a person: the clip carries that decision
         c.rights_status, c.rights_evidence_ref = source.rights_status, source.rights_evidence_ref
@@ -309,6 +306,13 @@ def record_build(
         c.archive_path, c.archive_sha256 = data_rel(x.archive_path), x.archive_sha256
         c.archive_sample_rate, c.archive_channels = x.archive_sample_rate, x.archive_channels
         c.archive_subtype = ARCHIVE_SUBTYPE
+        if get_settings().media_storage == "gcs":
+            prefix = (
+                f"tenants/{source.project.tenant_id}/projects/{source.project_id}/clips/"
+                f"{source.youtube_video_id or source.sha256}/{start_ms}_{end_ms}"
+            )
+            c.wav_path = store_file(x.wav_path, prefix)
+            c.archive_path = store_file(x.archive_path, prefix)
         c.transformations = x.transformations
         c.peak_dbfs, c.clipped_sample_fraction = x.peak_dbfs, x.clipped_sample_fraction
         c.speaker_id = speaker.id if speaker else None
@@ -332,14 +336,7 @@ def record_build(
         } | {"build_id": r["id"], "build_dir": str(build_dir)}
         c.moments = moments
         counts["with_suggestion"] += bool(c.machine_suggestions)
-    # clips an earlier build made that this build no longer produces, if nobody reviewed them
-    for old in s.scalars(select(Clip).where(Clip.source_id == source.id, Clip.run_id.is_not(None))):
-        if old.uid not in built and untouched(old):
-            for rel in (old.wav_path, old.archive_path):
-                if rel:
-                    data_abs(rel).unlink(missing_ok=True)
-            s.delete(old)
-            counts["removed"] += 1
+    # Preserve prior clips and media; overlap or absence from a later build is not a deletion signal.
     s.flush()
     logger.info(
         "%s: %d new clips, %d redone, %d reviewed kept, %d duplicates skipped, %d removed"

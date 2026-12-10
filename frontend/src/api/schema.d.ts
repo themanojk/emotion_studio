@@ -410,6 +410,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources/youtube": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Youtube
+         * @description Import one authorized YouTube recording, reusing canonical IDs and exact decoded audio.
+         */
+        post: operations["import_youtube_api_v1_sources_youtube_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/exports": {
         parameters: {
             query?: never;
@@ -641,6 +661,21 @@ export interface components {
              * @description permission record reference
              */
             evidence_ref?: string | null;
+            /**
+             * Youtube Video Id
+             * @description original YouTube video ID or URL
+             */
+            youtube_video_id?: string | null;
+            /**
+             * Speaker Ids
+             * @description existing speakers in this project
+             */
+            speaker_ids?: number[] | null;
+            /**
+             * Speaker Names
+             * @description new participant names
+             */
+            speaker_names?: string[] | null;
         };
         /**
          * ClipDetail
@@ -1282,6 +1317,12 @@ export interface components {
             seq: number;
             /** File Name */
             file_name: string;
+            /** Youtube Video Id */
+            youtube_video_id?: string | null;
+            /** Upload Speaker Id */
+            upload_speaker_id?: number | null;
+            /** Upload Speaker Ids */
+            upload_speaker_ids?: number[];
             /** Duration S */
             duration_s: number | null;
             /** Sample Rate */
@@ -1522,6 +1563,18 @@ export interface components {
             probability: number | null;
             /** Origin */
             origin: string;
+        };
+        /** YouTubeImport */
+        YouTubeImport: {
+            /** Url */
+            url: string;
+            /**
+             * Permission
+             * @default false
+             */
+            permission: boolean;
+            /** Evidence Ref */
+            evidence_ref: string;
         };
     };
     responses: never;
@@ -2265,6 +2318,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_youtube_api_v1_sources_youtube_post: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["YouTubeImport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadResult"];
                 };
             };
             /** @description Validation Error */

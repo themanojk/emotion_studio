@@ -47,6 +47,9 @@ class SourceOut(BaseModel):
     project_id: int
     seq: int
     file_name: str
+    youtube_video_id: str | None = None
+    upload_speaker_id: int | None = None
+    upload_speaker_ids: list[int] = Field(default_factory=list)
     duration_s: float | None
     sample_rate: int | None
     channels: int | None
@@ -55,6 +58,12 @@ class SourceOut(BaseModel):
     added_at: datetime
     rights_status: Literal["pending", "approved", "rejected"]
     rights_evidence_ref: str | None
+
+
+class YouTubeImport(BaseModel):
+    url: str = Field(min_length=11, max_length=2048)
+    permission: bool = False
+    evidence_ref: str = Field(min_length=1, max_length=300)
 
 
 class ErrorOut(BaseModel):
