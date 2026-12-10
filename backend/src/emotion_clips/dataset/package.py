@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..core.errors import UserError
@@ -91,13 +91,18 @@ class Only:
 
 
 def project_clips(s: Session, project: Project, scope: str = "all", only: Only | None = None) -> list[Clip]:
-    q = (
-        select(Clip)
-        .join(Source)
-        .where(Source.project_id == project.id, Clip.is_current)
-        .options(selectinload(Clip.spans), selectinload(Clip.source))
-        .order_by(Source.seq, Clip.seq)
-    )
+    q = _scoped(project, scope, only).options(selectinload(Clip.spans), selectinload(Clip.source))
+    return list(s.scalars(q.order_by(Source.seq, Clip.seq)))
+
+
+def count_project_clips(s: Session, project: Project, scope: str = "all", only: Only | None = None) -> int:
+    """How many clips `project_clips` would return, counted by the database."""
+    sub = _scoped(project, scope, only).with_only_columns(Clip.id).subquery()
+    return int(s.scalar(select(func.count()).select_from(sub)) or 0)
+
+
+def _scoped(project: Project, scope: str, only: Only | None) -> Select[Clip]:
+    q = select(Clip).join(Source).where(Source.project_id == project.id, Clip.is_current)
     if scope == "approved":
         q = q.where(Clip.review_status == "approved")
     elif scope == "eligible":
@@ -106,7 +111,7 @@ def project_clips(s: Session, project: Project, scope: str = "all", only: Only |
         q = q.where(Clip.source_id == only.source_id)
     if only and only.speaker_id is not None:
         q = q.where(Clip.speaker_id == only.speaker_id)
-    return list(s.scalars(q))
+    return q
 
 
 @dataclass

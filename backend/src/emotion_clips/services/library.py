@@ -13,13 +13,13 @@ from typing import BinaryIO
 from uuid import uuid4
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..core.errors import UserError
 from ..core.media import local_media, store_file
 from ..core.settings import get_settings
-from ..dataset.package import SCOPES, Only, export_package, project_clips
-from ..db.models import Export, Project, Source, SourceVideo, Speaker, Tenant, User
+from ..dataset.package import SCOPES, Only, count_project_clips, export_package, project_clips
+from ..db.models import Clip, Export, Project, Source, SourceVideo, Speaker, Tenant, User
 from ..db.repo import add_source, file_sha256, get_project, lock_project
 from ..pipeline.audio import AUDIO_EXTS
 from ..pipeline.identity import NORMALIZATION, download_youtube, normalized_sha256, snippet_bytes, youtube_id
@@ -279,7 +279,7 @@ def scope_counts(
 ) -> dict[str, int]:
     """How many clips each export scope would hold (of one recording / speaker if `only`)."""
     proj = get_project(s, project or "default", tenant.slug)
-    return {scope: len(project_clips(s, proj, scope, only)) for scope in SCOPES}
+    return {scope: count_project_clips(s, proj, scope, only) for scope in SCOPES}
 
 
 def blocking(s: Session, tenant: Tenant, project: str | None = None) -> dict[str, int]:
@@ -290,9 +290,19 @@ def blocking(s: Session, tenant: Tenant, project: str | None = None) -> dict[str
 
     proj = get_project(s, project or "default", tenant.slug)
     held = Counter[str]()
-    for c in project_clips(s, proj, "approved"):
-        if not c.training_eligible:
-            held.update(problems(c))
+    held_back = s.scalars(
+        select(Clip)
+        .join(Source)
+        .where(
+            Source.project_id == proj.id,
+            Clip.is_current,
+            Clip.review_status == "approved",
+            Clip.training_eligible.is_(False),
+        )
+        .options(selectinload(Clip.spans), selectinload(Clip.source))
+    )
+    for c in held_back:
+        held.update(problems(c))
     return dict(held.most_common())
 
 
@@ -341,7 +351,7 @@ def create_export(
         raise UserError(f"scope must be one of {', '.join(SCOPES)}")
     proj = get_project(s, project or "default", tenant.slug)
     part, words = _only_label(s, proj, only)
-    if not project_clips(s, proj, scope, only):
+    if not count_project_clips(s, proj, scope, only):
         raise UserError(
             {
                 "eligible": "no clip is training-eligible yet: finish its review (and second listener)",
