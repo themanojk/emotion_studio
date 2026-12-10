@@ -86,7 +86,12 @@ def record_marks(
                 run_id=run_id,
             )
             s.add(m)
-        m.decision = ACCEPTED if yes else REJECTED
+        decision = ACCEPTED if yes else REJECTED
+        if m.decision == decision and m.decided_by is not None:
+            # already decided so (in the app, by a person or by its score): keep who and why
+            out.append(m)
+            continue
+        m.decision = decision
         m.decided_by, m.reviewer, m.decided_at = "human", reviewer, _now()
         m.decision_reason = "marked in review"
         out.append(m)

@@ -79,8 +79,13 @@ def test_scan_answer_listen_and_build(api, url, tmp_path, monkeypatch):
     with session_scope(url) as s:
         auto_run = s.get(Run, page["runs"][0]["id"])
         assert auto_run.params["moments"] == [pytest.approx(clear["start_s"])]
+        # the build records the times it was given as marks: an app decision stays as it was
+        from emotion_clips.db.ingest import record_marks
         from emotion_clips.db.repo import finish_run
 
+        m = s.get(Moment, clear["id"])
+        record_marks(s, m.source, {m.anchor_ms / 1000: True}, reviewer="someone-at-the-terminal")
+        assert (m.decided_by, m.reviewer) == ("auto", None)
         finish_run(auto_run)  # as if the worker built it (no clip: it stays in to_build below)
         s.delete(s.get(Moment, clear["id"]))  # keep the rest of this test about the quiet ones
     new = page["moments"][2]

@@ -159,3 +159,20 @@ test("a disabled Build says why", async () => {
   );
   expect(screen.getByRole("button", { name: "Build clips" })).toBeDisabled();
 });
+
+test("a build's steps become a share of the work in plain words", async () => {
+  const { runProgress } = await import("./progress");
+  const run = (step: string) =>
+    ({ id: 1, kind: "build", status: "running", step, pct: null }) as Parameters<
+      typeof runProgress
+    >[0];
+  expect(runProgress(run("diarization part 15/22 (1.5 of 178.0 min)"))).toEqual({
+    pct: 43,
+    text: "Finding who speaks: part 15 of 22",
+  });
+  expect(runProgress(run("clip 21/42 at 1:23:45"))).toEqual({
+    pct: 82,
+    text: "Transcribing and cutting clip 21 of 42 (1:23:45)",
+  });
+  expect(runProgress({ ...run("listening"), kind: "find", pct: 40 }).pct).toBe(40);
+});

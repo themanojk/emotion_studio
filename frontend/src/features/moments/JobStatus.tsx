@@ -4,6 +4,8 @@ import type { Run } from "@/api/hooks";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Progress } from "@/components/ui/progress";
 
+import { runProgress } from "./progress";
+
 type Props = { run: Run };
 
 const NAME = {
@@ -38,6 +40,7 @@ export function JobStatus({ run }: Props) {
         </AlertDescription>
       </Alert>
     );
+  const { pct, text } = runProgress(run);
   return (
     <div role="status" className="space-y-2 rounded-lg border bg-card p-4">
       <div className="flex items-center justify-between gap-3 text-sm">
@@ -45,9 +48,19 @@ export function JobStatus({ run }: Props) {
           <LoaderCircleIcon aria-hidden className="size-4 animate-spin text-primary" />
           {NAME[run.kind]}
         </span>
-        <span className="text-muted-foreground">{run.step}</span>
+        <span className="text-muted-foreground">
+          {text}
+          {pct != null && ` · ${pct}%`}
+        </span>
       </div>
-      <Progress value={run.pct ?? 0} aria-label={`${NAME[run.kind]} progress`} />
+      {pct != null ? (
+        <Progress value={pct} aria-label={`${NAME[run.kind]} progress`} />
+      ) : (
+        // no measure yet: a moving bar, so it doesn't look stuck at zero
+        <div className="h-2 overflow-hidden rounded-full bg-primary/20" aria-hidden>
+          <div className="h-full w-1/3 animate-pulse rounded-full bg-primary" />
+        </div>
+      )}
     </div>
   );
 }
