@@ -3,10 +3,14 @@ EMOTION_CLIPS_ (or the repo's .env file), with defaults for a local Mac setup.""
 
 from __future__ import annotations
 
+import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # backend/src/emotion_clips/core/settings.py -> repository root
@@ -46,6 +50,31 @@ class Settings(BaseSettings):
     hf_token: str | None = Field(
         default=None, validation_alias=AliasChoices("EMOTION_CLIPS_HF_TOKEN", "HF_TOKEN")
     )
+    remote_output_prefix: str = "GPU_POC"
+    runpod_api_key: SecretStr | None = None
+    runpod_api_url: str = "https://api.runpod.io/v2"
+    runpod_gpu_template: str | None = None
+    runpod_cpu_template: str | None = None
+    runpod_gpu_type: str = "NVIDIA RTX PRO 4000 Blackwell"
+    runpod_gpu_candidates: list[str] = Field(default_factory=list)
+    runpod_max_gpu_hourly_usd: float = Field(default=0.69, gt=0)
+    runpod_max_cpu_hourly_usd: float = Field(default=0.56, gt=0)
+    runpod_cpu_type: str = "cpu5c"
+    runpod_cpu_cores: int = Field(default=16, ge=2, le=128)
+    runpod_bootstrap: bool = True
+    runpod_base_image: str = "python:3.12-slim-bookworm"
+    runpod_bundle_uri: str | None = None
+    runpod_bundle_sha256: str | None = None
+    runpod_gcs_secret_name: str | None = None
+    runpod_hf_secret_name: str | None = None
+    runpod_min_cuda: str = "13.2"
+    runpod_data_centers: list[str] = Field(default_factory=list)
+    remote_stage_timeout_seconds: int = Field(default=3600, ge=300, le=86400)
+    remote_poll_seconds: int = Field(default=15, ge=5, le=60)
+    remote_diarization_model: str = "pyannote/speaker-diarization-community-1"
+    remote_vosk_model: str = "vosk-model-hi-0.22"
+    remote_cpu_workers: int = Field(default=4, ge=1, le=32)
+    remote_adc_json: SecretStr | None = None
 
     @property
     def data(self) -> Path:
@@ -73,3 +102,25 @@ class Settings(BaseSettings):
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     return Settings()
+
+
+@contextmanager
+def remote_adc() -> Iterator[None]:
+    """Materialize a pod-injected ADC secret privately; Google SDKs still use standard ADC."""
+    secret = get_settings().remote_adc_json
+    if secret is None:
+        yield
+        return
+    previous = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
+    with TemporaryDirectory(prefix="emotion-adc-") as directory:
+        path = Path(directory) / "adc.json"
+        path.touch(mode=0o600)
+        path.write_text(secret.get_secret_value())
+        os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = str(path)
+        try:
+            yield
+        finally:
+            if previous is None:
+                os.environ.pop("GOOGLE_APPLICATION_CREDENTIALS", None)
+            else:
+                os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = previous

@@ -4,2786 +4,3208 @@
  */
 
 export interface paths {
-    "/api/v1/health": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Health
-         * @description Liveness plus a database round trip.
-         */
-        get: operations["health_api_v1_health_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+  "/api/v1/health": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/stats": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Stats
-         * @description Raw, candidate, approved and unreviewed hours; reviewed hours per delivery label, speaker, language.
-         */
-        get: operations["stats_api_v1_stats_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * Health
+     * @description Liveness plus a database round trip.
+     */
+    get: operations["health_api_v1_health_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/stats": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/sources": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Sources
-         * @description Recordings of the tenant, newest first.
-         */
-        get: operations["list_sources_api_v1_sources_get"];
-        put?: never;
-        /**
-         * Upload Source
-         * @description Save a recording; scanning starts only through the explicit scan endpoint.
-         */
-        post: operations["upload_source_api_v1_sources_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * Stats
+     * @description Raw, candidate, approved and unreviewed hours; reviewed hours per delivery label, speaker, language.
+     */
+    get: operations["stats_api_v1_stats_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sources": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/users": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Users
-         * @description Active users of the tenant, for the "Reviewing as" picker.
-         */
-        get: operations["list_users_api_v1_users_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * List Sources
+     * @description Recordings of the tenant, newest first.
+     */
+    get: operations["list_sources_api_v1_sources_get"];
+    put?: never;
+    /**
+     * Upload Source
+     * @description Save a recording; scanning starts only through the explicit scan endpoint.
+     */
+    post: operations["upload_source_api_v1_sources_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/users": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/clips": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Clips
-         * @description Clips in project, recording and clip order: the review queue, or any slice of the library.
-         */
-        get: operations["list_clips_api_v1_clips_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * List Users
+     * @description Active users of the tenant, for the "Reviewing as" picker.
+     */
+    get: operations["list_users_api_v1_users_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/clips": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/clips/{clip_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Clip
-         * @description One clip with its record, speakers, eligibility gates, revisions and queue neighbours
-         *     (under the same filter as the queue it was opened from).
-         */
-        get: operations["get_clip_api_v1_clips__clip_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * List Clips
+     * @description Clips in project, recording and clip order: the review queue, or any slice of the library.
+     */
+    get: operations["list_clips_api_v1_clips_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/clips/{clip_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/clips/{clip_id}/audio": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Clip Audio
-         * @description The clip's derived 24 kHz WAV or its archive FLAC (supports Range requests for seeking).
-         */
-        get: operations["clip_audio_api_v1_clips__clip_id__audio_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * Get Clip
+     * @description One clip with its record, speakers, eligibility gates, revisions and queue neighbours
+     *     (under the same filter as the queue it was opened from).
+     */
+    get: operations["get_clip_api_v1_clips__clip_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/clips/{clip_id}/audio": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/clips/{clip_id}/spans": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Put Spans
-         * @description Replace the reviewed delivery spans (non-overlapping, inside the clip).
-         */
-        put: operations["put_spans_api_v1_clips__clip_id__spans_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * Clip Audio
+     * @description The clip's derived 24 kHz WAV or its archive FLAC (supports Range requests for seeking).
+     */
+    get: operations["clip_audio_api_v1_clips__clip_id__audio_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/clips/{clip_id}/spans": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/clips/{clip_id}/transcript": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Put Transcript
-         * @description Set the reviewed verbatim text and, optionally, the verified languages.
-         */
-        put: operations["put_transcript_api_v1_clips__clip_id__transcript_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    /**
+     * Put Spans
+     * @description Replace the reviewed delivery spans (non-overlapping, inside the clip).
+     */
+    put: operations["put_spans_api_v1_clips__clip_id__spans_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/clips/{clip_id}/transcript": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/clips/{clip_id}/speaker": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Put Speaker
-         * @description Confirm the speaker (a speaker of the clip's project).
-         */
-        put: operations["put_speaker_api_v1_clips__clip_id__speaker_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    /**
+     * Put Transcript
+     * @description Set the reviewed verbatim text and, optionally, the verified languages.
+     */
+    put: operations["put_transcript_api_v1_clips__clip_id__transcript_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/clips/{clip_id}/speaker": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/clips/{clip_id}/quality": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Put Quality
-         * @description Set the listening checks present in the body (true, false, or null for "not checked").
-         */
-        put: operations["put_quality_api_v1_clips__clip_id__quality_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    /**
+     * Put Speaker
+     * @description Confirm the speaker (a speaker of the clip's project).
+     */
+    put: operations["put_speaker_api_v1_clips__clip_id__speaker_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/clips/{clip_id}/quality": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/clips/{clip_id}/rights": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Put Rights
-         * @description Rights status, evidence reference, permitted scope and expiry.
-         */
-        put: operations["put_rights_api_v1_clips__clip_id__rights_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    /**
+     * Put Quality
+     * @description Set the listening checks present in the body (true, false, or null for "not checked").
+     */
+    put: operations["put_quality_api_v1_clips__clip_id__quality_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/clips/{clip_id}/rights": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/clips/{clip_id}/review": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Put Review
-         * @description Record a review decision (as the first or the second listener) and the split.
-         */
-        put: operations["put_review_api_v1_clips__clip_id__review_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    /**
+     * Put Rights
+     * @description Rights status, evidence reference, permitted scope and expiry.
+     */
+    put: operations["put_rights_api_v1_clips__clip_id__rights_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/clips/{clip_id}/review": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/clips/{clip_id}/approve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Put Approve
-         * @description Approve as heard: spans, verbatim text and languages, speaker, listening checks, split and the
-         *     decision "approved", saved together as one revision.
-         */
-        put: operations["put_approve_api_v1_clips__clip_id__approve_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    /**
+     * Put Review
+     * @description Record a review decision (as the first or the second listener) and the split.
+     */
+    put: operations["put_review_api_v1_clips__clip_id__review_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/clips/{clip_id}/approve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/clips/{clip_id}/recording-rights": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Put Recording Rights
-         * @description Rights for the whole recording: applied to every clip cut from this clip's recording.
-         */
-        put: operations["put_recording_rights_api_v1_clips__clip_id__recording_rights_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    /**
+     * Put Approve
+     * @description Approve as heard: spans, verbatim text and languages, speaker, listening checks, split and the
+     *     decision "approved", saved together as one revision.
+     */
+    put: operations["put_approve_api_v1_clips__clip_id__approve_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/clips/{clip_id}/recording-rights": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/sources/{source_id}/moments": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Moments
-         * @description Candidate moments of a recording in time order, with their answers and clips.
-         */
-        get: operations["list_moments_api_v1_sources__source_id__moments_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    /**
+     * Put Recording Rights
+     * @description Rights for the whole recording: applied to every clip cut from this clip's recording.
+     */
+    put: operations["put_recording_rights_api_v1_clips__clip_id__recording_rights_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sources/{source_id}/moments": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/moments/{moment_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Decide
-         * @description Answer a moment: accepted (it is laughter), rejected (it is not) or pending (undo).
-         */
-        put: operations["decide_api_v1_moments__moment_id__put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * List Moments
+     * @description Candidate moments of a recording in time order, with their answers and clips.
+     */
+    get: operations["list_moments_api_v1_sources__source_id__moments_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/moments/{moment_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/moments/{moment_id}/audio": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Moment Audio
-         * @description The moment with a few seconds of context, as a 16 kHz WAV.
-         */
-        get: operations["moment_audio_api_v1_moments__moment_id__audio_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    /**
+     * Decide
+     * @description Answer a moment: accepted (it is laughter), rejected (it is not) or pending (undo).
+     */
+    put: operations["decide_api_v1_moments__moment_id__put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/moments/{moment_id}/audio": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/sources/{source_id}/scan": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Start Scan
-         * @description Queue a scan of the recording for candidate moments (scores are cached per recording).
-         */
-        post: operations["start_scan_api_v1_sources__source_id__scan_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * Moment Audio
+     * @description The moment with a few seconds of context, as a 16 kHz WAV.
+     */
+    get: operations["moment_audio_api_v1_moments__moment_id__audio_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sources/{source_id}/scan": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/sources/{source_id}/build": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Start Build
-         * @description Queue a build of clips from the yes answers that have no clip yet.
-         */
-        post: operations["start_build_api_v1_sources__source_id__build_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    /**
+     * Start Scan
+     * @description Queue a scan of the recording for candidate moments (scores are cached per recording).
+     */
+    post: operations["start_scan_api_v1_sources__source_id__scan_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sources/{source_id}/build": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/sources/youtube": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Import Youtube
-         * @description Import one authorized YouTube recording, reusing canonical IDs and exact decoded audio.
-         */
-        post: operations["import_youtube_api_v1_sources_youtube_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    /**
+     * Start Build
+     * @description Queue a build of clips from the yes answers that have no clip yet.
+     */
+    post: operations["start_build_api_v1_sources__source_id__build_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sources/youtube": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/sources/{source_id}/speakers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Edit Source Speakers
-         * @description Add/remove participant tags without starting analysis or changing reviewed clips.
-         */
-        put: operations["edit_source_speakers_api_v1_sources__source_id__speakers_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    /**
+     * Import Youtube
+     * @description Import one authorized YouTube recording, reusing canonical IDs and exact decoded audio.
+     */
+    post: operations["import_youtube_api_v1_sources_youtube_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sources/{source_id}/speakers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/sources/{source_id}/preview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Preview Source
-         * @description Play the first 30 seconds without starting a scan.
-         */
-        get: operations["preview_source_api_v1_sources__source_id__preview_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    /**
+     * Edit Source Speakers
+     * @description Add/remove participant tags without starting analysis or changing reviewed clips.
+     */
+    put: operations["edit_source_speakers_api_v1_sources__source_id__speakers_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sources/{source_id}/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/exports": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Exports
-         * @description Exports so far, newest first, and how many clips each scope would hold now.
-         */
-        get: operations["list_exports_api_v1_exports_get"];
-        put?: never;
-        /**
-         * Create Export
-         * @description Write a dataset package (manifest.jsonl, annotations, audio, contract, index.html) and its ZIP.
-         */
-        post: operations["create_export_api_v1_exports_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * Preview Source
+     * @description Play the first 30 seconds without starting a scan.
+     */
+    get: operations["preview_source_api_v1_sources__source_id__preview_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/exports": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/exports/{export_id}/download": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Download Export
-         * @description The export as one ZIP.
-         */
-        get: operations["download_export_api_v1_exports__export_id__download_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * List Exports
+     * @description Exports so far, newest first, and how many clips each scope would hold now.
+     */
+    get: operations["list_exports_api_v1_exports_get"];
+    put?: never;
+    /**
+     * Create Export
+     * @description Write a dataset package (manifest.jsonl, annotations, audio, contract, index.html) and its ZIP.
+     */
+    post: operations["create_export_api_v1_exports_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/exports/{export_id}/download": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/sources/{source_id}/rights": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Set Source Rights
-         * @description Permission to use a recording: saved on the recording and copied to all its clips.
-         */
-        put: operations["set_source_rights_api_v1_sources__source_id__rights_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * Download Export
+     * @description The export as one ZIP.
+     */
+    get: operations["download_export_api_v1_exports__export_id__download_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sources/{source_id}/rights": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/project-settings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Project Settings
-         * @description The project's review rules.
-         */
-        get: operations["get_project_settings_api_v1_project_settings_get"];
-        /**
-         * Set Project Settings
-         * @description Change the project's review rules (owner or admin); every clip's readiness is rechecked.
-         */
-        put: operations["set_project_settings_api_v1_project_settings_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    /**
+     * Set Source Rights
+     * @description Permission to use a recording: saved on the recording and copied to all its clips.
+     */
+    put: operations["set_source_rights_api_v1_sources__source_id__rights_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/project-settings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/speakers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Speakers
-         * @description Every speaker (merged ones left out), most reviewed audio first.
-         */
-        get: operations["list_speakers_api_v1_speakers_get"];
-        put?: never;
-        /**
-         * Create Speaker
-         * @description Create a named speaker for selecting on future recordings.
-         */
-        post: operations["create_speaker_api_v1_speakers_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    /**
+     * Get Project Settings
+     * @description The project's review rules.
+     */
+    get: operations["get_project_settings_api_v1_project_settings_get"];
+    /**
+     * Set Project Settings
+     * @description Change the project's review rules (owner or admin); every clip's readiness is rechecked.
+     */
+    put: operations["set_project_settings_api_v1_project_settings_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/speakers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/speakers/{speaker_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /**
-         * Rename Speaker
-         * @description Name a speaker (a blank name clears it).
-         */
-        patch: operations["rename_speaker_api_v1_speakers__speaker_id__patch"];
-        trace?: never;
+    /**
+     * List Speakers
+     * @description Every speaker (merged ones left out), most reviewed audio first.
+     */
+    get: operations["list_speakers_api_v1_speakers_get"];
+    put?: never;
+    /**
+     * Create Speaker
+     * @description Create a named speaker for selecting on future recordings.
+     */
+    post: operations["create_speaker_api_v1_speakers_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/speakers/{speaker_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    "/api/v1/speakers/{speaker_id}/merge": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Merge Speaker
-         * @description This speaker is the same voice as `into_id`: its clips move there and it is retired.
-         */
-        post: operations["merge_speaker_api_v1_speakers__speaker_id__merge_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Rename Speaker
+     * @description Name a speaker (a blank name clears it).
+     */
+    patch: operations["rename_speaker_api_v1_speakers__speaker_id__patch"];
+    trace?: never;
+  };
+  "/api/v1/speakers/{speaker_id}/merge": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
+    get?: never;
+    put?: never;
+    /**
+     * Merge Speaker
+     * @description This speaker is the same voice as `into_id`: its clips move there and it is retired.
+     */
+    post: operations["merge_speaker_api_v1_speakers__speaker_id__merge_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/remote-jobs/configuration": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Configuration */
+    get: operations["configuration_api_v1_remote_jobs_configuration_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/remote-jobs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Jobs */
+    get: operations["list_jobs_api_v1_remote_jobs_get"];
+    put?: never;
+    /** Create Job */
+    post: operations["create_job_api_v1_remote_jobs_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/remote-jobs/{job_id}/start": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start Job */
+    post: operations["start_job_api_v1_remote_jobs__job_id__start_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/remote-jobs/{job_id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancel Job */
+    post: operations["cancel_job_api_v1_remote_jobs__job_id__cancel_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
-    schemas: {
-        /**
-         * ApproveEdit
-         * @description 'Approve as heard': the first listener's whole review in one step.
-         */
-        ApproveEdit: {
-            /** Revision */
-            revision: number;
-            /** Spans */
-            spans: components["schemas"]["SpanIn"][];
-            /** Verbatim */
-            verbatim: string;
-            /** Languages */
-            languages: ("hi" | "en")[];
-            /** Speaker Id */
-            speaker_id: number;
-            /**
-             * Split
-             * @enum {string}
-             */
-            split: "train" | "validation" | "test";
-            /** Quality */
-            quality: {
-                [key: string]: boolean;
-            };
-        };
-        /** ArchiveBlock */
-        ArchiveBlock: {
-            /** Path */
-            path: string;
-            /** Sha256 */
-            sha256: string;
-            /** Sample Rate Hz */
-            sample_rate_hz: number;
-            /** Channels */
-            channels: number;
-            /** Subtype */
-            subtype: string;
-        };
-        /** AudioBlock */
-        AudioBlock: {
-            /** Path */
-            path: string;
-            /** Sha256 */
-            sha256: string;
-            /** Sample Rate Hz */
-            sample_rate_hz: number;
-            /** Channels */
-            channels: number;
-            /** Bit Depth */
-            bit_depth: number;
-            /** Duration Seconds */
-            duration_seconds: number;
-            /** Original Capture Lossy */
-            original_capture_lossy: boolean | null;
-            archive: components["schemas"]["ArchiveBlock"] | null;
-            /** Transformations */
-            transformations: string[];
-        };
-        /** Body_upload_source_api_v1_sources_post */
-        Body_upload_source_api_v1_sources_post: {
-            /**
-             * File
-             * Format: binary
-             * @description a recording: wav, mp3, m4a, flac, ...
-             */
-            file: string;
-            /**
-             * Permission
-             * @description the uploader confirms the recording may be used for TTS training
-             * @default false
-             */
-            permission: boolean;
-            /**
-             * Evidence Ref
-             * @description permission record reference
-             */
-            evidence_ref?: string | null;
-            /**
-             * Youtube Video Id
-             * @description original YouTube video ID or URL
-             */
-            youtube_video_id?: string | null;
-            /**
-             * Speaker Ids
-             * @description existing speakers in this project
-             */
-            speaker_ids?: number[] | null;
-            /**
-             * Speaker Names
-             * @description new participant names
-             */
-            speaker_names?: string[] | null;
-        };
-        /**
-         * ClipDetail
-         * @description One clip: its contract record plus what the review page needs around it.
-         */
-        ClipDetail: {
-            /** Id */
-            id: number;
-            record: components["schemas"]["Record"];
-            proposed_speaker: components["schemas"]["SpeakerOut"] | null;
-            /** Speakers */
-            speakers: components["schemas"]["SpeakerOut"][];
-            /** Eligibility Problems */
-            eligibility_problems: string[];
-            /** Revisions */
-            revisions: components["schemas"]["RevisionOut"][];
-            /** Prev Id */
-            prev_id: number | null;
-            /** Next Id */
-            next_id: number | null;
-        };
-        /** ClipPage */
-        ClipPage: {
-            /** Total */
-            total: number;
-            /** Items */
-            items: components["schemas"]["ClipSummary"][];
-        };
-        /** ClipSummary */
-        ClipSummary: {
-            /** Id */
-            id: number;
-            /** Display Number */
-            display_number: string;
-            /** Source File */
-            source_file: string;
-            /** Start S */
-            start_s: number;
-            /** End S */
-            end_s: number;
-            /** Duration S */
-            duration_s: number;
-            /** Review Status */
-            review_status: string;
-            /** Training Eligible */
-            training_eligible: boolean;
-            /** Suggestions */
-            suggestions: number;
-            /** Reviewed Spans */
-            reviewed_spans: number;
-            /** Draft Text */
-            draft_text: string;
-            proposed_speaker: components["schemas"]["SpeakerOut"] | null;
-            /** Speaker Confirmed */
-            speaker_confirmed: boolean;
-            /** Source Id */
-            source_id: number;
-            /**
-             * Verbatim Text
-             * @description the reviewed transcript, once a person saved one
-             */
-            verbatim_text: string | null;
-        };
-        /**
-         * DatasetStats
-         * @description Hours as the collection rules count them: unions of intervals, unknown is not neutral.
-         */
-        DatasetStats: {
-            /** Sources */
-            sources: number;
-            /** Raw Source Hours */
-            raw_source_hours: number;
-            /** Sources Without Duration */
-            sources_without_duration: number;
-            /** Clips */
-            clips: number;
-            /** Clips By Review Status */
-            clips_by_review_status: {
-                [key: string]: number;
-            };
-            /** Candidate Hours */
-            candidate_hours: number;
-            /** Approved Hours */
-            approved_hours: number;
-            /** Unreviewed Hours */
-            unreviewed_hours: number;
-            /** Training Eligible Clips */
-            training_eligible_clips: number;
-            /** Training Eligible Hours */
-            training_eligible_hours: number;
-            /** Labels */
-            labels: {
-                [key: string]: components["schemas"]["LabelHours"];
-            };
-            /** By Speaker */
-            by_speaker: {
-                [key: string]: {
-                    [key: string]: number;
-                };
-            };
-            /** By Language */
-            by_language: {
-                [key: string]: {
-                    [key: string]: number;
-                };
-            };
-            /** Machine Moments */
-            machine_moments: {
-                [key: string]: number;
-            };
-        };
-        /** DecisionEdit */
-        DecisionEdit: {
-            /**
-             * Decision
-             * @enum {string}
-             */
-            decision: "pending" | "accepted" | "rejected";
-        };
-        /** DeliveryBlock */
-        DeliveryBlock: {
-            /** Machine Suggestions */
-            machine_suggestions: components["schemas"]["Suggestion"][];
-            /** Reviewed Spans */
-            reviewed_spans: components["schemas"]["ReviewedSpan"][];
-        };
-        /** ExportCreate */
-        ExportCreate: {
-            /**
-             * Scope
-             * @default eligible
-             * @enum {string}
-             */
-            scope: "eligible" | "approved" | "all";
-        };
-        /** ExportOut */
-        ExportOut: {
-            /** Id */
-            id: number;
-            /** Name */
-            name: string;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Scope */
-            scope: string;
-            /** Clip Count */
-            clip_count: number;
-            /** Minutes */
-            minutes: number;
-            /** Schema Version */
-            schema_version: string | null;
-        };
-        /** ExportsPage */
-        ExportsPage: {
-            /** Exports */
-            exports: components["schemas"]["ExportOut"][];
-            /**
-             * Counts
-             * @description clips each scope would export now
-             */
-            counts: {
-                [key: string]: number;
-            };
-            /**
-             * Blocking
-             * @description why approved clips are not training-ready: open gate -> clips it holds back
-             */
-            blocking: {
-                [key: string]: number;
-            };
-        };
-        /** HTTPValidationError */
-        HTTPValidationError: {
-            /** Detail */
-            detail?: components["schemas"]["ValidationError"][];
-        };
-        /** Health */
-        Health: {
-            /** Status */
-            status: string;
-            /** Database */
-            database: boolean;
-            /** Version */
-            version: string;
-        };
-        /** LabelHours */
-        LabelHours: {
-            /** Reviewed Hours */
-            reviewed_hours: number;
-            /** Approved Hours */
-            approved_hours: number;
-        };
-        /** LanguageBlock */
-        LanguageBlock: {
-            /** Requested */
-            requested: string[];
-            /** Verified */
-            verified: string[] | null;
-            /** Script Policy */
-            script_policy: string;
-        };
-        /** MergeResult */
-        MergeResult: {
-            into: components["schemas"]["SpeakerOut"];
-            /** Clips Moved */
-            clips_moved: number;
-        };
-        /** MomentClip */
-        MomentClip: {
-            /** Id */
-            id: number;
-            /** Display Number */
-            display_number: string;
-            /** Review Status */
-            review_status: string;
-        };
-        /**
-         * MomentOut
-         * @description A candidate moment: where it is, how strongly the detector heard it, and the answer.
-         */
-        MomentOut: {
-            /** Id */
-            id: number;
-            /**
-             * At S
-             * @description the peak, in seconds from the start of the recording
-             */
-            at_s: number;
-            /** Start S */
-            start_s: number;
-            /** End S */
-            end_s: number;
-            /** Score */
-            score: number;
-            /** Below Threshold */
-            below_threshold: boolean;
-            /**
-             * Origin
-             * @enum {string}
-             */
-            origin: "auto" | "marked" | "manual";
-            /**
-             * Decision
-             * @enum {string}
-             */
-            decision: "pending" | "accepted" | "rejected" | "needs_review";
-            /**
-             * Decided By
-             * @description auto: accepted by its detector score
-             */
-            decided_by: ("auto" | "human") | null;
-            /** Reviewer */
-            reviewer: string | null;
-            /** Music */
-            music: number | null;
-            /** Crowd */
-            crowd: number | null;
-            /** Clips */
-            clips: components["schemas"]["MomentClip"][];
-        };
-        /** MomentsPage */
-        MomentsPage: {
-            source: components["schemas"]["SourceOut"];
-            /** Category */
-            category: string;
-            /** Threshold */
-            threshold: number;
-            /** Moments */
-            moments: components["schemas"]["MomentOut"][];
-            /**
-             * To Build
-             * @description yes answers without a clip yet
-             */
-            to_build: number;
-            /**
-             * Runs
-             * @description the last scan and the last build, newest first
-             */
-            runs: components["schemas"]["RunOut"][];
-        };
-        /** ProjectSettings */
-        ProjectSettings: {
-            /** Project */
-            project: string;
-            /**
-             * Require Second Listener
-             * @description expressive clips need a second, different listener before they are training-ready
-             */
-            require_second_listener: boolean;
-        };
-        /** ProjectSettingsEdit */
-        ProjectSettingsEdit: {
-            /** Require Second Listener */
-            require_second_listener: boolean;
-        };
-        /** ProjectSettingsResult */
-        ProjectSettingsResult: {
-            /** Project */
-            project: string;
-            /**
-             * Require Second Listener
-             * @description expressive clips need a second, different listener before they are training-ready
-             */
-            require_second_listener: boolean;
-            /**
-             * Clips Changed
-             * @description clips whose training-ready state changed
-             */
-            clips_changed: number;
-        };
-        /** QualityBlock */
-        QualityBlock: {
-            /** Peak Dbfs */
-            peak_dbfs: number | null;
-            /** Clipped Sample Fraction */
-            clipped_sample_fraction: number | null;
-            /** Short Under Two Seconds */
-            short_under_two_seconds: boolean;
-            /** Intelligible */
-            intelligible: boolean | null;
-            /** Complete Words */
-            complete_words: boolean | null;
-            /** Single Speaker */
-            single_speaker: boolean | null;
-            /** Own Laugh */
-            own_laugh: boolean | null;
-            /** No Background Or Music */
-            no_background_or_music: boolean | null;
-            /** No Audible Artifacts */
-            no_audible_artifacts: boolean | null;
-            /** Transcript Correct */
-            transcript_correct: boolean | null;
-            /** Channel Mix Reviewed */
-            channel_mix_reviewed: boolean | null;
-        };
-        /**
-         * QualityEdit
-         * @description Only the checks present in the body change; null means "not checked".
-         */
-        QualityEdit: {
-            /** Revision */
-            revision: number;
-            /** Intelligible */
-            intelligible?: boolean | null;
-            /** Complete Words */
-            complete_words?: boolean | null;
-            /** Single Speaker */
-            single_speaker?: boolean | null;
-            /** Own Laugh */
-            own_laugh?: boolean | null;
-            /** No Background Or Music */
-            no_background_or_music?: boolean | null;
-            /** No Audible Artifacts */
-            no_audible_artifacts?: boolean | null;
-            /** Transcript Correct */
-            transcript_correct?: boolean | null;
-            /** Channel Mix Reviewed */
-            channel_mix_reviewed?: boolean | null;
-        };
-        /** Record */
-        Record: {
-            /**
-             * Schema Version
-             * @constant
-             */
-            schema_version: "aayam-expressive-1.0";
-            /** Clip Id */
-            clip_id: string;
-            /** Display Number */
-            display_number: string;
-            source: components["schemas"]["SourceBlock"];
-            audio: components["schemas"]["AudioBlock"];
-            speaker: components["schemas"]["SpeakerBlock"];
-            language: components["schemas"]["LanguageBlock"];
-            transcript: components["schemas"]["TranscriptBlock"];
-            delivery: components["schemas"]["DeliveryBlock"];
-            quality: components["schemas"]["QualityBlock"];
-            rights: components["schemas"]["RightsBlock"];
-            /**
-             * Split
-             * @enum {string}
-             */
-            split: "unassigned" | "train" | "validation" | "test";
-            review: components["schemas"]["ReviewBlock"];
-        };
-        /**
-         * RecordingRightsEdit
-         * @description Rights for every clip of the edited clip's recording.
-         */
-        RecordingRightsEdit: {
-            /** Revision */
-            revision: number;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "pending" | "approved" | "rejected";
-            /** Evidence Ref */
-            evidence_ref?: string | null;
-            /** Permitted Scope */
-            permitted_scope?: string | null;
-            /** Expiry */
-            expiry?: string | null;
-        };
-        /** ReviewBlock */
-        ReviewBlock: {
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "draft" | "needs_correction" | "approved" | "rejected";
-            /** Reviewer */
-            reviewer: string | null;
-            /** Second Reviewer */
-            second_reviewer: string | null;
-            /** Reviewed At */
-            reviewed_at: string | null;
-            /** Revision */
-            revision: number;
-            /** Rejection Reasons */
-            rejection_reasons: string[];
-            /** Training Eligible */
-            training_eligible: boolean;
-        };
-        /** ReviewEdit */
-        ReviewEdit: {
-            /** Revision */
-            revision: number;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "draft" | "needs_correction" | "approved" | "rejected";
-            /** Reasons */
-            reasons?: string[];
-            /** Split */
-            split?: ("unassigned" | "train" | "validation" | "test") | null;
-            /**
-             * Second
-             * @default false
-             */
-            second: boolean;
-        };
-        /** ReviewedSpan */
-        ReviewedSpan: {
-            /** Start Seconds */
-            start_seconds: number;
-            /** End Seconds */
-            end_seconds: number;
-            /**
-             * Label
-             * @enum {string}
-             */
-            label: "neutral" | "speaker_smiling" | "speaker_laughing_words" | "standalone_laughter";
-            /** Intensity */
-            intensity: ("subtle" | "moderate" | "strong") | null;
-            /** Reviewer */
-            reviewer: string | null;
-            /** Reviewed At */
-            reviewed_at: string;
-        };
-        /** RevisionOut */
-        RevisionOut: {
-            /** Revision */
-            revision: number;
-            /** Note */
-            note: string | null;
-            /** Changed By */
-            changed_by: string | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-        };
-        /** RightsBlock */
-        RightsBlock: {
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "pending" | "approved" | "rejected";
-            /** Evidence Ref */
-            evidence_ref: string | null;
-            /** Permitted Scope */
-            permitted_scope: string | null;
-            /** Expiry */
-            expiry: string | null;
-        };
-        /** RightsEdit */
-        RightsEdit: {
-            /** Revision */
-            revision: number;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "pending" | "approved" | "rejected";
-            /** Evidence Ref */
-            evidence_ref?: string | null;
-            /** Permitted Scope */
-            permitted_scope?: string | null;
-            /** Expiry */
-            expiry?: string | null;
-        };
-        /** RightsResult */
-        RightsResult: {
-            clip: components["schemas"]["ClipDetail"];
-            /** Clips Changed */
-            clips_changed: number;
-        };
-        /** RunOut */
-        RunOut: {
-            /** Id */
-            id: number;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "find" | "build" | "export" | "import";
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "queued" | "running" | "done" | "failed";
-            /** Step */
-            step: string | null;
-            /** Pct */
-            pct: number | null;
-            /** Error */
-            error: string | null;
-            /**
-             * Started At
-             * Format: date-time
-             */
-            started_at: string;
-            /** Finished At */
-            finished_at: string | null;
-            /**
-             * Found
-             * @description scan: candidates found
-             */
-            found?: number | null;
-            /**
-             * Added
-             * @description scan: new candidates (not already known)
-             */
-            added?: number | null;
-        };
-        /** SourceBlock */
-        SourceBlock: {
-            /** Source Id */
-            source_id: string;
-            /** File Name */
-            file_name: string;
-            /** Sha256 */
-            sha256: string;
-            /** Start Seconds */
-            start_seconds: number;
-            /** End Seconds */
-            end_seconds: number;
-            /** Acquisition Record Ref */
-            acquisition_record_ref: string | null;
-            /** Original Unchanged */
-            original_unchanged: boolean;
-        };
-        /** SourceOut */
-        SourceOut: {
-            /** Id */
-            id: number;
-            /** Project Id */
-            project_id: number;
-            /** Seq */
-            seq: number;
-            /** File Name */
-            file_name: string;
-            /** Youtube Video Id */
-            youtube_video_id?: string | null;
-            /** Upload Speaker Id */
-            upload_speaker_id?: number | null;
-            /** Upload Speaker Ids */
-            upload_speaker_ids?: number[];
-            /** Duration S */
-            duration_s: number | null;
-            /** Sample Rate */
-            sample_rate: number | null;
-            /** Channels */
-            channels: number | null;
-            /** Licence Note */
-            licence_note: string;
-            /** Num Speakers */
-            num_speakers: number | null;
-            /**
-             * Added At
-             * Format: date-time
-             */
-            added_at: string;
-            /**
-             * Rights Status
-             * @enum {string}
-             */
-            rights_status: "pending" | "approved" | "rejected";
-            /** Rights Evidence Ref */
-            rights_evidence_ref: string | null;
-        };
-        /**
-         * SourceRightsEdit
-         * @description Permission to use a recording, for all its clips (now and built later).
-         */
-        SourceRightsEdit: {
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "pending" | "approved" | "rejected";
-            /** Evidence Ref */
-            evidence_ref?: string | null;
-            /** Permitted Scope */
-            permitted_scope?: string | null;
-            /** Expiry */
-            expiry?: string | null;
-        };
-        /** SourceRightsResult */
-        SourceRightsResult: {
-            source: components["schemas"]["SourceOut"];
-            /** Clips Changed */
-            clips_changed: number;
-        };
-        /** SourceSpeakersEdit */
-        SourceSpeakersEdit: {
-            /** Speaker Ids */
-            speaker_ids?: number[];
-            /** Speaker Names */
-            speaker_names?: string[];
-        };
-        /** SpanIn */
-        SpanIn: {
-            /**
-             * Label
-             * @enum {string}
-             */
-            label: "neutral" | "speaker_smiling" | "speaker_laughing_words" | "standalone_laughter";
-            /** Start S */
-            start_s: number;
-            /** End S */
-            end_s: number;
-            /** Intensity */
-            intensity?: ("subtle" | "moderate" | "strong") | null;
-            /** Notes */
-            notes?: string | null;
-        };
-        /** SpansEdit */
-        SpansEdit: {
-            /** Revision */
-            revision: number;
-            /** Spans */
-            spans: components["schemas"]["SpanIn"][];
-        };
-        /** SpeakerBlock */
-        SpeakerBlock: {
-            /** Speaker Id */
-            speaker_id: string | null;
-            /**
-             * Assignment Status
-             * @enum {string}
-             */
-            assignment_status: "unreviewed" | "confirmed";
-            /** Reviewer */
-            reviewer: string | null;
-        };
-        /** SpeakerCreate */
-        SpeakerCreate: {
-            /** Name */
-            name: string;
-        };
-        /** SpeakerEdit */
-        SpeakerEdit: {
-            /** Revision */
-            revision: number;
-            /** Speaker Id */
-            speaker_id: number;
-        };
-        /** SpeakerMerge */
-        SpeakerMerge: {
-            /**
-             * Into Id
-             * @description the speaker this voice really is
-             */
-            into_id: number;
-        };
-        /** SpeakerOut */
-        SpeakerOut: {
-            /** Id */
-            id: number;
-            /** Key */
-            key: string;
-            /** Name */
-            name: string | null;
-        };
-        /** SpeakerRename */
-        SpeakerRename: {
-            /**
-             * Name
-             * @description blank clears the name
-             */
-            name?: string | null;
-        };
-        /**
-         * SpeakerSummary
-         * @description A speaker with what their clips amount to.
-         */
-        SpeakerSummary: {
-            /** Id */
-            id: number;
-            /** Key */
-            key: string;
-            /** Name */
-            name: string | null;
-            /** Clips */
-            clips: number;
-            /**
-             * Confirmed
-             * @description clips whose speaker a person confirmed
-             */
-            confirmed: number;
-            /** Approved */
-            approved: number;
-            /**
-             * Eligible
-             * @description training-ready clips
-             */
-            eligible: number;
-            /** Laughing */
-            laughing: number;
-            /**
-             * Seconds
-             * @description audio in approved clips
-             */
-            seconds: number;
-            /** Recordings */
-            recordings: string[];
-            /**
-             * Sample Clip Id
-             * @description a clip to hear the voice in
-             */
-            sample_clip_id: number | null;
-        };
-        /** Suggestion */
-        Suggestion: {
-            /** Start Seconds */
-            start_seconds: number;
-            /** End Seconds */
-            end_seconds: number;
-            /** Label */
-            label: string;
-            /** Origin */
-            origin: string;
-            /** Reviewed */
-            reviewed: boolean;
-        };
-        /** TranscriptBlock */
-        TranscriptBlock: {
-            /** Draft Text */
-            draft_text: string;
-            /** Verbatim Text */
-            verbatim_text: string | null;
-            /** Model Text */
-            model_text: string | null;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "automatic_unreviewed" | "corrected" | "verified";
-            /** Normalizer Version */
-            normalizer_version: string | null;
-            /** Words */
-            words: components["schemas"]["Word"][];
-        };
-        /** TranscriptEdit */
-        TranscriptEdit: {
-            /** Revision */
-            revision: number;
-            /** Verbatim */
-            verbatim: string;
-            /** Languages */
-            languages?: ("hi" | "en")[] | null;
-        };
-        /** UploadResult */
-        UploadResult: {
-            source: components["schemas"]["SourceOut"];
-            /**
-             * Created
-             * @description false: the same audio was already in the library
-             */
-            created: boolean;
-            /** @description the scan queued for it, if one was */
-            scan: components["schemas"]["RunOut"] | null;
-        };
-        /** UserOut */
-        UserOut: {
-            /** Id */
-            id: number;
-            /** Name */
-            name: string;
-            /** Handle */
-            handle: string | null;
-            /** Role */
-            role: string;
-        };
-        /** ValidationError */
-        ValidationError: {
-            /** Location */
-            loc: (string | number)[];
-            /** Message */
-            msg: string;
-            /** Error Type */
-            type: string;
-            /** Input */
-            input?: unknown;
-            /** Context */
-            ctx?: Record<string, never>;
-        };
-        /** Word */
-        Word: {
-            /** Start Seconds */
-            start_seconds: number;
-            /** End Seconds */
-            end_seconds: number;
-            /** Text */
-            text: string;
-            /** Probability */
-            probability: number | null;
-            /** Origin */
-            origin: string;
-        };
-        /** YouTubeImport */
-        YouTubeImport: {
-            /** Url */
-            url: string;
-            /**
-             * Permission
-             * @default false
-             */
-            permission: boolean;
-            /** Evidence Ref */
-            evidence_ref: string;
-        };
+  schemas: {
+    /**
+     * ApproveEdit
+     * @description 'Approve as heard': the first listener's whole review in one step.
+     */
+    ApproveEdit: {
+      /** Revision */
+      revision: number;
+      /** Spans */
+      spans: components["schemas"]["SpanIn"][];
+      /** Verbatim */
+      verbatim: string;
+      /** Languages */
+      languages: ("hi" | "en")[];
+      /** Speaker Id */
+      speaker_id: number;
+      /**
+       * Split
+       * @enum {string}
+       */
+      split: "train" | "validation" | "test";
+      /** Quality */
+      quality: {
+        [key: string]: boolean;
+      };
     };
-    responses: never;
-    parameters: never;
-    requestBodies: never;
-    headers: never;
-    pathItems: never;
+    /** ArchiveBlock */
+    ArchiveBlock: {
+      /** Path */
+      path: string;
+      /** Sha256 */
+      sha256: string;
+      /** Sample Rate Hz */
+      sample_rate_hz: number;
+      /** Channels */
+      channels: number;
+      /** Subtype */
+      subtype: string;
+    };
+    /** AudioBlock */
+    AudioBlock: {
+      /** Path */
+      path: string;
+      /** Sha256 */
+      sha256: string;
+      /** Sample Rate Hz */
+      sample_rate_hz: number;
+      /** Channels */
+      channels: number;
+      /** Bit Depth */
+      bit_depth: number;
+      /** Duration Seconds */
+      duration_seconds: number;
+      /** Original Capture Lossy */
+      original_capture_lossy: boolean | null;
+      archive: components["schemas"]["ArchiveBlock"] | null;
+      /** Transformations */
+      transformations: string[];
+    };
+    /** Body_upload_source_api_v1_sources_post */
+    Body_upload_source_api_v1_sources_post: {
+      /**
+       * File
+       * Format: binary
+       * @description a recording: wav, mp3, m4a, flac, ...
+       */
+      file: string;
+      /**
+       * Permission
+       * @description the uploader confirms the recording may be used for TTS training
+       * @default false
+       */
+      permission: boolean;
+      /**
+       * Evidence Ref
+       * @description permission record reference
+       */
+      evidence_ref?: string | null;
+      /**
+       * Youtube Video Id
+       * @description original YouTube video ID or URL
+       */
+      youtube_video_id?: string | null;
+      /**
+       * Speaker Ids
+       * @description existing speakers in this project
+       */
+      speaker_ids?: number[] | null;
+      /**
+       * Speaker Names
+       * @description new participant names
+       */
+      speaker_names?: string[] | null;
+    };
+    /**
+     * ClipDetail
+     * @description One clip: its contract record plus what the review page needs around it.
+     */
+    ClipDetail: {
+      /** Id */
+      id: number;
+      record: components["schemas"]["Record"];
+      proposed_speaker: components["schemas"]["SpeakerOut"] | null;
+      /** Speakers */
+      speakers: components["schemas"]["SpeakerOut"][];
+      /** Eligibility Problems */
+      eligibility_problems: string[];
+      /** Revisions */
+      revisions: components["schemas"]["RevisionOut"][];
+      /** Prev Id */
+      prev_id: number | null;
+      /** Next Id */
+      next_id: number | null;
+    };
+    /** ClipPage */
+    ClipPage: {
+      /** Total */
+      total: number;
+      /** Items */
+      items: components["schemas"]["ClipSummary"][];
+    };
+    /** ClipSummary */
+    ClipSummary: {
+      /** Id */
+      id: number;
+      /** Display Number */
+      display_number: string;
+      /** Source File */
+      source_file: string;
+      /** Start S */
+      start_s: number;
+      /** End S */
+      end_s: number;
+      /** Duration S */
+      duration_s: number;
+      /** Review Status */
+      review_status: string;
+      /** Training Eligible */
+      training_eligible: boolean;
+      /** Suggestions */
+      suggestions: number;
+      /** Reviewed Spans */
+      reviewed_spans: number;
+      /** Draft Text */
+      draft_text: string;
+      proposed_speaker: components["schemas"]["SpeakerOut"] | null;
+      /** Speaker Confirmed */
+      speaker_confirmed: boolean;
+      /** Source Id */
+      source_id: number;
+      /**
+       * Verbatim Text
+       * @description the reviewed transcript, once a person saved one
+       */
+      verbatim_text: string | null;
+    };
+    /**
+     * DatasetStats
+     * @description Hours as the collection rules count them: unions of intervals, unknown is not neutral.
+     */
+    DatasetStats: {
+      /** Sources */
+      sources: number;
+      /** Raw Source Hours */
+      raw_source_hours: number;
+      /** Sources Without Duration */
+      sources_without_duration: number;
+      /** Clips */
+      clips: number;
+      /** Clips By Review Status */
+      clips_by_review_status: {
+        [key: string]: number;
+      };
+      /** Candidate Hours */
+      candidate_hours: number;
+      /** Approved Hours */
+      approved_hours: number;
+      /** Unreviewed Hours */
+      unreviewed_hours: number;
+      /** Training Eligible Clips */
+      training_eligible_clips: number;
+      /** Training Eligible Hours */
+      training_eligible_hours: number;
+      /** Labels */
+      labels: {
+        [key: string]: components["schemas"]["LabelHours"];
+      };
+      /** By Speaker */
+      by_speaker: {
+        [key: string]: {
+          [key: string]: number;
+        };
+      };
+      /** By Language */
+      by_language: {
+        [key: string]: {
+          [key: string]: number;
+        };
+      };
+      /** Machine Moments */
+      machine_moments: {
+        [key: string]: number;
+      };
+    };
+    /** DecisionEdit */
+    DecisionEdit: {
+      /**
+       * Decision
+       * @enum {string}
+       */
+      decision: "pending" | "accepted" | "rejected";
+    };
+    /** DeliveryBlock */
+    DeliveryBlock: {
+      /** Machine Suggestions */
+      machine_suggestions: components["schemas"]["Suggestion"][];
+      /** Reviewed Spans */
+      reviewed_spans: components["schemas"]["ReviewedSpan"][];
+    };
+    /** ExportCreate */
+    ExportCreate: {
+      /**
+       * Scope
+       * @default eligible
+       * @enum {string}
+       */
+      scope: "eligible" | "approved" | "all";
+    };
+    /** ExportOut */
+    ExportOut: {
+      /** Id */
+      id: number;
+      /** Name */
+      name: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Scope */
+      scope: string;
+      /** Clip Count */
+      clip_count: number;
+      /** Minutes */
+      minutes: number;
+      /** Schema Version */
+      schema_version: string | null;
+    };
+    /** ExportsPage */
+    ExportsPage: {
+      /** Exports */
+      exports: components["schemas"]["ExportOut"][];
+      /**
+       * Counts
+       * @description clips each scope would export now
+       */
+      counts: {
+        [key: string]: number;
+      };
+      /**
+       * Blocking
+       * @description why approved clips are not training-ready: open gate -> clips it holds back
+       */
+      blocking: {
+        [key: string]: number;
+      };
+    };
+    /** HTTPValidationError */
+    HTTPValidationError: {
+      /** Detail */
+      detail?: components["schemas"]["ValidationError"][];
+    };
+    /** Health */
+    Health: {
+      /** Status */
+      status: string;
+      /** Database */
+      database: boolean;
+      /** Version */
+      version: string;
+    };
+    /** LabelHours */
+    LabelHours: {
+      /** Reviewed Hours */
+      reviewed_hours: number;
+      /** Approved Hours */
+      approved_hours: number;
+    };
+    /** LanguageBlock */
+    LanguageBlock: {
+      /** Requested */
+      requested: string[];
+      /** Verified */
+      verified: string[] | null;
+      /** Script Policy */
+      script_policy: string;
+    };
+    /** MergeResult */
+    MergeResult: {
+      into: components["schemas"]["SpeakerOut"];
+      /** Clips Moved */
+      clips_moved: number;
+    };
+    /** MomentClip */
+    MomentClip: {
+      /** Id */
+      id: number;
+      /** Display Number */
+      display_number: string;
+      /** Review Status */
+      review_status: string;
+    };
+    /**
+     * MomentOut
+     * @description A candidate moment: where it is, how strongly the detector heard it, and the answer.
+     */
+    MomentOut: {
+      /** Id */
+      id: number;
+      /**
+       * At S
+       * @description the peak, in seconds from the start of the recording
+       */
+      at_s: number;
+      /** Start S */
+      start_s: number;
+      /** End S */
+      end_s: number;
+      /** Score */
+      score: number;
+      /** Below Threshold */
+      below_threshold: boolean;
+      /**
+       * Origin
+       * @enum {string}
+       */
+      origin: "auto" | "marked" | "manual";
+      /**
+       * Decision
+       * @enum {string}
+       */
+      decision: "pending" | "accepted" | "rejected" | "needs_review";
+      /**
+       * Decided By
+       * @description auto: accepted by its detector score
+       */
+      decided_by: ("auto" | "human") | null;
+      /** Reviewer */
+      reviewer: string | null;
+      /** Music */
+      music: number | null;
+      /** Crowd */
+      crowd: number | null;
+      /** Clips */
+      clips: components["schemas"]["MomentClip"][];
+    };
+    /** MomentsPage */
+    MomentsPage: {
+      source: components["schemas"]["SourceOut"];
+      /** Category */
+      category: string;
+      /** Threshold */
+      threshold: number;
+      /** Moments */
+      moments: components["schemas"]["MomentOut"][];
+      /**
+       * To Build
+       * @description yes answers without a clip yet
+       */
+      to_build: number;
+      /**
+       * Runs
+       * @description the last scan and the last build, newest first
+       */
+      runs: components["schemas"]["RunOut"][];
+    };
+    /** ProjectSettings */
+    ProjectSettings: {
+      /** Project */
+      project: string;
+      /**
+       * Require Second Listener
+       * @description expressive clips need a second, different listener before they are training-ready
+       */
+      require_second_listener: boolean;
+    };
+    /** ProjectSettingsEdit */
+    ProjectSettingsEdit: {
+      /** Require Second Listener */
+      require_second_listener: boolean;
+    };
+    /** ProjectSettingsResult */
+    ProjectSettingsResult: {
+      /** Project */
+      project: string;
+      /**
+       * Require Second Listener
+       * @description expressive clips need a second, different listener before they are training-ready
+       */
+      require_second_listener: boolean;
+      /**
+       * Clips Changed
+       * @description clips whose training-ready state changed
+       */
+      clips_changed: number;
+    };
+    /** QualityBlock */
+    QualityBlock: {
+      /** Peak Dbfs */
+      peak_dbfs: number | null;
+      /** Clipped Sample Fraction */
+      clipped_sample_fraction: number | null;
+      /** Short Under Two Seconds */
+      short_under_two_seconds: boolean;
+      /** Intelligible */
+      intelligible: boolean | null;
+      /** Complete Words */
+      complete_words: boolean | null;
+      /** Single Speaker */
+      single_speaker: boolean | null;
+      /** Own Laugh */
+      own_laugh: boolean | null;
+      /** No Background Or Music */
+      no_background_or_music: boolean | null;
+      /** No Audible Artifacts */
+      no_audible_artifacts: boolean | null;
+      /** Transcript Correct */
+      transcript_correct: boolean | null;
+      /** Channel Mix Reviewed */
+      channel_mix_reviewed: boolean | null;
+    };
+    /**
+     * QualityEdit
+     * @description Only the checks present in the body change; null means "not checked".
+     */
+    QualityEdit: {
+      /** Revision */
+      revision: number;
+      /** Intelligible */
+      intelligible?: boolean | null;
+      /** Complete Words */
+      complete_words?: boolean | null;
+      /** Single Speaker */
+      single_speaker?: boolean | null;
+      /** Own Laugh */
+      own_laugh?: boolean | null;
+      /** No Background Or Music */
+      no_background_or_music?: boolean | null;
+      /** No Audible Artifacts */
+      no_audible_artifacts?: boolean | null;
+      /** Transcript Correct */
+      transcript_correct?: boolean | null;
+      /** Channel Mix Reviewed */
+      channel_mix_reviewed?: boolean | null;
+    };
+    /** Record */
+    Record: {
+      /**
+       * Schema Version
+       * @constant
+       */
+      schema_version: "aayam-expressive-1.0";
+      /** Clip Id */
+      clip_id: string;
+      /** Display Number */
+      display_number: string;
+      source: components["schemas"]["SourceBlock"];
+      audio: components["schemas"]["AudioBlock"];
+      speaker: components["schemas"]["SpeakerBlock"];
+      language: components["schemas"]["LanguageBlock"];
+      transcript: components["schemas"]["TranscriptBlock"];
+      delivery: components["schemas"]["DeliveryBlock"];
+      quality: components["schemas"]["QualityBlock"];
+      rights: components["schemas"]["RightsBlock"];
+      /**
+       * Split
+       * @enum {string}
+       */
+      split: "unassigned" | "train" | "validation" | "test";
+      review: components["schemas"]["ReviewBlock"];
+    };
+    /**
+     * RecordingRightsEdit
+     * @description Rights for every clip of the edited clip's recording.
+     */
+    RecordingRightsEdit: {
+      /** Revision */
+      revision: number;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "pending" | "approved" | "rejected";
+      /** Evidence Ref */
+      evidence_ref?: string | null;
+      /** Permitted Scope */
+      permitted_scope?: string | null;
+      /** Expiry */
+      expiry?: string | null;
+    };
+    /** RemoteConfiguration */
+    RemoteConfiguration: {
+      /** Blockers */
+      blockers: string[];
+      /** Projects */
+      projects: components["schemas"]["RemoteProjectOption"][];
+      /** Gpu Candidates */
+      gpu_candidates: string[];
+      /** Cpu Cores */
+      cpu_cores: number;
+      /** Cpu Type */
+      cpu_type: string;
+      /** Gpu Max Hourly Usd */
+      gpu_max_hourly_usd: number;
+      /** Cpu Max Hourly Usd */
+      cpu_max_hourly_usd: number;
+      /** Stage Timeout Seconds */
+      stage_timeout_seconds: number;
+    };
+    /** RemoteJobCreate */
+    RemoteJobCreate: {
+      /** Source Uri */
+      source_uri: string;
+      /** Project Id */
+      project_id: number;
+      /**
+       * Authorized Media
+       * @default true
+       */
+      authorized_media: boolean;
+    };
+    /** RemoteJobOut */
+    RemoteJobOut: {
+      /** Id */
+      id: string;
+      /** Project Id */
+      project_id: number;
+      /** Source Uri */
+      source_uri: string;
+      /** Output Uri */
+      output_uri: string;
+      /** Status */
+      status: string;
+      /** Stage */
+      stage: string;
+      /** Provider Status */
+      provider_status: string | null;
+      /** Gpu Type */
+      gpu_type: string | null;
+      /** Stage Hourly Usd */
+      stage_hourly_usd: number | null;
+      /** Gpu Seconds */
+      gpu_seconds: number;
+      /** Cpu Seconds */
+      cpu_seconds: number;
+      /** Error */
+      error: string | null;
+      progress: components["schemas"]["RemoteProgress"];
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      /** Timeline */
+      timeline?: components["schemas"]["RemoteStep"][];
+      /**
+       * Gpu Status
+       * @default pending
+       */
+      gpu_status: string;
+      /**
+       * Cpu Status
+       * @default pending
+       */
+      cpu_status: string;
+      /**
+       * Allocated Cpu Cores
+       * @default 0
+       */
+      allocated_cpu_cores: number;
+      /**
+       * Configured Cpu Workers
+       * @default 0
+       */
+      configured_cpu_workers: number;
+      /** Auto Stop At */
+      auto_stop_at?: string | null;
+    };
+    /** RemoteProgress */
+    RemoteProgress: {
+      /**
+       * Step
+       * @default Waiting
+       */
+      step: string;
+      /** Completed */
+      completed?: number | null;
+      /** Total */
+      total?: number | null;
+      /**
+       * Unit
+       * @default
+       */
+      unit: string;
+      /**
+       * Elapsed Seconds
+       * @default 0
+       */
+      elapsed_seconds: number;
+      /** Updated At */
+      updated_at?: string | null;
+      /** Processed Audio Ms */
+      processed_audio_ms?: number | null;
+      /** Selected Audio Ms */
+      selected_audio_ms?: number | null;
+      /** Duration Ms */
+      duration_ms?: number | null;
+      /** Total Clips */
+      total_clips?: number | null;
+      /** Completed Clips */
+      completed_clips?: number | null;
+      /** Analyzed Audio Ms */
+      analyzed_audio_ms?: number | null;
+      /**
+       * Step Elapsed Seconds
+       * @default 0
+       */
+      step_elapsed_seconds: number;
+      /**
+       * Active Workers
+       * @default 0
+       */
+      active_workers: number;
+      /**
+       * Worker Limit
+       * @default 0
+       */
+      worker_limit: number;
+    };
+    /** RemoteProjectOption */
+    RemoteProjectOption: {
+      /** Id */
+      id: number;
+      /** Name */
+      name: string;
+    };
+    /** RemoteStep */
+    RemoteStep: {
+      /** Stage */
+      stage: string;
+      /** Attempt */
+      attempt: number;
+      /** Name */
+      name: string;
+      /** Status */
+      status: string;
+      /** Started At */
+      started_at: string;
+      /** Ended At */
+      ended_at?: string | null;
+      /**
+       * Elapsed Seconds
+       * @default 0
+       */
+      elapsed_seconds: number;
+      /** Completed */
+      completed?: number | null;
+      /** Total */
+      total?: number | null;
+      /**
+       * Unit
+       * @default
+       */
+      unit: string;
+    };
+    /** ReviewBlock */
+    ReviewBlock: {
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "draft" | "needs_correction" | "approved" | "rejected";
+      /** Reviewer */
+      reviewer: string | null;
+      /** Second Reviewer */
+      second_reviewer: string | null;
+      /** Reviewed At */
+      reviewed_at: string | null;
+      /** Revision */
+      revision: number;
+      /** Rejection Reasons */
+      rejection_reasons: string[];
+      /** Training Eligible */
+      training_eligible: boolean;
+    };
+    /** ReviewEdit */
+    ReviewEdit: {
+      /** Revision */
+      revision: number;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "draft" | "needs_correction" | "approved" | "rejected";
+      /** Reasons */
+      reasons?: string[];
+      /** Split */
+      split?: ("unassigned" | "train" | "validation" | "test") | null;
+      /**
+       * Second
+       * @default false
+       */
+      second: boolean;
+    };
+    /** ReviewedSpan */
+    ReviewedSpan: {
+      /** Start Seconds */
+      start_seconds: number;
+      /** End Seconds */
+      end_seconds: number;
+      /**
+       * Label
+       * @enum {string}
+       */
+      label: "neutral" | "speaker_smiling" | "speaker_laughing_words" | "standalone_laughter";
+      /** Intensity */
+      intensity: ("subtle" | "moderate" | "strong") | null;
+      /** Reviewer */
+      reviewer: string | null;
+      /** Reviewed At */
+      reviewed_at: string;
+    };
+    /** RevisionOut */
+    RevisionOut: {
+      /** Revision */
+      revision: number;
+      /** Note */
+      note: string | null;
+      /** Changed By */
+      changed_by: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+    };
+    /** RightsBlock */
+    RightsBlock: {
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "pending" | "approved" | "rejected";
+      /** Evidence Ref */
+      evidence_ref: string | null;
+      /** Permitted Scope */
+      permitted_scope: string | null;
+      /** Expiry */
+      expiry: string | null;
+    };
+    /** RightsEdit */
+    RightsEdit: {
+      /** Revision */
+      revision: number;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "pending" | "approved" | "rejected";
+      /** Evidence Ref */
+      evidence_ref?: string | null;
+      /** Permitted Scope */
+      permitted_scope?: string | null;
+      /** Expiry */
+      expiry?: string | null;
+    };
+    /** RightsResult */
+    RightsResult: {
+      clip: components["schemas"]["ClipDetail"];
+      /** Clips Changed */
+      clips_changed: number;
+    };
+    /** RunOut */
+    RunOut: {
+      /** Id */
+      id: number;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "find" | "build" | "export" | "import";
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "queued" | "running" | "done" | "failed";
+      /** Step */
+      step: string | null;
+      /** Pct */
+      pct: number | null;
+      /** Error */
+      error: string | null;
+      /**
+       * Started At
+       * Format: date-time
+       */
+      started_at: string;
+      /** Finished At */
+      finished_at: string | null;
+      /**
+       * Found
+       * @description scan: candidates found
+       */
+      found?: number | null;
+      /**
+       * Added
+       * @description scan: new candidates (not already known)
+       */
+      added?: number | null;
+    };
+    /** SourceBlock */
+    SourceBlock: {
+      /** Source Id */
+      source_id: string;
+      /** File Name */
+      file_name: string;
+      /** Sha256 */
+      sha256: string;
+      /** Start Seconds */
+      start_seconds: number;
+      /** End Seconds */
+      end_seconds: number;
+      /** Acquisition Record Ref */
+      acquisition_record_ref: string | null;
+      /** Original Unchanged */
+      original_unchanged: boolean;
+    };
+    /** SourceOut */
+    SourceOut: {
+      /** Id */
+      id: number;
+      /** Project Id */
+      project_id: number;
+      /** Seq */
+      seq: number;
+      /** File Name */
+      file_name: string;
+      /** Youtube Video Id */
+      youtube_video_id?: string | null;
+      /** Upload Speaker Id */
+      upload_speaker_id?: number | null;
+      /** Upload Speaker Ids */
+      upload_speaker_ids?: number[];
+      /** Duration S */
+      duration_s: number | null;
+      /** Sample Rate */
+      sample_rate: number | null;
+      /** Channels */
+      channels: number | null;
+      /** Licence Note */
+      licence_note: string;
+      /** Num Speakers */
+      num_speakers: number | null;
+      /**
+       * Added At
+       * Format: date-time
+       */
+      added_at: string;
+      /**
+       * Rights Status
+       * @enum {string}
+       */
+      rights_status: "pending" | "approved" | "rejected";
+      /** Rights Evidence Ref */
+      rights_evidence_ref: string | null;
+    };
+    /**
+     * SourceRightsEdit
+     * @description Permission to use a recording, for all its clips (now and built later).
+     */
+    SourceRightsEdit: {
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "pending" | "approved" | "rejected";
+      /** Evidence Ref */
+      evidence_ref?: string | null;
+      /** Permitted Scope */
+      permitted_scope?: string | null;
+      /** Expiry */
+      expiry?: string | null;
+    };
+    /** SourceRightsResult */
+    SourceRightsResult: {
+      source: components["schemas"]["SourceOut"];
+      /** Clips Changed */
+      clips_changed: number;
+    };
+    /** SourceSpeakersEdit */
+    SourceSpeakersEdit: {
+      /** Speaker Ids */
+      speaker_ids?: number[];
+      /** Speaker Names */
+      speaker_names?: string[];
+    };
+    /** SpanIn */
+    SpanIn: {
+      /**
+       * Label
+       * @enum {string}
+       */
+      label: "neutral" | "speaker_smiling" | "speaker_laughing_words" | "standalone_laughter";
+      /** Start S */
+      start_s: number;
+      /** End S */
+      end_s: number;
+      /** Intensity */
+      intensity?: ("subtle" | "moderate" | "strong") | null;
+      /** Notes */
+      notes?: string | null;
+    };
+    /** SpansEdit */
+    SpansEdit: {
+      /** Revision */
+      revision: number;
+      /** Spans */
+      spans: components["schemas"]["SpanIn"][];
+    };
+    /** SpeakerBlock */
+    SpeakerBlock: {
+      /** Speaker Id */
+      speaker_id: string | null;
+      /**
+       * Assignment Status
+       * @enum {string}
+       */
+      assignment_status: "unreviewed" | "confirmed";
+      /** Reviewer */
+      reviewer: string | null;
+    };
+    /** SpeakerCreate */
+    SpeakerCreate: {
+      /** Name */
+      name: string;
+    };
+    /** SpeakerEdit */
+    SpeakerEdit: {
+      /** Revision */
+      revision: number;
+      /** Speaker Id */
+      speaker_id: number;
+    };
+    /** SpeakerMerge */
+    SpeakerMerge: {
+      /**
+       * Into Id
+       * @description the speaker this voice really is
+       */
+      into_id: number;
+    };
+    /** SpeakerOut */
+    SpeakerOut: {
+      /** Id */
+      id: number;
+      /** Key */
+      key: string;
+      /** Name */
+      name: string | null;
+    };
+    /** SpeakerRename */
+    SpeakerRename: {
+      /**
+       * Name
+       * @description blank clears the name
+       */
+      name?: string | null;
+    };
+    /**
+     * SpeakerSummary
+     * @description A speaker with what their clips amount to.
+     */
+    SpeakerSummary: {
+      /** Id */
+      id: number;
+      /** Key */
+      key: string;
+      /** Name */
+      name: string | null;
+      /** Clips */
+      clips: number;
+      /**
+       * Confirmed
+       * @description clips whose speaker a person confirmed
+       */
+      confirmed: number;
+      /** Approved */
+      approved: number;
+      /**
+       * Eligible
+       * @description training-ready clips
+       */
+      eligible: number;
+      /** Laughing */
+      laughing: number;
+      /**
+       * Seconds
+       * @description audio in approved clips
+       */
+      seconds: number;
+      /** Recordings */
+      recordings: string[];
+      /**
+       * Sample Clip Id
+       * @description a clip to hear the voice in
+       */
+      sample_clip_id: number | null;
+    };
+    /** Suggestion */
+    Suggestion: {
+      /** Start Seconds */
+      start_seconds: number;
+      /** End Seconds */
+      end_seconds: number;
+      /** Label */
+      label: string;
+      /** Origin */
+      origin: string;
+      /** Reviewed */
+      reviewed: boolean;
+    };
+    /** TranscriptBlock */
+    TranscriptBlock: {
+      /** Draft Text */
+      draft_text: string;
+      /** Verbatim Text */
+      verbatim_text: string | null;
+      /** Model Text */
+      model_text: string | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "automatic_unreviewed" | "corrected" | "verified";
+      /** Normalizer Version */
+      normalizer_version: string | null;
+      /** Words */
+      words: components["schemas"]["Word"][];
+    };
+    /** TranscriptEdit */
+    TranscriptEdit: {
+      /** Revision */
+      revision: number;
+      /** Verbatim */
+      verbatim: string;
+      /** Languages */
+      languages?: ("hi" | "en")[] | null;
+    };
+    /** UploadResult */
+    UploadResult: {
+      source: components["schemas"]["SourceOut"];
+      /**
+       * Created
+       * @description false: the same audio was already in the library
+       */
+      created: boolean;
+      /** @description the scan queued for it, if one was */
+      scan: components["schemas"]["RunOut"] | null;
+    };
+    /** UserOut */
+    UserOut: {
+      /** Id */
+      id: number;
+      /** Name */
+      name: string;
+      /** Handle */
+      handle: string | null;
+      /** Role */
+      role: string;
+    };
+    /** ValidationError */
+    ValidationError: {
+      /** Location */
+      loc: (string | number)[];
+      /** Message */
+      msg: string;
+      /** Error Type */
+      type: string;
+      /** Input */
+      input?: unknown;
+      /** Context */
+      ctx?: Record<string, never>;
+    };
+    /** Word */
+    Word: {
+      /** Start Seconds */
+      start_seconds: number;
+      /** End Seconds */
+      end_seconds: number;
+      /** Text */
+      text: string;
+      /** Probability */
+      probability: number | null;
+      /** Origin */
+      origin: string;
+    };
+    /** YouTubeImport */
+    YouTubeImport: {
+      /** Url */
+      url: string;
+      /**
+       * Permission
+       * @default false
+       */
+      permission: boolean;
+      /** Evidence Ref */
+      evidence_ref: string;
+    };
+  };
+  responses: never;
+  parameters: never;
+  requestBodies: never;
+  headers: never;
+  pathItems: never;
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    health_api_v1_health_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Health"];
-                };
-            };
-        };
+  health_api_v1_health_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    stats_api_v1_stats_get: {
-        parameters: {
-            query?: {
-                project?: string | null;
-                tenant?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
         };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DatasetStats"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
+        content: {
+          "application/json": components["schemas"]["Health"];
         };
+      };
     };
-    list_sources_api_v1_sources_get: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SourceOut"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
+  };
+  stats_api_v1_stats_get: {
+    parameters: {
+      query?: {
+        project?: string | null;
+        tenant?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    upload_source_api_v1_sources_post: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: {
-                "X-User-Handle"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
         };
-        requestBody: {
-            content: {
-                "multipart/form-data": components["schemas"]["Body_upload_source_api_v1_sources_post"];
-            };
+        content: {
+          "application/json": components["schemas"]["DatasetStats"];
         };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UploadResult"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
         };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
     };
-    list_users_api_v1_users_get: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserOut"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
+  };
+  list_sources_api_v1_sources_get: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    list_clips_api_v1_clips_get: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-                project?: string | null;
-                status?: ("to_review" | "second_listen" | "draft" | "needs_correction" | "approved" | "rejected") | null;
-                has_suggestion?: boolean | null;
-                speaker_id?: number | null;
-                source_id?: number | null;
-                /** @description only training-ready (true) or not (false) */
-                eligible?: boolean | null;
-                /** @description words in the transcript */
-                text?: string | null;
-                limit?: number;
-                offset?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
         };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ClipPage"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
+        content: {
+          "application/json": components["schemas"]["SourceOut"][];
         };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
     };
-    get_clip_api_v1_clips__clip_id__get: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-                project?: string | null;
-                status?: ("to_review" | "second_listen" | "draft" | "needs_correction" | "approved" | "rejected") | null;
-                has_suggestion?: boolean | null;
-            };
-            header?: never;
-            path: {
-                clip_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ClipDetail"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
+  };
+  upload_source_api_v1_sources_post: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
     };
-    clip_audio_api_v1_clips__clip_id__audio_get: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-                kind?: "wav" | "archive";
-            };
-            header?: never;
-            path: {
-                clip_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
+    requestBody: {
+      content: {
+        "multipart/form-data": components["schemas"]["Body_upload_source_api_v1_sources_post"];
+      };
     };
-    put_spans_api_v1_clips__clip_id__spans_put: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: {
-                "X-User-Handle"?: string | null;
-            };
-            path: {
-                clip_id: number;
-            };
-            cookie?: never;
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SpansEdit"];
-            };
+        content: {
+          "application/json": components["schemas"]["UploadResult"];
         };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ClipDetail"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
         };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
     };
-    put_transcript_api_v1_clips__clip_id__transcript_put: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: {
-                "X-User-Handle"?: string | null;
-            };
-            path: {
-                clip_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TranscriptEdit"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ClipDetail"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
+  };
+  list_users_api_v1_users_get: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    put_speaker_api_v1_clips__clip_id__speaker_put: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: {
-                "X-User-Handle"?: string | null;
-            };
-            path: {
-                clip_id: number;
-            };
-            cookie?: never;
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SpeakerEdit"];
-            };
+        content: {
+          "application/json": components["schemas"]["UserOut"][];
         };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ClipDetail"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
         };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
     };
-    put_quality_api_v1_clips__clip_id__quality_put: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: {
-                "X-User-Handle"?: string | null;
-            };
-            path: {
-                clip_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["QualityEdit"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ClipDetail"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
+  };
+  list_clips_api_v1_clips_get: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+        project?: string | null;
+        status?:
+          | ("to_review" | "second_listen" | "draft" | "needs_correction" | "approved" | "rejected")
+          | null;
+        has_suggestion?: boolean | null;
+        speaker_id?: number | null;
+        source_id?: number | null;
+        /** @description only training-ready (true) or not (false) */
+        eligible?: boolean | null;
+        /** @description words in the transcript */
+        text?: string | null;
+        limit?: number;
+        offset?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
     };
-    put_rights_api_v1_clips__clip_id__rights_put: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: {
-                "X-User-Handle"?: string | null;
-            };
-            path: {
-                clip_id: number;
-            };
-            cookie?: never;
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RightsEdit"];
-            };
+        content: {
+          "application/json": components["schemas"]["ClipPage"];
         };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ClipDetail"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
         };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
     };
-    put_review_api_v1_clips__clip_id__review_put: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: {
-                "X-User-Handle"?: string | null;
-            };
-            path: {
-                clip_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReviewEdit"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ClipDetail"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
+  };
+  get_clip_api_v1_clips__clip_id__get: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+        project?: string | null;
+        status?:
+          | ("to_review" | "second_listen" | "draft" | "needs_correction" | "approved" | "rejected")
+          | null;
+        has_suggestion?: boolean | null;
+      };
+      header?: never;
+      path: {
+        clip_id: number;
+      };
+      cookie?: never;
     };
-    put_approve_api_v1_clips__clip_id__approve_put: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: {
-                "X-User-Handle"?: string | null;
-            };
-            path: {
-                clip_id: number;
-            };
-            cookie?: never;
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ApproveEdit"];
-            };
+        content: {
+          "application/json": components["schemas"]["ClipDetail"];
         };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ClipDetail"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
         };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
     };
-    put_recording_rights_api_v1_clips__clip_id__recording_rights_put: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: {
-                "X-User-Handle"?: string | null;
-            };
-            path: {
-                clip_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RecordingRightsEdit"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RightsResult"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
+  };
+  clip_audio_api_v1_clips__clip_id__audio_get: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+        kind?: "wav" | "archive";
+      };
+      header?: never;
+      path: {
+        clip_id: number;
+      };
+      cookie?: never;
     };
-    list_moments_api_v1_sources__source_id__moments_get: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: never;
-            path: {
-                source_id: number;
-            };
-            cookie?: never;
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
         };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MomentsPage"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
         };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
     };
-    decide_api_v1_moments__moment_id__put: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: {
-                "X-User-Handle"?: string | null;
-            };
-            path: {
-                moment_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DecisionEdit"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MomentOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
+  };
+  put_spans_api_v1_clips__clip_id__spans_put: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path: {
+        clip_id: number;
+      };
+      cookie?: never;
     };
-    moment_audio_api_v1_moments__moment_id__audio_get: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: never;
-            path: {
-                moment_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SpansEdit"];
+      };
     };
-    start_scan_api_v1_sources__source_id__scan_post: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: {
-                "X-User-Handle"?: string | null;
-            };
-            path: {
-                source_id: number;
-            };
-            cookie?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
         };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RunOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
+        content: {
+          "application/json": components["schemas"]["ClipDetail"];
         };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
     };
-    start_build_api_v1_sources__source_id__build_post: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: {
-                "X-User-Handle"?: string | null;
-            };
-            path: {
-                source_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RunOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
+  };
+  put_transcript_api_v1_clips__clip_id__transcript_put: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path: {
+        clip_id: number;
+      };
+      cookie?: never;
     };
-    import_youtube_api_v1_sources_youtube_post: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: {
-                "X-User-Handle"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["YouTubeImport"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UploadResult"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TranscriptEdit"];
+      };
     };
-    edit_source_speakers_api_v1_sources__source_id__speakers_put: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: {
-                "X-User-Handle"?: string | null;
-            };
-            path: {
-                source_id: number;
-            };
-            cookie?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SourceSpeakersEdit"];
-            };
+        content: {
+          "application/json": components["schemas"]["ClipDetail"];
         };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SourceOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
         };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
     };
-    preview_source_api_v1_sources__source_id__preview_get: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: never;
-            path: {
-                source_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
+  };
+  put_speaker_api_v1_clips__clip_id__speaker_put: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path: {
+        clip_id: number;
+      };
+      cookie?: never;
     };
-    list_exports_api_v1_exports_get: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ExportsPage"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SpeakerEdit"];
+      };
     };
-    create_export_api_v1_exports_post: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: {
-                "X-User-Handle"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ExportCreate"];
-            };
+        content: {
+          "application/json": components["schemas"]["ClipDetail"];
         };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ExportOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
         };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
     };
-    download_export_api_v1_exports__export_id__download_get: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: never;
-            path: {
-                export_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
+  };
+  put_quality_api_v1_clips__clip_id__quality_put: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path: {
+        clip_id: number;
+      };
+      cookie?: never;
     };
-    set_source_rights_api_v1_sources__source_id__rights_put: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: {
-                "X-User-Handle"?: string | null;
-            };
-            path: {
-                source_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SourceRightsEdit"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SourceRightsResult"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["QualityEdit"];
+      };
     };
-    get_project_settings_api_v1_project_settings_get: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-                project?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
         };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProjectSettings"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
+        content: {
+          "application/json": components["schemas"]["ClipDetail"];
         };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
     };
-    set_project_settings_api_v1_project_settings_put: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-                project?: string | null;
-            };
-            header?: {
-                "X-User-Handle"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ProjectSettingsEdit"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProjectSettingsResult"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
+  };
+  put_rights_api_v1_clips__clip_id__rights_put: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path: {
+        clip_id: number;
+      };
+      cookie?: never;
     };
-    list_speakers_api_v1_speakers_get: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-                project?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SpeakerSummary"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RightsEdit"];
+      };
     };
-    create_speaker_api_v1_speakers_post: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-                project?: string | null;
-            };
-            header?: {
-                "X-User-Handle"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SpeakerCreate"];
-            };
+        content: {
+          "application/json": components["schemas"]["ClipDetail"];
         };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SpeakerOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
         };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
     };
-    rename_speaker_api_v1_speakers__speaker_id__patch: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: {
-                "X-User-Handle"?: string | null;
-            };
-            path: {
-                speaker_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SpeakerRename"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SpeakerOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
+  };
+  put_review_api_v1_clips__clip_id__review_put: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path: {
+        clip_id: number;
+      };
+      cookie?: never;
     };
-    merge_speaker_api_v1_speakers__speaker_id__merge_post: {
-        parameters: {
-            query?: {
-                tenant?: string | null;
-            };
-            header?: {
-                "X-User-Handle"?: string | null;
-            };
-            path: {
-                speaker_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SpeakerMerge"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MergeResult"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReviewEdit"];
+      };
     };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ClipDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  put_approve_api_v1_clips__clip_id__approve_put: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path: {
+        clip_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ApproveEdit"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ClipDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  put_recording_rights_api_v1_clips__clip_id__recording_rights_put: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path: {
+        clip_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RecordingRightsEdit"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RightsResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_moments_api_v1_sources__source_id__moments_get: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: never;
+      path: {
+        source_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MomentsPage"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  decide_api_v1_moments__moment_id__put: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path: {
+        moment_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DecisionEdit"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MomentOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  moment_audio_api_v1_moments__moment_id__audio_get: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: never;
+      path: {
+        moment_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  start_scan_api_v1_sources__source_id__scan_post: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path: {
+        source_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RunOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  start_build_api_v1_sources__source_id__build_post: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path: {
+        source_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RunOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  import_youtube_api_v1_sources_youtube_post: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["YouTubeImport"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UploadResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  edit_source_speakers_api_v1_sources__source_id__speakers_put: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path: {
+        source_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SourceSpeakersEdit"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SourceOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  preview_source_api_v1_sources__source_id__preview_get: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: never;
+      path: {
+        source_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_exports_api_v1_exports_get: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ExportsPage"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_export_api_v1_exports_post: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ExportCreate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ExportOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  download_export_api_v1_exports__export_id__download_get: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: never;
+      path: {
+        export_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  set_source_rights_api_v1_sources__source_id__rights_put: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path: {
+        source_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SourceRightsEdit"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SourceRightsResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_project_settings_api_v1_project_settings_get: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+        project?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectSettings"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  set_project_settings_api_v1_project_settings_put: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+        project?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProjectSettingsEdit"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProjectSettingsResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_speakers_api_v1_speakers_get: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+        project?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SpeakerSummary"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_speaker_api_v1_speakers_post: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+        project?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SpeakerCreate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SpeakerOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  rename_speaker_api_v1_speakers__speaker_id__patch: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path: {
+        speaker_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SpeakerRename"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SpeakerOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  merge_speaker_api_v1_speakers__speaker_id__merge_post: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path: {
+        speaker_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SpeakerMerge"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MergeResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  configuration_api_v1_remote_jobs_configuration_get: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RemoteConfiguration"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_jobs_api_v1_remote_jobs_get: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RemoteJobOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_job_api_v1_remote_jobs_post: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RemoteJobCreate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RemoteJobOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  start_job_api_v1_remote_jobs__job_id__start_post: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path: {
+        job_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RemoteJobOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  cancel_job_api_v1_remote_jobs__job_id__cancel_post: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path: {
+        job_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RemoteJobOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
 }

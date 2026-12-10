@@ -33,6 +33,7 @@ const WORK: Item[] = [
   { to: "/clips", label: "Clips", icon: AudioLinesIcon },
   { to: "/speakers", label: "Speakers", icon: UsersIcon },
   { to: "/exports", label: "Exports", icon: DownloadIcon },
+  { to: "/remote-processing", label: "Remote processing", icon: AudioLinesIcon },
 ];
 
 function isActive(path: string, to: string): boolean {

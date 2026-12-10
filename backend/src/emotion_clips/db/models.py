@@ -124,6 +124,23 @@ class Project(Base):
     sources: Mapped[list[Source]] = relationship(back_populates="project")
 
 
+class RemoteMediaJob(Base):
+    """Durable coordinator state; pod credentials never enter this row or GCS manifests."""
+
+    __tablename__ = "remote_media_jobs"
+    __table_args__ = (UniqueConstraint("project_id", "request_key", name="uq_remote_job_request"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    request_key: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(30), default="draft", index=True)
+    spec: Mapped[dict[str, Any]] = mapped_column(JSONType)
+    state: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    progress: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class Source(Base):
     """One audio recording. Identified by content hash, so the same file is never added twice to a project."""
 

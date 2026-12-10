@@ -13,6 +13,48 @@ export type ClipRecord = Schemas["Record"];
 export type SpanIn = Schemas["SpanIn"];
 export type ReviewStatus = Schemas["ReviewEdit"]["status"];
 export type SpeakerSummary = Schemas["SpeakerSummary"];
+export type RemoteJob = Schemas["RemoteJobOut"];
+
+export function useRemoteJobs() {
+  return useQuery({
+    queryKey: ["remote-jobs"],
+    refetchInterval: 5000,
+    refetchIntervalInBackground: true,
+    queryFn: () => unwrap(api.GET("/api/v1/remote-jobs")),
+  });
+}
+
+export function useRemoteConfiguration() {
+  return useQuery({
+    queryKey: ["remote-configuration"],
+    refetchInterval: 15000,
+    queryFn: () => unwrap(api.GET("/api/v1/remote-jobs/configuration")),
+  });
+}
+
+export function useCreateRemoteJob() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Schemas["RemoteJobCreate"]) =>
+      unwrap(api.POST("/api/v1/remote-jobs", { body })),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["remote-jobs"] }),
+  });
+}
+
+export function useRemoteJobAction() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, action }: { id: string; action: "start" | "cancel" }) =>
+      action === "start"
+        ? unwrap(
+            api.POST("/api/v1/remote-jobs/{job_id}/start", { params: { path: { job_id: id } } }),
+          )
+        : unwrap(
+            api.POST("/api/v1/remote-jobs/{job_id}/cancel", { params: { path: { job_id: id } } }),
+          ),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["remote-jobs"] }),
+  });
+}
 
 /** An API error with its HTTP status, so pages can tell "changed elsewhere" (409) apart. */
 export class ApiError extends Error {
