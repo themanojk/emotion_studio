@@ -11,7 +11,7 @@ from sqlalchemy import Engine, func, select, text
 
 from ..core.settings import REPO_ROOT
 from .models import Base
-from .session import _engine, safe_url, upgrade
+from .session import _engine, normalize_url, safe_url, upgrade
 
 logger = logging.getLogger(__name__)
 BATCH = 1000
@@ -33,7 +33,7 @@ def target_from_env(name: str) -> str:
                 url = value.strip().strip('"').strip("'")
     if not url:
         raise CopyError(f"set {name}=postgresql+psycopg://user:password@host:5432/dbname in .env first")
-    return url
+    return normalize_url(url)
 
 
 def counts(engine: Engine) -> dict[str, int]:
@@ -46,6 +46,7 @@ def counts(engine: Engine) -> dict[str, int]:
 def copy_database(source_url: str, target_url: str) -> dict[str, int]:
     """Copy every row from source to target. Returns rows per table. Raises CopyError if the
     target already holds data or the counts differ afterwards."""
+    source_url, target_url = normalize_url(source_url), normalize_url(target_url)
     if source_url == target_url:
         raise CopyError("the target is the database in use")
     src, dst = _engine(source_url), _engine(target_url)

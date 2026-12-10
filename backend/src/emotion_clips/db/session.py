@@ -22,8 +22,17 @@ logger = logging.getLogger(__name__)
 MIGRATIONS = Path(__file__).resolve().parent / "migrations"
 
 
+def normalize_url(url: str) -> str:
+    """Hosted Postgres (Supabase, Neon, RDS) hands out postgres:// or postgresql:// URLs; the app
+    talks to Postgres through psycopg 3, so say so."""
+    for plain in ("postgres://", "postgresql://"):
+        if url.startswith(plain):
+            return "postgresql+psycopg://" + url[len(plain) :]
+    return url
+
+
 def db_url() -> str:
-    return get_settings().db
+    return normalize_url(get_settings().db)
 
 
 def safe_url(url: str | None = None) -> str:
@@ -34,7 +43,7 @@ def safe_url(url: str | None = None) -> str:
 def connect(url: str | None = None) -> Engine:
     """The engine for a URL (default: the configured one), one per URL. The default is resolved
     on every call, so a changed setting is followed rather than the first one kept forever."""
-    return _engine(url or db_url())
+    return _engine(normalize_url(url) if url else db_url())
 
 
 @cache
@@ -73,7 +82,8 @@ def alembic_config(url: str | None = None) -> Config:
 
     cfg = Config()
     cfg.set_main_option("script_location", str(MIGRATIONS))
-    cfg.set_main_option("sqlalchemy.url", (url or db_url()).replace("%", "%%"))  # configparser escaping
+    target = normalize_url(url) if url else db_url()
+    cfg.set_main_option("sqlalchemy.url", target.replace("%", "%%"))  # configparser escaping
     return cfg
 
 

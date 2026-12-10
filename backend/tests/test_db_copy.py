@@ -31,5 +31,5 @@ def test_copy_everything_then_refuse_to_overwrite(url, tmp_path, monkeypatch):
     monkeypatch.setattr("emotion_clips.db.copy.REPO_ROOT", tmp_path)
     with pytest.raises(CopyError, match="set EMOTION_CLIPS_NEW_DB"):
         target_from_env("EMOTION_CLIPS_NEW_DB")
-    (tmp_path / ".env").write_text("X=1\nEMOTION_CLIPS_NEW_DB='postgresql+psycopg://u:p@h/db'\n")
+    (tmp_path / ".env").write_text("X=1\nEMOTION_CLIPS_NEW_DB='postgresql://u:p@h/db'\n")  # as hosts give it
     assert target_from_env("EMOTION_CLIPS_NEW_DB") == "postgresql+psycopg://u:p@h/db"
