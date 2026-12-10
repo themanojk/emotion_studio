@@ -196,6 +196,13 @@ def eligibility_problems(rec: dict[str, Any]) -> list[str]:
         out.append("channel mix not reviewed")
     if rec["split"] == "unassigned":
         out.append("no split assigned")
+    # collection rules section 7: expressive examples need a second, different listener
+    if labels - {"neutral"}:
+        rv = rec["review"]
+        if not rv["second_reviewer"]:
+            out.append("expressive span needs a second listener")
+        elif rv["second_reviewer"] == rv["reviewer"]:
+            out.append("second listener must be a different person")
     return out
 
 

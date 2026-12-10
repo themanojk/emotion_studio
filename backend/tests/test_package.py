@@ -9,8 +9,9 @@ from sqlalchemy import select
 
 from emotion_clips.core.settings import REPO_ROOT
 from emotion_clips.dataset.audio import sha256_file
-from emotion_clips.dataset.contract import field_contract, validate
+from emotion_clips.dataset.contract import eligibility_problems, field_contract, validate
 from emotion_clips.dataset.package import PackageError, export_package, import_package
+from emotion_clips.dataset.records import to_record
 from emotion_clips.dataset.review import (
     ReviewError,
     Span,
@@ -83,6 +84,21 @@ def test_review_gates_and_revisions(url, tmp_path):
         assert len(s.scalars(select(ClipRevision).where(ClipRevision.clip_id == c.id)).all()) == 8
         set_rights(s, c, None, "pending")
         assert not c.training_eligible
+
+
+def test_expressive_spans_need_a_different_second_listener(url, tmp_path):
+    built(url, tmp_path)
+    with session_scope(url) as s:
+        c = approve_fully(s, s.scalar(select(Clip).where(Clip.seq == 1)))
+        assert c.training_eligible and eligibility_problems(to_record(c)) == []
+        rec = to_record(c)
+        rec["review"]["second_reviewer"] = None
+        assert eligibility_problems(rec) == ["expressive span needs a second listener"]
+        rec["review"]["second_reviewer"] = rec["review"]["reviewer"]
+        assert eligibility_problems(rec) == ["second listener must be a different person"]
+        rec["delivery"]["reviewed_spans"] = [{**rec["delivery"]["reviewed_spans"][0], "label": "neutral"}]
+        rec["review"]["second_reviewer"] = None
+        assert eligibility_problems(rec) == []  # neutral-only clips need one listener
 
 
 def test_export_layout_and_round_trip(url, tmp_path, data_dir):
