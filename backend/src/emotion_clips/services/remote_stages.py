@@ -80,7 +80,7 @@ class Reporter:
         if not force and not changed and now - self.last_write < 5:
             return
         self.publish()
-        self.last_write = now
+        self.last_write = time.monotonic()
 
 
 def read_artifact_json(store: RemoteStorage, artifact: Artifact, folder: Path) -> dict[str, Any]:
@@ -318,9 +318,12 @@ def transcribe(
     decode_audio(source, pcm, 16000)
     ready: list[tuple[Interval, str, Path]] = []
     records = []
+    reporter.report("Checking saved clips", force=True)
+    existing = store.record_uris(f"{spec.output_uri}/clips/")
     for index, span in enumerate(planned):
         identity = clip_id(analysis.source_sha256, span.start_ms, span.end_ms)
-        checkpoint = store.read_json(f"{spec.output_uri}/clips/{identity}/record.json")
+        record_uri = f"{spec.output_uri}/clips/{identity}/record.json"
+        checkpoint = store.read_json(record_uri) if record_uri in existing else None
         if checkpoint:
             store.verify(Artifact.model_validate(checkpoint["audio"]))
             records.append(checkpoint)
@@ -333,6 +336,7 @@ def transcribe(
             )
         ready.append((span, identity, path))
         reporter.report("Cutting clips", index + 1, len(planned), "clips")
+    reporter.report("Cutting clips", len(planned), len(planned), "clips", force=True)
     # Resolve/download the model once before spawning to avoid concurrent cache downloads.
     model_path = spec.options.vosk_model
     if ready and not Path(model_path).is_dir():
@@ -404,7 +408,6 @@ def transcribe(
                     len(records),
                     len(planned),
                     "clips",
-                    force=True,
                     processed_audio_ms=completed_ms,
                     completed_clips=len(records),
                     total_clips=len(planned),

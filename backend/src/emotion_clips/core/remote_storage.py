@@ -90,6 +90,18 @@ class RemoteStorage:
         except NotFound:
             return None
 
+    def record_uris(self, prefix: str) -> set[str]:
+        """List existing clip checkpoints once, avoiding a remote miss for every new clip."""
+        self.check_output(prefix)
+        if not prefix.endswith("/clips/"):
+            raise ValueError("Checkpoint inventory must be scoped to a job's clips folder")
+        bucket, _, name = prefix[5:].partition("/")
+        return {
+            f"gs://{bucket}/{blob.name}"
+            for blob in self.client.list_blobs(bucket, prefix=name)
+            if blob.name.endswith("/record.json")
+        }
+
     def verify(self, artifact: Artifact) -> None:
         self.check_output(artifact.uri)
         blob = self.blob(artifact.uri, artifact.generation)

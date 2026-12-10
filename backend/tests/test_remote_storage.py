@@ -98,3 +98,23 @@ def test_source_generation_is_pinned_and_corrupt_download_rejected(storage, tmp_
     with pytest.raises(ValueError):
         store.download(wrong, tmp_path / "source")
     assert not (tmp_path / "source.part").exists()
+
+
+def test_checkpoint_inventory_is_one_scoped_listing(storage):
+    store, _ = storage
+    calls = []
+
+    def listing(bucket, prefix):
+        calls.append((bucket, prefix))
+        return [
+            SimpleNamespace(name=prefix + "one/record.json"),
+            SimpleNamespace(name=prefix + "one/one.wav"),
+        ]
+
+    store.client.list_blobs = listing
+    assert store.record_uris("gs://voice-emotion/GPU_POC/job/clips/") == {
+        "gs://voice-emotion/GPU_POC/job/clips/one/record.json"
+    }
+    assert calls == [("voice-emotion", "GPU_POC/job/clips/")]
+    with pytest.raises(ValueError):
+        store.record_uris("gs://voice-emotion/audio/")

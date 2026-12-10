@@ -381,3 +381,9 @@ def test_dashboard_retains_bootstrap_and_worker_timings(url, configured):
     assert out.gpu_status == "allocated"
     assert out.progress.completed == 12
     assert out.allocated_cpu_cores == 0
+    # A mutable GCS generation can disappear between metadata and download during a heartbeat.
+    # An unavailable worker snapshot must not regress the UI to old installation progress.
+    store.values.pop(root + "/progress.json")
+    again = job_out(tick(url, identity, store, pods))
+    assert again.progress.step == analyzing["name"]
+    assert again.timeline[-1].name == analyzing["name"]

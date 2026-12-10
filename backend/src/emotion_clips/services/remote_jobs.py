@@ -235,10 +235,14 @@ def reconcile(
     progress = store.read_json(f"{root}/progress.json")
     if progress:
         job.progress = progress
-    elif bootstrap:
+        details["worker_seen"] = True
+        details["worker_steps"] = progress.get("steps", [])
+    elif bootstrap and not details.get("worker_seen"):
         job.progress = bootstrap
+    if bootstrap:
+        details["bootstrap_steps"] = bootstrap.get("steps", [])
     if bootstrap or progress:
-        details["steps"] = (bootstrap or {}).get("steps", []) + (progress or {}).get("steps", [])
+        details["steps"] = details.get("bootstrap_steps", []) + details.get("worker_steps", [])
     if bootstrap and bootstrap.get("failed"):
         state["failure"] = f"{stage.upper()} dependency installation failed"
     job.updated_at = datetime.now(UTC)

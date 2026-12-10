@@ -45,6 +45,9 @@ class FileStore:
     def read_json(self, uri):
         return json.loads(self.objects[uri][0]) if uri in self.objects else None
 
+    def record_uris(self, prefix):
+        return {uri for uri in self.objects if uri.startswith(prefix) and uri.endswith("/record.json")}
+
     def download(self, ref, path):
         path.write_bytes(self.objects[ref.uri][0])
 
@@ -95,6 +98,15 @@ def test_cpu_cuts_transcribes_checkpoints_and_resumes(stage_fixture, tmp_path, m
     monkeypatch.setitem(sys.modules, "vosk", SimpleNamespace(Model=lambda **kw: None))
     monkeypatch.setattr(stages, "ProcessPoolExecutor", lambda **kw: ThreadPoolExecutor(max_workers=2))
     calls = []
+    original_read = store.read_json
+    missing_clip_reads = []
+
+    def read_existing_only(uri):
+        if "/clips/" in uri and uri.endswith("/record.json") and uri not in store.objects:
+            missing_clip_reads.append(uri)
+        return original_read(uri)
+
+    monkeypatch.setattr(store, "read_json", read_existing_only)
 
     def recognize(path):
         audio, rate = sf.read(path)
@@ -107,6 +119,7 @@ def test_cpu_cuts_transcribes_checkpoints_and_resumes(stage_fixture, tmp_path, m
     artifacts = stages.transcribe(spec, store, tmp_path, reporter, result_uri)
     records = store.read_json(next(a.uri for a in artifacts if a.uri.endswith("clips.json")))["clips"]
     assert len(calls) == 2 and len(records) == 2
+    assert missing_clip_reads == []
     assert all(r["review_status"] == "draft" for r in records)
     assert {r["speaker"] for r in records} == {"A", None}
     stages.transcribe(spec, store, tmp_path, reporter, result_uri)
