@@ -52,7 +52,7 @@ export function MomentList({ moments, currentId, onPick }: Props) {
                 {m.score.toFixed(3)}
               </TableCell>
               <TableCell>
-                <DecisionBadge decision={m.decision} />
+                <DecisionBadge decision={m.decision} decidedBy={m.decided_by} />
               </TableCell>
               <TableCell className="pr-4 text-muted-foreground">
                 {m.clips.map((c) => c.display_number).join(", ") || "—"}

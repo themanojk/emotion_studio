@@ -40,7 +40,7 @@ export function MomentPlayer({ moment, threshold, autoplay, onAnswer, onSkip, au
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
         <CardTitle className="flex items-center gap-2 text-base">
           Is this laughter?
-          <DecisionBadge decision={moment.decision} />
+          <DecisionBadge decision={moment.decision} decidedBy={moment.decided_by} />
         </CardTitle>
         <span className="font-mono text-sm text-muted-foreground">at {hhmmss(moment.at_s)}</span>
       </CardHeader>

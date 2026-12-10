@@ -57,17 +57,34 @@ def test_scan_answer_listen_and_build(api, url, tmp_path, monkeypatch):
     ((kind, run_id),) = api.sent
     assert kind == "find"
     probs = {
-        "laugh": scores(bumps=[(13.2, 0.3, 0.5), (30, 0.04, 0.3), (55, 0.02, 0.3)]),
+        "laugh": scores(bumps=[(13.2, 0.3, 0.5), (24, 0.2, 0.6), (30, 0.04, 0.3), (55, 0.02, 0.3)]),
         "music": scores(),
         "crowd": scores(),
     }
     monkeypatch.setattr(svc, "_scores", lambda src, report: probs)
+    import emotion_clips.worker.tasks as tasks
+
+    monkeypatch.setattr(tasks, "enqueue", lambda kind, rid: api.sent.append((kind, rid)))
     svc.run_scan(run_id)
     page = api.get(f"/api/v1/sources/{src_id}/moments").json()
-    assert [m["at_s"] for m in page["moments"]] == [13.3, 30.0, 41.5, 55.0]  # 13.2 s is the 13.3 s laugh
-    assert page["runs"][0] == {**page["runs"][0], "kind": "find", "status": "done", "found": 3, "added": 2}
-    new = page["moments"][1]
-    assert new["decision"] == "pending" and new["below_threshold"] and new["origin"] == "auto"
+    assert [round(m["at_s"]) for m in page["moments"]] == [13, 24, 30, 42, 55]  # 13.2 s is the 13.3 s laugh
+    scan = next(r for r in page["runs"] if r["kind"] == "find")
+    assert scan == {**scan, "status": "done", "found": 4, "added": 3}
+
+    # the clear one (above the threshold) is a Yes by itself and its clip build is queued at once;
+    # the quieter ones wait for anyone who wants to listen
+    clear = page["moments"][1]
+    assert (clear["decision"], clear["decided_by"], clear["below_threshold"]) == ("accepted", "auto", False)
+    assert page["runs"][0]["kind"] == "build" and api.sent[-1] == ("build", page["runs"][0]["id"])
+    with session_scope(url) as s:
+        auto_run = s.get(Run, page["runs"][0]["id"])
+        assert auto_run.params["moments"] == [pytest.approx(clear["start_s"])]
+        from emotion_clips.db.repo import finish_run
+
+        finish_run(auto_run)  # as if the worker built it (no clip: it stays in to_build below)
+        s.delete(s.get(Moment, clear["id"]))  # keep the rest of this test about the quiet ones
+    new = page["moments"][2]
+    assert new["decision"] == "pending" and new["below_threshold"] and new["decided_by"] is None
 
     # answers: viewers can't, writers can, and an answer can be undone
     assert (

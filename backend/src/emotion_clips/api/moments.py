@@ -67,6 +67,7 @@ def list_moments(source_id: int, s: SessionDep, tenant: str | None = None) -> Mo
             below_threshold=m.score < cat.threshold,
             origin=m.origin,
             decision=m.decision,
+            decided_by=m.decided_by if m.decided_by in ("auto", "human") else None,
             reviewer=m.reviewer,
             music=m.music,
             crowd=m.crowd,

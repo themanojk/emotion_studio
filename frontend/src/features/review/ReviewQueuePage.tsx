@@ -1,4 +1,4 @@
-import { CircleCheckBigIcon, InboxIcon, XIcon } from "lucide-react";
+import { CircleCheckBigIcon, HeadphonesIcon, InboxIcon, XIcon } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 
 import { useClips, useExports, type QueueStatus } from "@/api/hooks";
@@ -54,6 +54,17 @@ export function ReviewQueuePage() {
         id="review-title"
         title="Review"
         description="Clips that still need a listener, in recording order. A clip leaves this list once you save a decision (Approve or Reject); choose “All clips” to see every one."
+        actions={
+          filter.status === "to_review" &&
+          !!data?.total && (
+            <Button asChild>
+              <Link to="/review/listen">
+                <HeadphonesIcon aria-hidden /> Listen through {data.total} clip
+                {data.total === 1 ? "" : "s"}
+              </Link>
+            </Button>
+          )
+        }
       />
       <Card className="gap-0 py-0">
         <div className="flex flex-wrap items-center gap-3 border-b px-4 py-3">

@@ -215,6 +215,7 @@ class MomentOut(BaseModel):
     below_threshold: bool
     origin: Literal["auto", "marked", "manual"]
     decision: Literal["pending", "accepted", "rejected", "needs_review"]
+    decided_by: Literal["auto", "human"] | None = Field(description="auto: accepted by its detector score")
     reviewer: str | None
     music: float | None
     crowd: float | None

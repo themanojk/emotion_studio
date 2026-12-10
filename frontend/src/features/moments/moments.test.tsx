@@ -19,6 +19,7 @@ const moment = (id: number, at_s: number, score: number, over: Partial<Moment> =
   below_threshold: score < 0.07,
   origin: "auto",
   decision: "pending",
+  decided_by: null,
   reviewer: null,
   music: 0,
   crowd: 0,

@@ -22,6 +22,12 @@ export const router = createBrowserRouter([
       },
       { path: "review", element: <ReviewQueuePage /> },
       {
+        path: "review/listen",
+        lazy: async () => ({
+          Component: (await import("./features/review/ListenThroughPage")).ListenThroughPage,
+        }),
+      },
+      {
         // the clip page carries wavesurfer; load it when a clip is first opened
         path: "review/:clipId",
         lazy: async () => ({

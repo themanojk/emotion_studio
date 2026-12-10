@@ -355,6 +355,50 @@ def run_scan(run_id: int) -> None:
             if r is not None:
                 r.params = {**r.params, "added": n, "found": len(regions)}
         logger.info("Scan of %s: %d candidates, %d new", src.file_name, len(regions), n)
+    auto_build(src.id, cat_name, float(run.params.get("threshold", cat.threshold)))
+
+
+def auto_accept(s: Session, source_id: int, category: str, threshold: float) -> int:
+    """Unanswered moments the detector heard above its threshold count as Yes: a person still
+    listens to each clip in Review, so asking first as well would be the same question twice.
+    Quieter moments stay unanswered, for anyone who wants to go looking. Returns moments accepted."""
+    n = 0
+    for m in s.scalars(
+        select(Moment).where(
+            Moment.source_id == source_id,
+            Moment.category == category,
+            Moment.decision == PENDING,
+            Moment.origin == "auto",
+            Moment.score >= threshold,
+        )
+    ):
+        m.decision, m.decided_by, m.decided_at = ACCEPTED, "auto", _now()
+        m.decision_reason = f"detector score {m.score:.2f} is at or above the threshold {threshold:.2f}"
+        n += 1
+    s.flush()
+    return n
+
+
+def auto_build(source_id: int, category: str, threshold: float, enqueue: Enqueue | None = None) -> Run | None:
+    """After a scan: accept the clear moments and queue a build for them, so an upload turns into
+    clips to review without anyone pressing a button. Never fails the scan."""
+    if enqueue is None:
+        from ..worker.tasks import enqueue as send
+
+        enqueue = send
+    try:
+        with session_scope() as s:
+            src = s.get(Source, source_id)
+            assert src is not None
+            n = auto_accept(s, source_id, category, threshold)
+            if not to_build(s, src, category):
+                return None
+            run = start_build(s, _tenant_of(s, src), source_id, None, enqueue)
+            logger.info("%s: %d moments accepted by score; building clips (run %d)", src.file_name, n, run.id)
+            return run
+    except (JobAlreadyRunningError, QueueUnavailableError, NothingToBuildError) as e:
+        logger.warning("No automatic build for source %d: %s", source_id, e)
+        return None
 
 
 def _pick(prob: np.ndarray, threshold: float, min_length: float) -> list[dict[str, Any]]:

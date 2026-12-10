@@ -888,6 +888,11 @@ export interface components {
              * @enum {string}
              */
             decision: "pending" | "accepted" | "rejected" | "needs_review";
+            /**
+             * Decided By
+             * @description auto: accepted by its detector score
+             */
+            decided_by: ("auto" | "human") | null;
             /** Reviewer */
             reviewer: string | null;
             /** Music */

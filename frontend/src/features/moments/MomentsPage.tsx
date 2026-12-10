@@ -36,6 +36,7 @@ export function MomentsPage() {
   const running = data?.runs.find((r) => r.status === "queued" || r.status === "running");
   const lastRun = data?.runs[0];
   const pending = list.filter((m) => m.decision === "pending").length;
+  const autoYes = list.filter((m) => m.decision === "accepted" && m.decided_by === "auto").length;
   const yes = list.filter((m) => m.decision === "accepted").length;
 
   // say when a job finishes while the page is open
@@ -137,7 +138,7 @@ export function MomentsPage() {
       ? null
       : yes === 0
         ? "Build turns on once you answer Yes to a moment."
-        : `Nothing new to build: all ${withClip} Yes answer${withClip === 1 ? " has its clip" : "s have their clips"} already${pending ? `, and ${pending} moment${pending === 1 ? " is" : "s are"} still unanswered` : ""}.`;
+        : `Nothing new to build: all ${withClip} Yes answer${withClip === 1 ? " has its clip" : "s have their clips"} already${pending ? `; ${pending} quieter moment${pending === 1 ? " is" : "s are"} optional` : ""}.`;
 
   return (
     <section aria-labelledby="moments-title" className="space-y-6">
@@ -146,7 +147,7 @@ export function MomentsPage() {
         title={data ? data.source.file_name : "Moments"}
         description={
           data
-            ? `${hhmmss(data.source.duration_s ?? 0)} · ${list.length} moments · ${pending} to answer · ${yes} Yes. The detector proposes; you decide, and only Yes answers become clips.`
+            ? `${hhmmss(data.source.duration_s ?? 0)} · ${list.length} moments · ${yes} Yes (${autoYes} by score) · ${pending} optional. Clear laughs become clips by themselves; you check each clip in Review. The quieter moments are optional: answer Yes to any you hear laughter in.`
             : undefined
         }
         actions={
@@ -159,7 +160,7 @@ export function MomentsPage() {
       {buildHint && list.length > 0 && (
         <p role="note" className="text-sm text-muted-foreground">
           {buildHint}{" "}
-          {!running && withClip > 0 && pending === 0 && (
+          {!running && withClip > 0 && (
             <Link to="/review" className="text-primary underline">
               Review the clips
             </Link>
