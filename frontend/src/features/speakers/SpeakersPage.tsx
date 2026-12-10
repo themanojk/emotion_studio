@@ -16,6 +16,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  stickyEnd,
 } from "@/components/ui/table";
 import { minutes, speakerName } from "@/lib/format";
 
@@ -54,7 +55,7 @@ export function SpeakersPage() {
                   <TableHead className="text-right">Approved</TableHead>
                   <TableHead className="text-right">Training-ready</TableHead>
                   <TableHead className="text-right">Approved audio</TableHead>
-                  <TableHead className="pr-4">Merge</TableHead>
+                  <TableHead className={`pr-4 ${stickyEnd}`}>Merge</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -72,7 +73,9 @@ export function SpeakersPage() {
                       <SpeakerName speaker={sp} />
                     </TableCell>
                     <TableCell className="font-mono text-xs text-muted-foreground">
-                      {sp.key}
+                      <span className="block max-w-28 truncate" title={sp.key}>
+                        {sp.key}
+                      </span>
                     </TableCell>
                     <TableCell
                       className="max-w-56 truncate text-muted-foreground"
@@ -90,7 +93,7 @@ export function SpeakersPage() {
                     <TableCell className="text-right tabular-nums">
                       {minutes(sp.seconds / 60)}
                     </TableCell>
-                    <TableCell className="pr-4">
+                    <TableCell className={`pr-4 ${stickyEnd}`}>
                       <MergeControl speaker={sp} others={data.filter((o) => o.id !== sp.id)} />
                     </TableCell>
                   </TableRow>

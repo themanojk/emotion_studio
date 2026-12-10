@@ -207,7 +207,11 @@ export function DashboardPage() {
                             {Object.entries(data.by_speaker).flatMap(([speaker, labels]) =>
                               Object.entries(labels).map(([label, hours]) => (
                                 <TableRow key={`${speaker}-${label}`}>
-                                  <TableCell className="font-mono text-xs">{speaker}</TableCell>
+                                  <TableCell className="font-mono text-xs">
+                                    <span className="block max-w-40 truncate" title={speaker}>
+                                      {speaker}
+                                    </span>
+                                  </TableCell>
                                   <TableCell>
                                     <span className="flex items-center gap-2">
                                       <LabelSwatch label={label} />

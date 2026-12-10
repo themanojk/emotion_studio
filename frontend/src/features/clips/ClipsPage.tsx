@@ -204,7 +204,11 @@ export function ClipsPage() {
                           {c.display_number}
                         </Link>
                       </TableCell>
-                      <TableCell className="text-muted-foreground">{c.source_file}</TableCell>
+                      <TableCell className="text-muted-foreground">
+                        <span className="block max-w-64 truncate" title={c.source_file}>
+                          {c.source_file}
+                        </span>
+                      </TableCell>
                       <TableCell className="tabular-nums">{hhmmss(c.start_s)}</TableCell>
                       <TableCell className="text-right tabular-nums">
                         {c.duration_s.toFixed(1)} s

@@ -16,6 +16,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  stickyEnd,
 } from "@/components/ui/table";
 import { hhmmss } from "@/lib/format";
 
@@ -53,7 +54,7 @@ export function LibraryPage() {
                   <TableHead>Speakers</TableHead>
                   <TableHead>Rights</TableHead>
                   <TableHead>Added</TableHead>
-                  <TableHead className="pr-4 text-right">
+                  <TableHead className={`pr-4 text-right ${stickyEnd}`}>
                     <span className="sr-only">Actions</span>
                   </TableHead>
                 </TableRow>
@@ -64,7 +65,15 @@ export function LibraryPage() {
                     <TableCell className="pl-4 text-muted-foreground tabular-nums">
                       {s.id}
                     </TableCell>
-                    <TableCell className="font-medium">{s.file_name}</TableCell>
+                    <TableCell className="font-medium">
+                      <Link
+                        to={`/library/${s.id}`}
+                        title={s.file_name}
+                        className="block max-w-80 truncate hover:underline"
+                      >
+                        {s.file_name}
+                      </Link>
+                    </TableCell>
                     <TableCell className="tabular-nums">
                       {s.duration_s == null ? "?" : hhmmss(s.duration_s)}
                     </TableCell>
@@ -88,7 +97,7 @@ export function LibraryPage() {
                     <TableCell className="text-muted-foreground">
                       {new Date(s.added_at).toLocaleDateString()}
                     </TableCell>
-                    <TableCell className="pr-4 text-right">
+                    <TableCell className={`pr-4 text-right ${stickyEnd}`}>
                       <Button asChild size="sm">
                         <Link to={`/library/${s.id}`}>
                           <RadarIcon aria-hidden /> Find laughs

@@ -35,6 +35,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  stickyEnd,
 } from "@/components/ui/table";
 
 import { Blocking } from "@/components/Blocking";
@@ -172,9 +173,8 @@ export function ExportsPage() {
                   <TableHead>Scope</TableHead>
                   <TableHead>Only</TableHead>
                   <TableHead>Package</TableHead>
-                  <TableHead>In the bucket</TableHead>
-                  <TableHead className="pr-4 text-right">
-                    <span className="sr-only">Download</span>
+                  <TableHead className={`pr-4 text-right ${stickyEnd}`}>
+                    <span className="sr-only">Training data</span>
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -190,22 +190,28 @@ export function ExportsPage() {
                       {SCOPES.find((s) => s.value === e.scope)?.name ?? e.scope}
                     </TableCell>
                     <TableCell>
-                      {[recordingName(e.source_id), speakerName(e.speaker_id)]
-                        .filter(Boolean)
-                        .join(" · ") || "—"}
+                      <OnlyCell
+                        text={
+                          [recordingName(e.source_id), speakerName(e.speaker_id)]
+                            .filter(Boolean)
+                            .join(" · ") || "—"
+                        }
+                      />
                     </TableCell>
                     <TableCell className="font-mono text-xs text-muted-foreground">
-                      {e.name}
+                      <span className="block max-w-56 truncate" title={e.name}>
+                        {e.name}
+                      </span>
                     </TableCell>
-                    <TableCell>
-                      <BucketCell exp={e} />
-                    </TableCell>
-                    <TableCell className="pr-4 text-right">
-                      <Button asChild size="sm" variant="outline">
-                        <a href={exportDownloadUrl(e.id)} download>
-                          <DownloadIcon aria-hidden /> ZIP
-                        </a>
-                      </Button>
+                    <TableCell className={`pr-4 ${stickyEnd}`}>
+                      <div className="flex items-center justify-end gap-1">
+                        <BucketCell exp={e} />
+                        <Button asChild size="sm" variant="outline">
+                          <a href={exportDownloadUrl(e.id)} download>
+                            <DownloadIcon aria-hidden /> ZIP
+                          </a>
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -250,7 +256,7 @@ function BucketCell({ exp }: { exp: Schemas["ExportOut"] }) {
       </div>
     );
   }
-  if (!exp.gcs_zip) return <span className="text-muted-foreground">—</span>;
+  if (!exp.gcs_zip) return null;
   return (
     <SaveButton
       size="sm"
@@ -265,5 +271,13 @@ function BucketCell({ exp }: { exp: Schemas["ExportOut"] }) {
     >
       <CloudUploadIcon aria-hidden /> Put in bucket
     </SaveButton>
+  );
+}
+
+function OnlyCell({ text }: { text: string }) {
+  return (
+    <span className="block max-w-64 truncate" title={text}>
+      {text}
+    </span>
   );
 }

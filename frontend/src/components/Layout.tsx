@@ -16,7 +16,9 @@ export function Layout() {
     <TooltipProvider delayDuration={300}>
       <SidebarProvider>
         <AppSidebar />
-        <SidebarInset>
+        {/* min-w-0: a wide table scrolls inside its card instead of widening the whole page
+            (which pushed its right-hand buttons off screen) */}
+        <SidebarInset className="min-w-0">
           <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur">
             <SidebarTrigger className="-ml-1" />
             <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
@@ -26,7 +28,7 @@ export function Layout() {
               <ThemeToggle />
             </div>
           </header>
-          <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 md:px-8 md:py-8">
+          <main className="mx-auto w-full min-w-0 max-w-[1400px] flex-1 px-4 py-6 md:px-8 md:py-8">
             <Outlet />
           </main>
         </SidebarInset>
