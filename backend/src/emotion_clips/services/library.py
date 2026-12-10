@@ -226,6 +226,30 @@ def import_youtube(
         )
 
 
+def set_source_speakers(
+    s: Session,
+    tenant: Tenant,
+    user: User | None,
+    source_id: int,
+    speaker_ids: list[int],
+    speaker_names: list[str],
+) -> Source:
+    """Edit recording participants without overwriting speaker decisions on existing clips."""
+    from .moments import get_source
+
+    require_writer(user)
+    source = get_source(s, tenant, source_id)
+    lock_project(s, source.project_id)
+    declared = [_upload_speaker(s, source.project, speaker_id, None) for speaker_id in speaker_ids]
+    declared += [_upload_speaker(s, source.project, None, name) for name in speaker_names]
+    source.upload_speakers = list(
+        {speaker.id: speaker for speaker in declared if speaker is not None}.values()
+    )
+    source.num_speakers = len(source.upload_speakers) or None
+    s.flush()
+    return source
+
+
 def source_preview(s: Session, tenant: Tenant, source_id: int) -> str:
     """Cache a short playback preview without launching detection or changing review state."""
     from .moments import get_source

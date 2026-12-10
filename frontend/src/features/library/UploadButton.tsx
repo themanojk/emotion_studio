@@ -200,16 +200,20 @@ export function UploadButton() {
               <div className="space-y-1" role="status" aria-live="polite">
                 <progress
                   className="h-2 w-full"
-                  value={percent ?? undefined}
+                  value={percent === 100 ? undefined : (percent ?? undefined)}
                   max={100}
-                  aria-label="Audio upload progress"
+                  aria-label={
+                    percent === 100
+                      ? "Checking audio and saving to cloud"
+                      : "Transfer to app progress"
+                  }
                 />
                 <p className="text-sm text-muted-foreground">
                   {percent === 100
-                    ? "File transferred. Checking audio and saving to cloud storage…"
+                    ? "Transfer to app complete. Checking audio and saving to cloud storage…"
                     : percent == null
                       ? "Uploading audio…"
-                      : `Uploading audio: ${percent}%`}
+                      : `Transfer to app: ${percent}%`}
                 </p>
               </div>
             )}

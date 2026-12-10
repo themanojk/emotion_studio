@@ -10,7 +10,7 @@ from ..db.repo import get_tenant
 from ..services import clips as clip_svc
 from ..services import speakers as svc
 from .deps import SessionDep
-from .schemas import MergeResult, SpeakerMerge, SpeakerOut, SpeakerRename, SpeakerSummary
+from .schemas import MergeResult, SpeakerCreate, SpeakerMerge, SpeakerOut, SpeakerRename, SpeakerSummary
 
 router = APIRouter(prefix="/api/v1", tags=["speakers"])
 UserHandle = Annotated[str | None, Header(alias="X-User-Handle")]
@@ -39,6 +39,20 @@ def list_speakers(
 ) -> list[SpeakerSummary]:
     """Every speaker (merged ones left out), most reviewed audio first."""
     return [_summary(st) for st in svc.list_speakers(s, get_tenant(s, tenant), project)]
+
+
+@router.post("/speakers", response_model=SpeakerOut, status_code=201)
+def create_speaker(
+    body: SpeakerCreate,
+    s: SessionDep,
+    x_user: UserHandle = None,
+    tenant: str | None = None,
+    project: str | None = None,
+) -> SpeakerOut:
+    """Create a named speaker for selecting on future recordings."""
+    t = get_tenant(s, tenant)
+    speaker = svc.create(s, t, clip_svc.resolve_user(s, t, x_user), body.name, project)
+    return SpeakerOut.model_validate(speaker)
 
 
 @router.patch("/speakers/{speaker_id}", response_model=SpeakerOut)

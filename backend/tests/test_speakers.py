@@ -83,3 +83,19 @@ def test_clip_text_search(api, url, tmp_path):  # noqa: F811
     found = api.get("/api/v1/clips", params={"text": word}).json()["items"]
     assert items[0]["id"] in [c["id"] for c in found]
     assert api.get("/api/v1/clips", params={"text": "zzz-nowhere"}).json()["total"] == 0
+
+
+def test_create_speaker_without_clips_and_reject_duplicate_names(api):  # noqa: F811
+    created = api.post("/api/v1/speakers", json={"name": "  New voice  "}, headers=MK)
+    assert created.status_code == 201, created.text
+    speaker = created.json()
+    assert speaker["name"] == "New voice"
+    listing = api.get("/api/v1/speakers").json()
+    assert listing[0]["id"] == speaker["id"] and listing[0]["clips"] == 0
+    duplicate = api.post("/api/v1/speakers", json={"name": "new VOICE"}, headers=MK)
+    assert duplicate.status_code == 422 and "already exists" in duplicate.json()["detail"]
+    assert api.post("/api/v1/speakers", json={"name": " "}, headers=MK).status_code == 422
+    assert api.post("/api/v1/speakers", json={"name": "Viewer voice"}, headers=VIEWER).status_code == 403
+    other = api.post("/api/v1/speakers?tenant=demo", json={"name": "New voice"})
+    assert other.status_code == 201 and other.json()["id"] != speaker["id"]
+    assert len(api.get("/api/v1/speakers").json()) == 1

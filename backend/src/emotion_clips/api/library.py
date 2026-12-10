@@ -27,6 +27,7 @@ from .schemas import (
     SourceOut,
     SourceRightsEdit,
     SourceRightsResult,
+    SourceSpeakersEdit,
     UploadResult,
     YouTubeImport,
 )
@@ -83,6 +84,22 @@ def import_youtube(
     user = clip_svc.resolve_user(s, t, x_user)
     src, created = svc.import_youtube(s, t, user, body.url, body.permission, body.evidence_ref)
     return UploadResult(source=SourceOut.model_validate(src), created=created, scan=None)
+
+
+@router.put("/sources/{source_id}/speakers", response_model=SourceOut, tags=["sources"])
+def edit_source_speakers(
+    source_id: int,
+    body: SourceSpeakersEdit,
+    s: SessionDep,
+    x_user: UserHandle = None,
+    tenant: str | None = None,
+) -> SourceOut:
+    """Add/remove participant tags without starting analysis or changing reviewed clips."""
+    t = get_tenant(s, tenant)
+    source = svc.set_source_speakers(
+        s, t, clip_svc.resolve_user(s, t, x_user), source_id, body.speaker_ids, body.speaker_names
+    )
+    return SourceOut.model_validate(source)
 
 
 @router.get("/sources/{source_id}/preview", response_class=Response, tags=["sources"])
