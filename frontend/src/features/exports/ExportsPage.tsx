@@ -22,7 +22,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
-import { Blocking } from "./Blocking";
+import { Blocking } from "@/components/Blocking";
 
 const SCOPES: { value: ExportScope; name: string; about: string }[] = [
   {

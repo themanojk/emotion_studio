@@ -1,8 +1,9 @@
 import { CircleCheckBigIcon, InboxIcon, XIcon } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 
-import { useClips, type QueueStatus } from "@/api/hooks";
+import { useClips, useExports, type QueueStatus } from "@/api/hooks";
 import { EligibleBadge } from "@/components/EligibleBadge";
+import { Blocking } from "@/components/Blocking";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
@@ -37,6 +38,7 @@ export function ReviewQueuePage() {
   const [params, setParams] = useSearchParams();
   const filter = filterFromParams(params);
   const { data, isPending, error } = useClips(filter);
+  const { data: exportsPage } = useExports();
   const query = filterToParams(filter);
   // the default view is "to review"; anything else counts as a filter the reviewer chose
   const filtered = filter.status !== "to_review" || filter.has_suggestion !== undefined;
@@ -105,9 +107,19 @@ export function ReviewQueuePage() {
         </div>
         <QueryState isPending={isPending} error={error} skeleton={<TableSkeleton />}>
           {data?.total === 0 && filter.status === "to_review" && !filter.has_suggestion ? (
-            <EmptyState icon={CircleCheckBigIcon} title="All caught up">
-              Every clip has a decision. Choose “All clips” or “Approved” above to see them.
-            </EmptyState>
+            <div className="space-y-4">
+              <EmptyState
+                icon={CircleCheckBigIcon}
+                title={
+                  Object.keys(exportsPage?.blocking ?? {}).length
+                    ? "Your part of the review is done"
+                    : "All caught up"
+                }
+              >
+                Every clip has a decision. Choose “All clips” or “Approved” above to see them.
+              </EmptyState>
+              {exportsPage && <Blocking blocking={exportsPage.blocking} />}
+            </div>
           ) : data?.total === 0 ? (
             <EmptyState
               icon={InboxIcon}
