@@ -107,6 +107,7 @@ def test_build_writes_contract_clips(url, tmp_path):
             "updated": 0,
             "kept_reviewed": 0,
             "duplicates": 0,
+            "near_duplicates": 0,
             "removed": 0,
             "with_suggestion": 2,
         }
@@ -178,6 +179,26 @@ def test_rebuild_reuses_drafts_keeps_reviewed_and_preserves_absent_clips(url, tm
         assert (data_dir / "library/littra/default/audio/1-3-24k.wav").exists()
 
 
+def test_rebuild_with_nearly_the_same_times_adds_no_twin(url, tmp_path, data_dir):
+    """A rebuild that cuts the same moment a little differently keeps the clip already there."""
+    build = tmp_path / "build"
+    write_build(build, "talk.wav")
+    with session_scope(url) as s:
+        src = make_source(s, tmp_path)
+        record_build(s, src, build, "talk.wav", start_run(s, "build", src).id)
+        sid = src.id
+        old_uid = s.scalar(select(Clip.uid).where(Clip.seq == 1))
+    nearly = [{**ROWS[0], "id": "talk_00001040", "source_start": 10.4, "source_end": 16.1}, *ROWS[1:]]
+    write_build(build, "talk.wav", nearly)
+    with session_scope(url) as s:
+        src = s.get(Source, sid)
+        counts = record_build(s, src, build, "talk.wav", start_run(s, "build", src).id)
+        assert counts["new"] == 0 and counts["near_duplicates"] == 1 and counts["duplicates"] == 2
+    with session_scope(url) as s:
+        clips = s.scalars(select(Clip).order_by(Clip.seq)).all()
+        assert [c.display_number for c in clips] == ["1-1", "1-2", "1-3"] and clips[0].uid == old_uid
+
+
 def test_rebuild_with_shifted_times_preserves_both_intervals(url, tmp_path, data_dir):
     build = tmp_path / "build"
     write_build(build, "talk.wav")
@@ -186,7 +207,7 @@ def test_rebuild_with_shifted_times_preserves_both_intervals(url, tmp_path, data
         record_build(s, src, build, "talk.wav", start_run(s, "build", src).id)
         sid = src.id
         old_uid = s.scalar(select(Clip.uid).where(Clip.seq == 1))
-    shifted = [{**ROWS[0], "id": "talk_00001040", "source_start": 10.4, "source_end": 16.1}, *ROWS[1:]]
+    shifted = [{**ROWS[0], "id": "talk_00001400", "source_start": 14.0, "source_end": 19.7}, *ROWS[1:]]
     write_build(build, "talk.wav", shifted)
     with session_scope(url) as s:
         src = s.get(Source, sid)
@@ -197,22 +218,24 @@ def test_rebuild_with_shifted_times_preserves_both_intervals(url, tmp_path, data
         assert [c.display_number for c in clips] == ["1-1", "1-2", "1-3", "1-4"]
         assert clips[0].uid == old_uid
         c = clips[3]
-        assert c.uid != old_uid and c.uid.endswith("-speakerturn-0010400-0016100")
-        assert (c.start_s, c.end_s, c.duration_s) == (10.4, 16.1, 5.7)
+        assert c.uid != old_uid and c.uid.endswith("-speakerturn-0014000-0019700")
+        assert (c.start_s, c.end_s, c.duration_s) == (14.0, 19.7, 5.7)
         assert (
             data_abs(c.wav_path).name == "1-4-24k.wav" and sha256_file(data_abs(c.wav_path)) == c.wav_sha256
         )
 
 
-def test_overlapping_rows_are_not_proof_of_duplicate_audio(url, tmp_path):
-    """A marked run and a later full scan leave two rows for one moment in the build folder."""
+def test_two_rows_for_one_moment_make_one_clip(url, tmp_path):
+    """A marked run and a later full scan leave two rows for one moment in the build folder:
+    nearly the same span is one clip; a row overlapping only partly is a clip of its own."""
     build = tmp_path / "build"
     rescan = {**ROWS[0], "id": "talk_00001040", "source_start": 10.4, "source_end": 16.1}
-    write_build(build, "talk.wav", [*ROWS, rescan])
+    partly = {**ROWS[0], "id": "talk_00001400", "source_start": 14.0, "source_end": 19.7}
+    write_build(build, "talk.wav", [*ROWS, rescan, partly])
     with session_scope(url) as s:
         src = make_source(s, tmp_path)
         counts = record_build(s, src, build, "talk.wav", start_run(s, "build", src).id)
-        assert counts["new"] == 4 and counts["duplicates"] == 0
+        assert counts["new"] == 4 and counts["near_duplicates"] == 1
         assert s.scalar(select(func.count(Clip.id))) == 4
 
 
@@ -227,7 +250,7 @@ def test_overlap_with_reviewed_clip_keeps_it(url, tmp_path):
         c = s.scalar(select(Clip).where(Clip.seq == 1))
         set_spans(s, c, [Span("speaker_laughing_words", 3.0, 3.8, "moderate")], None)
         reviewed_uid = c.uid
-    write_build(build, "talk.wav", [{**ROWS[0], "source_start": 10.4, "source_end": 16.1}, *ROWS[1:]])
+    write_build(build, "talk.wav", [{**ROWS[0], "source_start": 14.0, "source_end": 19.7}, *ROWS[1:]])
     with session_scope(url) as s:
         src = s.get(Source, sid)
         counts = record_build(s, src, build, "talk.wav", start_run(s, "build", src).id)

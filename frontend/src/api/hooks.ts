@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, uploadWithProgress } from "./client";
+import { api, fileSha256, uploadWithProgress } from "./client";
 import type { components, operations } from "./schema";
 
 export type Schemas = components["schemas"];
@@ -256,7 +256,7 @@ export type ExportScope = Schemas["ExportCreate"]["scope"];
 export function useUpload() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({
+    mutationFn: async ({
       file,
       onProgress,
       ...details
@@ -269,6 +269,15 @@ export function useUpload() {
       speaker_ids?: number[];
       speaker_names?: string[];
     }) => {
+      // a recording already in the library is recognised before it is sent, not after
+      const sha256 = await fileSha256(file);
+      if (sha256) {
+        const known = await unwrap(api.POST("/api/v1/sources/check", { body: { sha256 } }));
+        if (known.source)
+          throw new Error(
+            `This audio has already been uploaded (recording #${known.source.id}, ${known.source.file_name})`,
+          );
+      }
       let form: FormData;
       return unwrap(
         api.POST("/api/v1/sources", {

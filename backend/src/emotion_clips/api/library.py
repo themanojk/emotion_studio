@@ -28,6 +28,8 @@ from .schemas import (
     SourceRightsEdit,
     SourceRightsResult,
     SourceSpeakersEdit,
+    UploadCheck,
+    UploadCheckResult,
     UploadResult,
     YouTubeImport,
 )
@@ -35,6 +37,14 @@ from .schemas import (
 router = APIRouter(prefix="/api/v1")
 
 UserHandle = Annotated[str | None, Header(alias="X-User-Handle")]
+
+
+@router.post("/sources/check", response_model=UploadCheckResult, tags=["sources"])
+def check_upload(body: UploadCheck, s: SessionDep, tenant: str | None = None) -> UploadCheckResult:
+    """Is a file with these bytes already in the library? Asked before an upload, so a known
+    recording is never sent again (the upload itself checks too)."""
+    src = svc.find_upload(s, get_tenant(s, tenant), body.sha256)
+    return UploadCheckResult(source=SourceOut.model_validate(src) if src else None)
 
 
 @router.post("/sources", response_model=UploadResult, status_code=201, tags=["sources"])

@@ -65,3 +65,19 @@ export function uploadWithProgress(
 export function sourcePreviewUrl(sourceId: number): string {
   return `/api/v1/sources/${sourceId}/preview`;
 }
+
+/** SHA-256 of a file's bytes, read in pieces (a 4 GB recording never sits in memory whole).
+ * Null when the browser cannot hash: the upload then goes ahead and the API checks itself. */
+export async function fileSha256(file: Blob): Promise<string | null> {
+  try {
+    const { createSHA256 } = await import("hash-wasm");
+    const hasher = await createSHA256();
+    const piece = 16 << 20;
+    for (let at = 0; at < file.size; at += piece) {
+      hasher.update(new Uint8Array(await file.slice(at, at + piece).arrayBuffer()));
+    }
+    return hasher.digest("hex");
+  } catch {
+    return null;
+  }
+}

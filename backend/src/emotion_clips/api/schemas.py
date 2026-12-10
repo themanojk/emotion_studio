@@ -257,6 +257,14 @@ class DecisionEdit(BaseModel):
     decision: Literal["pending", "accepted", "rejected"]
 
 
+class UploadCheck(BaseModel):
+    sha256: str = Field(pattern=r"^[0-9a-fA-F]{64}$", description="SHA-256 of the file's bytes")
+
+
+class UploadCheckResult(BaseModel):
+    source: SourceOut | None = Field(description="the recording with exactly these bytes, if any")
+
+
 class UploadResult(BaseModel):
     source: SourceOut
     created: bool = Field(description="false: the same audio was already in the library")

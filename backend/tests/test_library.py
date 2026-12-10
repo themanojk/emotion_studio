@@ -33,6 +33,15 @@ def test_upload_registers_once_without_queuing_a_scan(api, tmp_path, data_dir): 
     assert "already been uploaded" in again.json()["detail"]
     assert not api.sent  # known audio: no second scan
 
+    import hashlib
+
+    known = api.post("/api/v1/sources/check", json={"sha256": hashlib.sha256(wav).hexdigest()}).json()
+    assert known["source"]["id"] == body["source"]["id"]
+    assert api.post("/api/v1/sources/check", json={"sha256": "0" * 64}).json() == {"source": None}
+    assert api.post("/api/v1/sources/check", json={"sha256": "not-a-hash"}).status_code == 422
+    # the upload was moved into the cache, not copied: no stray temporary folders are left
+    assert [p.name for p in (data_dir / "sources").iterdir() if p.is_dir()] == []
+
     bad = api.post("/api/v1/sources", files={"file": ("notes.txt", b"hello", "text/plain")})
     assert bad.status_code == 422 and "not an audio file" in bad.json()["detail"]
     viewer = api.post("/api/v1/sources", files={"file": ("x.wav", wav, "audio/wav")}, headers=VIEWER)

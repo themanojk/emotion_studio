@@ -144,3 +144,35 @@ def test_multiple_participants_do_not_assign_one_voice_to_every_clip(api, url, t
         clip = session.scalar(select(Clip))
         assert clip.speaker.key == ROWS[0]["speaker"]
         assert clip.speaker_status == "unreviewed"
+
+
+def test_a_youtube_download_holds_up_nothing_else(url, tmp_path, monkeypatch):
+    """While a video downloads, other work on the project (here: claiming the project, as an
+    upload or a build does) goes ahead; only the same video waits."""
+    import pytest
+    from sqlalchemy import text
+
+    from emotion_clips.db.repo import lock_project
+
+    if not url.startswith("postgresql"):
+        pytest.skip("SQLite has one writer at a time: there the download does hold the project")
+    wav = make_wav(tmp_path / "recording.wav")
+    others: list[str] = []
+
+    def download(video_id, folder):
+        with session_scope(url) as other:
+            other.execute(text("SET LOCAL lock_timeout = '3s'"))
+            lock_project(other, get_project(other, "default").id)  # times out if still held
+            others.append("went ahead")
+        out = folder / f"{video_id}.wav"
+        out.write_bytes(wav.read_bytes())
+        return out
+
+    monkeypatch.setattr(library, "download_youtube", download)
+    with session_scope(url) as session:
+        tenant = get_tenant(session)
+        source, created = library.import_youtube(
+            session, tenant, acting_user(session, tenant), VIDEO, True, "synthetic-consent"
+        )
+        assert created and source.youtube_video_id == VIDEO
+    assert others == ["went ahead"]

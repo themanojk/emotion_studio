@@ -431,6 +431,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Upload
+         * @description Is a file with these bytes already in the library? Asked before an upload, so a known
+         *     recording is never sent again (the upload itself checks too).
+         */
+        post: operations["check_upload_api_v1_sources_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sources/youtube": {
         parameters: {
             query?: never;
@@ -1629,6 +1650,19 @@ export interface components {
             /** Languages */
             languages?: ("hi" | "en")[] | null;
         };
+        /** UploadCheck */
+        UploadCheck: {
+            /**
+             * Sha256
+             * @description SHA-256 of the file's bytes
+             */
+            sha256: string;
+        };
+        /** UploadCheckResult */
+        UploadCheckResult: {
+            /** @description the recording with exactly these bytes, if any */
+            source: components["schemas"]["SourceOut"] | null;
+        };
         /** UploadResult */
         UploadResult: {
             source: components["schemas"]["SourceOut"];
@@ -2466,6 +2500,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_upload_api_v1_sources_check_post: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UploadCheck"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadCheckResult"];
                 };
             };
             /** @description Validation Error */

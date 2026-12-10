@@ -8,7 +8,9 @@ Retain project/tenant review boundaries. Serialize claims before YouTube downloa
 canonical IDs, normalized hashes, clip IDs and sequence numbers in the database. Preserve every
 YouTube origin when exact decoded audio shares a source. Version the normalization profile;
 preserve rate and channels to avoid losing evidence. Millisecond bounds determine YouTube clip
-identity and extraction. Similarity and overlap do not justify deletion or replacement of reviews.
+identity and extraction. Similarity and overlap do not justify deletion or replacement of reviews; a rebuild that cuts
+nearly the same span again (overlap/union at least 0.8) keeps the existing clip instead of adding
+a twin.
 
 Imports are synchronous with transaction-held locks for this single-machine app. This favors
 simple crash rollback and strong deduplication over import throughput. A future scale-out design
