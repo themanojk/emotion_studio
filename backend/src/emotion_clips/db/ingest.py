@@ -154,6 +154,23 @@ def _untouched(c: Clip) -> bool:
     return c.review_status == DRAFT and c.revision == 1 and not c.spans and c.verbatim_text is None
 
 
+def _overlaps(a0: float, a1: float, b0: float, b1: float) -> bool:
+    """Two intervals are the same clip when they share more than half of the shorter one."""
+    return min(a1, b1) - max(a0, b0) > 0.5 * min(a1 - a0, b1 - b0)
+
+
+def _overlapping(s: Session, source_id: int, start: float, end: float, skip: list[Clip]) -> Clip | None:
+    """The existing clip of this source that overlaps [start, end] the most, if any."""
+    found = [
+        c
+        for c in s.scalars(
+            select(Clip).where(Clip.source_id == source_id, Clip.start_s < end, Clip.end_s > start)
+        )
+        if c not in skip and _overlaps(start, end, c.start_s, c.end_s)
+    ]
+    return max(found, key=lambda c: min(end, c.end_s) - max(start, c.start_s), default=None)
+
+
 def _words(r: dict, engine: str | None) -> list[dict[str, Any]]:
     origin = f"{(engine or 'ASR').capitalize()} automatic alignment"
     return [
@@ -224,7 +241,14 @@ def record_build(
 ) -> dict:
     """Record one source's clips from a finished build folder. Returns counts."""
     rows = _rows(build_dir, rel_name)
-    counts = {"new": 0, "updated": 0, "kept_reviewed": 0, "removed": 0, "with_suggestion": 0}
+    counts = {
+        "new": 0,
+        "updated": 0,
+        "kept_reviewed": 0,
+        "duplicates": 0,
+        "removed": 0,
+        "with_suggestion": 0,
+    }
     if not rows:
         return counts
     if native is None:
@@ -238,23 +262,34 @@ def record_build(
     lib = library_dir(source.project)
     next_seq = (s.scalar(select(func.max(Clip.seq)).where(Clip.source_id == source.id)) or 0) + 1
     built: set[str] = set()
+    claimed: list[Clip] = []  # clips this build has already produced or kept
     for r in rows:
         start, end = float(r["source_start"]), float(r["source_end"])
+        if any(_overlaps(start, end, k.start_s, k.end_s) for k in claimed):
+            # the build folder holds two rows for one moment (e.g. a marked run, then a full scan)
+            counts["duplicates"] += 1
+            continue
         uid = clip_uid(source.sha256, start, end)
-        built.add(uid)
         speaker = get_speaker(s, source.project_id, r.get("speaker"), r.get("speaker_name"))
         moments = _link_moments(s, source, r, category, run_id, speaker)
         c = s.scalar(select(Clip).where(Clip.source_id == source.id, Clip.uid == uid))
+        if c is None:  # same moment cut with slightly different times: redo that clip in place
+            c = _overlapping(s, source.id, start, end, claimed)
         if c is not None and not _untouched(c):
             counts["kept_reviewed"] += 1
+            built.add(c.uid)
+            claimed.append(c)
             continue
+        built.add(uid)
         if c is None:
             c = Clip(uid=uid, source=source, seq=next_seq, start_s=start, end_s=end)
             next_seq += 1
             s.add(c)
             counts["new"] += 1
         else:
+            c.uid, c.start_s, c.end_s = uid, start, end
             counts["updated"] += 1
+        claimed.append(c)
         wav_rel, archive_rel = package_paths(f"{source.seq}-{c.seq}")
         x = extract(native, start, end, lib / wav_rel, lib / archive_rel)
         c.run_id = run_id
@@ -297,11 +332,13 @@ def record_build(
             counts["removed"] += 1
     s.flush()
     logger.info(
-        "%s: %d new clips, %d redone, %d reviewed kept, %d removed (%d with a laughter suggestion)",
+        "%s: %d new clips, %d redone, %d reviewed kept, %d duplicates skipped, %d removed"
+        " (%d with a laughter suggestion)",
         rel_name,
         counts["new"],
         counts["updated"],
         counts["kept_reviewed"],
+        counts["duplicates"],
         counts["removed"],
         counts["with_suggestion"],
     )

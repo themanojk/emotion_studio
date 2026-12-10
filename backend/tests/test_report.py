@@ -18,14 +18,15 @@ def test_intervals():
 
 
 def test_summary_counts_reviewed_time_once(url, tmp_path):
-    overlapping = {**ROWS[1], "id": "talk_00004200", "source_start": 42.0, "source_end": 46.0}
+    overlapping = {**ROWS[1], "id": "talk_00004350", "source_start": 43.5, "source_end": 47.5}
     write_build(tmp_path / "build", "talk.wav", [*ROWS, overlapping])
     with session_scope(url) as s:
         src = make_source(s, tmp_path)
         record_build(s, src, tmp_path / "build", "talk.wav", start_run(s, "build", src).id)
     with session_scope(url) as s:
         a, b, c, d = s.scalars(select(Clip).order_by(Clip.seq)).all()
-        # clip a (10.2-16.7): 2 s of laughing words; clips b (41-45) and d (42-46) overlap by 3 s
+        # clip a (10.2-16.7): 2 s of laughing words; clips b (41-45) and d (43.5-47.5) overlap by 1.5 s
+        # (less than half, so they stay two clips; more would make them one)
         set_spans(s, a, [Span("speaker_laughing_words", 3.0, 5.0)], None)
         set_spans(s, b, [Span("neutral", 0.0, 4.0)], None)
         set_spans(s, d, [Span("neutral", 0.0, 4.0)], None)
@@ -37,14 +38,14 @@ def test_summary_counts_reviewed_time_once(url, tmp_path):
         h = 1 / 3600
         assert r["sources"] == 1 and abs(r["raw_source_hours"] - round(70 * h, 4)) < 1e-9
         assert r["clips"] == 4 and r["clips_by_review_status"] == {"approved": 1, "draft": 2, "rejected": 1}
-        # candidate = 6.5 + union(41-45, 42-46) = 6.5 + 5 ; the rejected clip is left out
-        assert r["candidate_hours"] == round(11.5 * h, 4)
-        assert r["labels"]["neutral"]["reviewed_hours"] == round(5 * h, 4)  # not 8: overlap counted once
+        # candidate = 6.5 + union(41-45, 43.5-47.5) = 6.5 + 6.5 ; the rejected clip is left out
+        assert r["candidate_hours"] == round(13 * h, 4)
+        assert r["labels"]["neutral"]["reviewed_hours"] == round(6.5 * h, 4)  # not 8: overlap counted once
         assert r["labels"]["neutral"]["approved_hours"] == round(4 * h, 4)
         assert r["labels"]["speaker_laughing_words"]["reviewed_hours"] == round(2 * h, 4)
         assert r["labels"]["speaker_smiling"]["reviewed_hours"] == 0
         assert r["unreviewed_hours"] == round(4.5 * h, 4)  # clip a minus its 2 s span
-        assert r["by_speaker"]["unassigned"]["neutral"] == round(5 * h, 4)
+        assert r["by_speaker"]["unassigned"]["neutral"] == round(6.5 * h, 4)
         assert r["by_language"]["unverified"]["speaker_laughing_words"] == round(2 * h, 4)
         assert r["training_eligible_clips"] == 0
         assert sum(r["machine_moments"].values()) == s.query(Moment).count()
