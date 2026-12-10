@@ -1,0 +1,24 @@
+# Local database for Emotion Clip Studio. Listens on 127.0.0.1 only.
+#   docker compose up -d db        (or: scripts/run.sh db-up)
+# Data lives in the named volume "pgdata", so it survives container restarts and upgrades.
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: emotion-clips-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-emotion}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-emotion}
+      POSTGRES_DB: ${POSTGRES_DB:-emotion_clips}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:

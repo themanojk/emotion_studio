@@ -2,3 +2,7 @@ pytest>=8
 numpy
 scipy
 pyyaml>=6
+soundfile>=0.12
+sqlalchemy>=2.0
+alembic>=1.13
+psycopg[binary]>=3.2

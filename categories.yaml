@@ -22,3 +22,14 @@ categories:
     min_length: 0.1
     colour: "#f5a623"
     enabled: true
+
+  # Contrast clips of the same speakers with no emotion (FR-20). Not detected yet.
+  neutral:
+    label: Neutral
+    family: style
+    detector: ser
+    classes: [neutral]
+    threshold: 0.6
+    min_length: 2.0
+    colour: "#9b9b9b"
+    enabled: false

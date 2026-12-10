@@ -1,4 +1,8 @@
-"""Command line: emotion-clips build | diagnose | app
+"""Command line: emotion-clips db | sources | stats | build | diagnose | app
+
+  emotion-clips db upgrade
+  emotion-clips sources add data/learn.mp3 --num-speakers 1
+  emotion-clips stats
 
   emotion-clips build --input learn.mp3 --at 17:09,41:39 --num-speakers 1 -v
   emotion-clips build --input ./audio --vosk-model vosk-model-small-hi-0.22
@@ -180,7 +184,10 @@ def build_main(argv=None) -> None:
                 f"{e['clips']} total, {e['seconds']:.0f}s, in {len(e['files'])} file(s)")
 
 
-COMMANDS = {"build": "find laughs + speakers and cut tagged clips",
+COMMANDS = {"db": "upgrade: create or migrate the database",
+            "sources": "add PATH... | list: register recordings",
+            "stats": "clips and minutes per emotion and speaker",
+            "build": "find laughs + speakers and cut tagged clips",
             "diagnose": "what the detector hears in one file",
             "app": "start the local web app"}
 
@@ -188,7 +195,10 @@ COMMANDS = {"build": "find laughs + speakers and cut tagged clips",
 def entry() -> None:
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     rest = sys.argv[2:]
-    if cmd == "build":
+    if cmd in ("db", "sources", "stats"):
+        from . import manage
+        getattr(manage, f"{cmd}_main")(rest)
+    elif cmd == "build":
         build_main(rest)
     elif cmd == "diagnose":
         from .diagnose import main as diag

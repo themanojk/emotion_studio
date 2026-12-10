@@ -2,6 +2,10 @@
 # Emotion Clip Studio runner.
 #
 #   scripts/run.sh setup              create .venv and install everything (first time: a few minutes)
+#   scripts/run.sh db-up              start Postgres in Docker and create / migrate the database
+#   scripts/run.sh db-down            stop the Postgres container (data is kept in its volume)
+#   scripts/run.sh sources add PATH   register recordings in the database (file or folder)
+#   scripts/run.sh stats              clips and minutes per emotion and speaker
 #   scripts/run.sh app                start the web app in the background and open it (http://127.0.0.1:8765)
 #   scripts/run.sh app-stop           stop the web app
 #   scripts/run.sh build PATH [args]  find laughs + speakers in a file or folder and cut clips (foreground)
@@ -103,6 +107,18 @@ cmd_diagnose() {
   "$PY" -u -m emotion_clips diagnose "$@"
 }
 
+cmd_db_up() {
+  command -v docker >/dev/null || { say "Docker not found - install Docker Desktop first"; exit 1; }
+  say "Starting Postgres (docker compose)"
+  docker compose up -d --wait db
+  need_venv
+  "$PY" -m emotion_clips db upgrade
+}
+
+cmd_db_down() { docker compose stop db; }
+
+cmd_py() { need_venv; load_token; "$PY" -m emotion_clips "$@"; }
+
 cmd_test() {
   need_venv
   "$PY" -m pytest -q "$@"
@@ -115,5 +131,8 @@ case "${1:-}" in
   build)    shift; cmd_build "$@" ;;
   diagnose) shift; cmd_diagnose "$@" ;;
   test)     shift; cmd_test "$@" ;;
-  *)        sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  db-up)    cmd_db_up ;;
+  db-down)  cmd_db_down ;;
+  sources|stats|db) cmd_py "$@" ;;
+  *)        sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
