@@ -138,3 +138,35 @@ def test_metadata_falls_back_to_ffprobe_when_soundfile_cannot_read(tmp_path, mon
     result = probe(wav)
     assert result["duration_s"] == 2 and result["sample_rate"] > 0
     assert result["channels"] >= 1
+
+
+def test_edit_recording_speakers_preserves_clip_reviews_and_checks_access(api, url, tmp_path):  # noqa: F811
+    from emotion_clips.db.models import Source
+
+    built(url, tmp_path)
+    with session_scope(url) as s:
+        source = s.scalar(select(Source))
+        source_id = source.id
+        before = [
+            (clip.id, clip.speaker_id, clip.speaker_status, clip.revision) for clip in s.scalars(select(Clip))
+        ]
+    existing = api.post("/api/v1/speakers", json={"name": "Ravi"}).json()["id"]
+    response = api.put(
+        f"/api/v1/sources/{source_id}/speakers", json={"speaker_ids": [existing], "speaker_names": ["Mira"]}
+    )
+    assert response.status_code == 200, response.text
+    assert len(response.json()["upload_speaker_ids"]) == 2 and response.json()["num_speakers"] == 2
+    foreign = api.post("/api/v1/speakers?tenant=demo", json={"name": "Other tenant"}).json()["id"]
+    assert (
+        api.put(f"/api/v1/sources/{source_id}/speakers", json={"speaker_ids": [foreign]}).status_code == 422
+    )
+    assert api.put(f"/api/v1/sources/{source_id}/speakers?tenant=demo", json={}).status_code == 404
+    assert api.put(f"/api/v1/sources/{source_id}/speakers", json={}, headers=VIEWER).status_code == 403
+    cleared = api.put(f"/api/v1/sources/{source_id}/speakers", json={})
+    assert cleared.status_code == 200
+    assert cleared.json()["upload_speaker_ids"] == [] and cleared.json()["num_speakers"] is None
+    with session_scope(url) as s:
+        assert [
+            (clip.id, clip.speaker_id, clip.speaker_status, clip.revision) for clip in s.scalars(select(Clip))
+        ] == before
+    assert not api.sent

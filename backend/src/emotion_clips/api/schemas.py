@@ -294,6 +294,11 @@ class SourceRightsEdit(BaseModel):
     expiry: date | None = None
 
 
+class SourceSpeakersEdit(BaseModel):
+    speaker_ids: list[int] = Field(default_factory=list, max_length=100)
+    speaker_names: list[str] = Field(default_factory=list, max_length=100)
+
+
 class SourceRightsResult(BaseModel):
     source: SourceOut
     clips_changed: int

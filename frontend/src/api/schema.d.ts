@@ -430,6 +430,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources/{source_id}/speakers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Edit Source Speakers
+         * @description Add/remove participant tags without starting analysis or changing reviewed clips.
+         */
+        put: operations["edit_source_speakers_api_v1_sources__source_id__speakers_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sources/{source_id}/preview": {
         parameters: {
             query?: never;
@@ -1328,6 +1348,13 @@ export interface components {
             source: components["schemas"]["SourceOut"];
             /** Clips Changed */
             clips_changed: number;
+        };
+        /** SourceSpeakersEdit */
+        SourceSpeakersEdit: {
+            /** Speaker Ids */
+            speaker_ids?: number[];
+            /** Speaker Names */
+            speaker_names?: string[];
         };
         /** SpanIn */
         SpanIn: {
@@ -2320,6 +2347,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UploadResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_source_speakers_api_v1_sources__source_id__speakers_put: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path: {
+                source_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceSpeakersEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceOut"];
                 };
             };
             /** @description Validation Error */
