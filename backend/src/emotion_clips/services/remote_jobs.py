@@ -269,7 +269,9 @@ def create_batch(
     return batch
 
 
-def sync_batch_members(s: Session, tenant: Tenant, batch: RemoteMediaJob, store: RemoteStorage) -> None:
+def sync_batch_members(
+    s: Session, tenant: Tenant, batch: RemoteMediaJob, store: RemoteStorage | None = None
+) -> None:
     """Expose per-recording checkpoints while shared compute belongs only to its parent."""
     store = store or RemoteStorage()
     saved_results: dict[str, dict[str, str]] = {}

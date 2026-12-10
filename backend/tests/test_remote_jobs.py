@@ -583,3 +583,15 @@ def test_rejected_batch_placement_marks_members_failed(url, configured):
     assert tick(url, parent_id, store, pods).status == "failed"
     with session_scope(url) as s:
         assert s.get(RemoteMediaJob, identity).status == "failed"
+
+
+def test_cancelling_draft_batch_updates_members_without_compute(client, configured, monkeypatch):
+    store = MemoryStore()
+    monkeypatch.setattr(jobs, "RemoteStorage", lambda: store)
+    child = client.post(
+        "/api/v1/remote-jobs", json={"source_uri": "gs://voice-emotion/audio/draft.wav", "project_id": 1}
+    ).json()
+    parent = client.post("/api/v1/remote-jobs/batches", json={"job_ids": [child["id"]]}).json()
+    assert client.post(f"/api/v1/remote-jobs/{parent['id']}/cancel").json()["status"] == "cancelled"
+    rows = client.get("/api/v1/remote-jobs").json()
+    assert all(row["status"] == "cancelled" for row in rows)
