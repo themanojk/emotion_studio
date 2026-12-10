@@ -20,6 +20,8 @@ def data_dir(tmp_path, monkeypatch):
     """Every test writes clips, logs and packages into its own data folder, never the repo's."""
     d = tmp_path / "data"
     monkeypatch.setenv("EMOTION_CLIPS_DATA_DIR", str(d))
+    # and never the real database from .env: a test that uses the default gets a throwaway one
+    monkeypatch.setenv("EMOTION_CLIPS_DB", f"sqlite:///{tmp_path / 'default.db'}")
     get_settings.cache_clear()
     yield d
     get_settings.cache_clear()
