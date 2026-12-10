@@ -1,6 +1,12 @@
 import { useState } from "react";
 
-import { useClipEdit, type ClipDetail } from "../../api/hooks";
+import { useClipEdit, type ClipDetail } from "@/api/hooks";
+import { SaveButton } from "@/components/SaveButton";
+import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+
 import { SaveStatus } from "./SaveStatus";
 import { Section } from "./Section";
 
@@ -24,41 +30,50 @@ export function TranscriptSection({ clip, onReload }: Props) {
   }
 
   return (
-    <Section title="Transcript" id="transcript-title">
-      <div className="text-sm">
-        <p className="text-neutral-600">Draft ({t.status.replaceAll("_", " ")}):</p>
-        <p lang="hi" className="rounded bg-neutral-50 p-2">
+    <Section
+      title="Transcript"
+      id="transcript-title"
+      description="Exact words as spoken: fillers and English words included, no [laugh] tags."
+      actions={
+        t.verbatim_text ? (
+          <Badge variant="secondary">Reviewed ({t.status.replaceAll("_", " ")})</Badge>
+        ) : (
+          <Badge variant="outline">Draft only</Badge>
+        )
+      }
+    >
+      <div className="space-y-1.5">
+        <p className="text-xs font-medium text-muted-foreground">
+          Draft ({t.status.replaceAll("_", " ")})
+        </p>
+        <p lang="hi" className="rounded-lg bg-muted/60 px-3 py-2 text-sm leading-relaxed">
           {t.draft_text || "(empty)"}
         </p>
       </div>
-      <label className="block text-sm">
-        Verbatim text: exact words, fillers and English words as spoken; no [laugh] tags
-        <textarea
+      <div className="space-y-1.5">
+        <Label htmlFor={`verbatim-${clip.id}`}>Verbatim text</Label>
+        <Textarea
+          id={`verbatim-${clip.id}`}
           lang="hi"
-          className="mt-1 block w-full rounded border border-neutral-300 p-2"
           rows={3}
+          className="text-sm leading-relaxed"
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
-      </label>
-      <fieldset className="flex gap-4 text-sm">
-        <legend className="mb-1">Languages heard</legend>
+      </div>
+      <fieldset className="flex flex-wrap items-center gap-4">
+        <legend className="mb-2 text-sm font-medium">Languages heard</legend>
         {LANGS.map((l) => (
-          <label key={l.code} className="flex items-center gap-1">
-            <input
-              type="checkbox"
-              checked={langs.includes(l.code)}
-              onChange={() => toggle(l.code)}
-            />
+          <Label key={l.code} className="font-normal">
+            <Checkbox checked={langs.includes(l.code)} onCheckedChange={() => toggle(l.code)} />
             {l.name}
-          </label>
+          </Label>
         ))}
       </fieldset>
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          className="rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
-          disabled={save.isPending || !text.trim() || langs.length === 0}
+      <div className="flex flex-wrap items-center gap-3">
+        <SaveButton
+          saving={save.isPending}
+          disabled={!text.trim() || langs.length === 0}
           onClick={() =>
             save.mutate({
               revision: clip.record.review.revision,
@@ -68,11 +83,14 @@ export function TranscriptSection({ clip, onReload }: Props) {
           }
         >
           Save transcript
-        </button>
-        {t.verbatim_text && (
-          <span className="text-sm text-neutral-600">Reviewed text saved ({t.status}).</span>
-        )}
-        <SaveStatus error={save.error} isSuccess={save.isSuccess} onReload={onReload} />
+        </SaveButton>
+        <SaveStatus
+          what="Transcript"
+          error={save.error}
+          isSuccess={save.isSuccess}
+          submittedAt={save.submittedAt}
+          onReload={onReload}
+        />
       </div>
     </Section>
   );

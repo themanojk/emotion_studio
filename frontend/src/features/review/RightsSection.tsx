@@ -1,6 +1,11 @@
 import { useState } from "react";
 
-import { useClipEdit, type ClipDetail } from "../../api/hooks";
+import { useClipEdit, type ClipDetail } from "@/api/hooks";
+import { SaveButton } from "@/components/SaveButton";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+
 import { SaveStatus } from "./SaveStatus";
 import { Section } from "./Section";
 
@@ -15,46 +20,50 @@ export function RightsSection({ clip, onReload }: Props) {
   const [scope, setScope] = useState(r.permitted_scope ?? "");
   const [expiry, setExpiry] = useState(r.expiry ?? "");
   const save = useClipEdit("rights", clip.id);
-  const input = "mt-1 block w-full rounded border border-neutral-300 px-2 py-1";
+  const id = (name: string) => `rights-${name}-${clip.id}`;
 
   return (
-    <Section title="Rights" id="rights-title">
-      <div className="grid gap-3 text-sm sm:grid-cols-2">
-        <label>
-          Status
-          <select
-            className={input}
+    <Section title="Rights" id="rights-title" description="Permission to use this audio.">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-1.5">
+          <Label htmlFor={id("status")}>Status</Label>
+          <NativeSelect
+            id={id("status")}
+            className="w-full"
             value={status}
             onChange={(e) => setStatus(e.target.value as RightsStatus)}
           >
-            <option value="pending">Pending</option>
-            <option value="approved">Approved</option>
-            <option value="rejected">Rejected</option>
-          </select>
-        </label>
-        <label>
-          Evidence reference (permission record ID, never a private path)
-          <input className={input} value={evidence} onChange={(e) => setEvidence(e.target.value)} />
-        </label>
-        <label>
-          Permitted use / scope
-          <input className={input} value={scope} onChange={(e) => setScope(e.target.value)} />
-        </label>
-        <label>
-          Expiry
-          <input
+            <NativeSelectOption value="pending">Pending</NativeSelectOption>
+            <NativeSelectOption value="approved">Approved</NativeSelectOption>
+            <NativeSelectOption value="rejected">Rejected</NativeSelectOption>
+          </NativeSelect>
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor={id("expiry")}>Expiry</Label>
+          <Input
+            id={id("expiry")}
             type="date"
-            className={input}
             value={expiry}
             onChange={(e) => setExpiry(e.target.value)}
           />
-        </label>
+        </div>
+        <div className="grid gap-1.5 sm:col-span-2">
+          <Label htmlFor={id("evidence")}>Evidence reference</Label>
+          <Input
+            id={id("evidence")}
+            placeholder="Permission record ID, never a private path"
+            value={evidence}
+            onChange={(e) => setEvidence(e.target.value)}
+          />
+        </div>
+        <div className="grid gap-1.5 sm:col-span-2">
+          <Label htmlFor={id("scope")}>Permitted use / scope</Label>
+          <Input id={id("scope")} value={scope} onChange={(e) => setScope(e.target.value)} />
+        </div>
       </div>
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          className="rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
-          disabled={save.isPending}
+      <div className="flex flex-wrap items-center gap-3">
+        <SaveButton
+          saving={save.isPending}
           onClick={() =>
             save.mutate({
               revision: clip.record.review.revision,
@@ -66,8 +75,14 @@ export function RightsSection({ clip, onReload }: Props) {
           }
         >
           Save rights
-        </button>
-        <SaveStatus error={save.error} isSuccess={save.isSuccess} onReload={onReload} />
+        </SaveButton>
+        <SaveStatus
+          what="Rights"
+          error={save.error}
+          isSuccess={save.isSuccess}
+          submittedAt={save.submittedAt}
+          onReload={onReload}
+        />
       </div>
     </Section>
   );

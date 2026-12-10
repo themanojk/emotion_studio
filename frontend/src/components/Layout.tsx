@@ -1,42 +1,37 @@
-import { NavLink, Outlet } from "react-router";
+import { Outlet } from "react-router";
 
+import { Separator } from "@/components/ui/separator";
+import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
+import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
+
+import { AppBreadcrumb } from "./AppBreadcrumb";
+import { AppSidebar } from "./AppSidebar";
 import { ReviewerPicker } from "./ReviewerPicker";
+import { ThemeToggle } from "./ThemeToggle";
 
-const NAV = [
-  { to: "/", label: "Dashboard" },
-  { to: "/library", label: "Library" },
-  { to: "/review", label: "Review" },
-  { to: "/clips", label: "Clips" },
-  { to: "/speakers", label: "Speakers" },
-  { to: "/exports", label: "Exports" },
-];
-
+/** The app shell: sidebar navigation, a top bar, and the page. */
 export function Layout() {
   return (
-    <div className="min-h-screen bg-neutral-50 text-neutral-900">
-      <header className="border-b border-neutral-200 bg-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-8 gap-y-2 px-6 py-3">
-          <span className="font-semibold">Emotion Clip Studio</span>
-          <nav aria-label="Main" className="flex gap-1">
-            {NAV.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.to === "/"}
-                className={({ isActive }) =>
-                  `rounded px-3 py-1.5 text-sm ${isActive ? "bg-neutral-900 text-white" : "hover:bg-neutral-100"}`
-                }
-              >
-                {item.label}
-              </NavLink>
-            ))}
-          </nav>
-          <ReviewerPicker />
-        </div>
-      </header>
-      <main className="mx-auto max-w-6xl px-6 py-8">
-        <Outlet />
-      </main>
-    </div>
+    <TooltipProvider delayDuration={300}>
+      <SidebarProvider>
+        <AppSidebar />
+        <SidebarInset>
+          <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur">
+            <SidebarTrigger className="-ml-1" />
+            <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
+            <AppBreadcrumb />
+            <div className="ml-auto flex items-center gap-2">
+              <ReviewerPicker />
+              <ThemeToggle />
+            </div>
+          </header>
+          <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 md:px-8 md:py-8">
+            <Outlet />
+          </main>
+        </SidebarInset>
+        <Toaster position="bottom-right" richColors closeButton />
+      </SidebarProvider>
+    </TooltipProvider>
   );
 }

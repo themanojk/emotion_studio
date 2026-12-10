@@ -1,10 +1,36 @@
+import { InboxIcon, XIcon } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 
-import { useClips, type ReviewStatus } from "../../api/hooks";
-import { QueryState } from "../../components/QueryState";
-import { hhmmss, labelName } from "../../lib/format";
+import { useClips, type ReviewStatus } from "@/api/hooks";
+import { EligibleBadge } from "@/components/EligibleBadge";
+import { EmptyState } from "@/components/EmptyState";
+import { PageHeader } from "@/components/PageHeader";
+import { QueryState } from "@/components/QueryState";
+import { ReviewStatusBadge } from "@/components/ReviewStatusBadge";
+import { TableSkeleton } from "@/components/TableSkeleton";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { hhmmss, labelName } from "@/lib/format";
+
 import { filterFromParams, filterToParams, STATUSES } from "./filter";
-import { StatusBadge } from "./StatusBadge";
+
+const ALL = "all";
 
 /** The review queue: every clip in recording order, filtered by status and laughter suggestion. */
 export function ReviewQueuePage() {
@@ -12,113 +38,149 @@ export function ReviewQueuePage() {
   const filter = filterFromParams(params);
   const { data, isPending, error } = useClips(filter);
   const query = filterToParams(filter);
+  const filtered = filter.status !== undefined || filter.has_suggestion !== undefined;
 
   function update(next: typeof filter) {
     setParams(new URLSearchParams(filterToParams(next).slice(1)));
   }
 
   return (
-    <section aria-labelledby="review-title" className="space-y-4">
-      <div className="flex flex-wrap items-end gap-6">
-        <h1 id="review-title" className="text-2xl font-semibold">
-          Review
-        </h1>
-        <label className="flex flex-col text-sm">
-          Status
-          <select
-            className="rounded border border-neutral-300 bg-white px-2 py-1"
-            value={filter.status ?? ""}
-            onChange={(e) =>
-              update({
-                ...filter,
-                status: (e.target.value || undefined) as ReviewStatus | undefined,
-              })
+    <section aria-labelledby="review-title" className="space-y-6">
+      <PageHeader
+        id="review-title"
+        title="Review"
+        description="Every clip in recording order. Open one to listen, draw delivery spans and decide."
+      />
+      <Card className="gap-0 py-0">
+        <div className="flex flex-wrap items-center gap-3 border-b px-4 py-3">
+          <Select
+            value={filter.status ?? ALL}
+            onValueChange={(v) =>
+              update({ ...filter, status: v === ALL ? undefined : (v as ReviewStatus) })
             }
           >
-            <option value="">All</option>
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {labelName(s)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col text-sm">
-          Laughter suggestion
-          <select
-            className="rounded border border-neutral-300 bg-white px-2 py-1"
-            value={filter.has_suggestion === undefined ? "" : filter.has_suggestion ? "yes" : "no"}
-            onChange={(e) =>
-              update({
-                ...filter,
-                has_suggestion: e.target.value === "" ? undefined : e.target.value === "yes",
-              })
-            }
-          >
-            <option value="">Any</option>
-            <option value="yes">With a suggestion</option>
-            <option value="no">Without</option>
-          </select>
-        </label>
-        {data && (
-          <p className="text-sm text-neutral-600" aria-live="polite">
-            {data.total} clip{data.total === 1 ? "" : "s"}
-          </p>
-        )}
-      </div>
-      <QueryState isPending={isPending} error={error}>
-        {data?.total === 0 ? (
-          <p className="text-neutral-600">No clips match. Build some with emotion-clips build.</p>
-        ) : (
-          <table className="w-full border-collapse bg-white text-sm">
-            <thead>
-              <tr className="border-b text-left">
-                <th className="p-2">Clip</th>
-                <th className="p-2">Recording</th>
-                <th className="p-2">At</th>
-                <th className="p-2">Length</th>
-                <th className="p-2">Status</th>
-                <th className="p-2">Suggestions</th>
-                <th className="p-2">Spans</th>
-                <th className="p-2">Draft text</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data?.items.map((c) => (
-                // the clip link covers the whole row, so a click anywhere opens it
-                <tr key={c.id} className="relative border-b hover:bg-neutral-50">
-                  <td className="p-2 font-medium">
-                    <Link
-                      className="underline after:absolute after:inset-0 after:content-['']"
-                      to={`/review/${c.id}${query}`}
-                    >
-                      {c.display_number}
-                    </Link>
-                  </td>
-                  <td className="p-2">{c.source_file}</td>
-                  <td className="p-2 tabular-nums">{hhmmss(c.start_s)}</td>
-                  <td className="p-2 tabular-nums">{c.duration_s.toFixed(1)} s</td>
-                  <td className="p-2">
-                    <span className="flex flex-wrap gap-1">
-                      <StatusBadge status={c.review_status} />
-                      {c.training_eligible && (
-                        <span className="rounded border border-emerald-400 px-1.5 py-0.5 text-xs text-emerald-900">
-                          Eligible
-                        </span>
-                      )}
-                    </span>
-                  </td>
-                  <td className="p-2 tabular-nums">{c.suggestions}</td>
-                  <td className="p-2 tabular-nums">{c.reviewed_spans}</td>
-                  <td className="max-w-md truncate p-2" lang="hi" title={c.draft_text}>
-                    {c.draft_text}
-                  </td>
-                </tr>
+            <SelectTrigger aria-label="Status" className="w-44">
+              <span className="text-muted-foreground">Status:</span>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>All</SelectItem>
+              {STATUSES.map((s) => (
+                <SelectItem key={s} value={s}>
+                  {labelName(s)}
+                </SelectItem>
               ))}
-            </tbody>
-          </table>
-        )}
-      </QueryState>
+            </SelectContent>
+          </Select>
+          <Select
+            value={filter.has_suggestion === undefined ? ALL : filter.has_suggestion ? "yes" : "no"}
+            onValueChange={(v) =>
+              update({ ...filter, has_suggestion: v === ALL ? undefined : v === "yes" })
+            }
+          >
+            <SelectTrigger aria-label="Laughter suggestion" className="w-60">
+              <span className="text-muted-foreground">Suggestion:</span>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>Any</SelectItem>
+              <SelectItem value="yes">With a suggestion</SelectItem>
+              <SelectItem value="no">Without</SelectItem>
+            </SelectContent>
+          </Select>
+          {filtered && (
+            <Button variant="ghost" size="sm" onClick={() => update({})}>
+              <XIcon aria-hidden /> Clear filters
+            </Button>
+          )}
+          {data && (
+            <p className="ml-auto text-sm text-muted-foreground" aria-live="polite">
+              {data.total} clip{data.total === 1 ? "" : "s"}
+            </p>
+          )}
+        </div>
+        <QueryState isPending={isPending} error={error} skeleton={<TableSkeleton />}>
+          {data?.total === 0 ? (
+            <EmptyState
+              icon={InboxIcon}
+              title={filtered ? "No clips match these filters" : "Nothing to review yet"}
+              action={
+                filtered && (
+                  <Button variant="outline" size="sm" onClick={() => update({})}>
+                    Clear filters
+                  </Button>
+                )
+              }
+            >
+              {filtered ? (
+                "Try another status or suggestion filter."
+              ) : (
+                <>
+                  Build clips with <code>emotion-clips build</code>.
+                </>
+              )}
+            </EmptyState>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-muted/40 hover:bg-muted/40">
+                  <TableHead className="pl-4">Clip</TableHead>
+                  <TableHead>Recording</TableHead>
+                  <TableHead>At</TableHead>
+                  <TableHead className="text-right">Length</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Suggestions</TableHead>
+                  <TableHead className="text-right">Spans</TableHead>
+                  <TableHead className="pr-4">Draft text</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data?.items.map((c) => (
+                  // the clip link covers the whole row, so a click anywhere opens it
+                  <TableRow key={c.id} className="relative cursor-pointer">
+                    <TableCell className="pl-4 font-semibold">
+                      <Link
+                        className="rounded-sm text-primary after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                        to={`/review/${c.id}${query}`}
+                      >
+                        {c.display_number}
+                      </Link>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">{c.source_file}</TableCell>
+                    <TableCell className="tabular-nums">{hhmmss(c.start_s)}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {c.duration_s.toFixed(1)} s
+                    </TableCell>
+                    <TableCell>
+                      <span className="flex flex-wrap gap-1">
+                        <ReviewStatusBadge status={c.review_status} />
+                        {c.training_eligible && <EligibleBadge />}
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {c.suggestions > 0 ? (
+                        <Badge variant="outline" className="border-suggestion/60 tabular-nums">
+                          {c.suggestions}
+                        </Badge>
+                      ) : (
+                        <span className="text-muted-foreground">0</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{c.reviewed_spans}</TableCell>
+                    <TableCell
+                      className="max-w-md truncate pr-4 text-muted-foreground"
+                      lang="hi"
+                      title={c.draft_text}
+                    >
+                      {c.draft_text}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </QueryState>
+      </Card>
     </section>
   );
 }

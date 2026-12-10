@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { DashboardPage } from "./DashboardPage";
@@ -39,11 +40,18 @@ test("shows hours by review state, label and speaker", async () => {
   );
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <DashboardPage />
+      <MemoryRouter>
+        <DashboardPage />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
   expect(await screen.findByText("1.59 h")).toBeInTheDocument();
   expect(screen.getByRole("cell", { name: "Speaker laughing words" })).toBeInTheDocument();
   expect(screen.getByRole("cell", { name: "spk_001" })).toBeInTheDocument();
-  expect(screen.getByText(/2 draft, 1 approved/)).toBeInTheDocument();
+  const statuses = screen.getByRole("list", { name: "Clips by review status" });
+  expect(
+    within(statuses)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent),
+  ).toEqual(["Draft2", "Approved1"]);
 });

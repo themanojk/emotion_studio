@@ -1,12 +1,16 @@
 import { useEffect, useRef } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 
-import { useClip } from "../../api/hooks";
-import { QueryState } from "../../components/QueryState";
+import { useClip } from "@/api/hooks";
+import { QueryState } from "@/components/QueryState";
+
 import { AudioSection } from "./AudioSection";
 import { ClipHeader } from "./ClipHeader";
+import { ClipSkeleton } from "./ClipSkeleton";
 import { DecisionSection } from "./DecisionSection";
+import { EligibilityCard } from "./EligibilityCard";
 import { filterFromParams, filterToParams } from "./filter";
+import { HistoryCard } from "./HistoryCard";
 import { isTyping } from "./isTyping";
 import { QualitySection } from "./QualitySection";
 import { RightsSection } from "./RightsSection";
@@ -47,40 +51,38 @@ export function ClipReviewPage() {
   const reload = () => void refetch();
 
   return (
-    <QueryState isPending={isPending} error={error}>
+    <QueryState isPending={isPending} error={error} skeleton={<ClipSkeleton />}>
       {clip && (
         // sections keep their unsaved input until another clip is opened
-        <div key={clip.id} className="space-y-4">
+        <div key={clip.id} className="space-y-6">
           <ClipHeader clip={clip} query={query} />
-          <AudioSection
-            clip={clip}
-            onPlayer={(c) => {
-              player.current = c;
-            }}
-            onReload={reload}
-          />
-          <WordsSection
-            words={clip.record.transcript.words}
-            onSeek={(t) => player.current?.seek(t)}
-          />
-          <TranscriptSection clip={clip} onReload={reload} />
-          <SpeakerSection clip={clip} onReload={reload} />
-          <QualitySection clip={clip} onReload={reload} />
-          <RightsSection clip={clip} onReload={reload} />
-          <DecisionSection clip={clip} onReload={reload} />
-          {clip.revisions.length > 0 && (
-            <details className="text-sm">
-              <summary>History ({clip.revisions.length} earlier revisions)</summary>
-              <ul className="mt-1 list-disc pl-6">
-                {clip.revisions.map((r) => (
-                  <li key={r.revision}>
-                    revision {r.revision} → {r.note ?? "change"} by {r.changed_by ?? "?"},{" "}
-                    {new Date(r.created_at).toLocaleString()}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
+          <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
+            <div className="min-w-0 space-y-6">
+              <AudioSection
+                clip={clip}
+                onPlayer={(c) => {
+                  player.current = c;
+                }}
+                onReload={reload}
+              />
+              <WordsSection
+                words={clip.record.transcript.words}
+                onSeek={(t) => player.current?.seek(t)}
+              />
+              <TranscriptSection clip={clip} onReload={reload} />
+              {clip.revisions.length > 0 && <HistoryCard revisions={clip.revisions} />}
+            </div>
+            <aside
+              aria-label="Review panel"
+              className="space-y-6 xl:sticky xl:top-20 xl:max-h-[calc(100svh-6rem)] xl:overflow-y-auto xl:pr-1"
+            >
+              <EligibilityCard problems={clip.eligibility_problems} />
+              <SpeakerSection clip={clip} onReload={reload} />
+              <QualitySection clip={clip} onReload={reload} />
+              <RightsSection clip={clip} onReload={reload} />
+              <DecisionSection clip={clip} onReload={reload} />
+            </aside>
+          </div>
         </div>
       )}
     </QueryState>

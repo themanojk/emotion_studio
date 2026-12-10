@@ -1,7 +1,28 @@
-import { useEffect, useState } from "react";
+import { PauseIcon, PlayIcon, SkipBackIcon, Trash2Icon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
-import { clipAudioUrl } from "../../api/client";
-import { useClipEdit, type ClipDetail } from "../../api/hooks";
+import { clipAudioUrl } from "@/api/client";
+import { useClipEdit, type ClipDetail } from "@/api/hooks";
+import { LabelSwatch } from "@/components/LabelSwatch";
+import { SaveButton } from "@/components/SaveButton";
+import { Segmented } from "@/components/Segmented";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Kbd } from "@/components/ui/kbd";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { SUGGESTION_COLOUR } from "@/lib/labels";
+import { cn } from "@/lib/utils";
+
 import { isTyping } from "./isTyping";
 import { SaveStatus } from "./SaveStatus";
 import { Section } from "./Section";
@@ -41,6 +62,9 @@ export function AudioSection({ clip, onPlayer, onReload }: Props) {
   const [selected, setSelected] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [redraw, setRedraw] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [now, setNow] = useState(0);
+  const player = useRef<PlayerControls | null>(null);
   const save = useClipEdit("spans", clip.id);
 
   function refuse(text: string) {
@@ -111,6 +135,7 @@ export function AudioSection({ clip, onPlayer, onReload }: Props) {
 
   const unlabelled = spans.filter((s) => !s.label).length;
   const dirty = !sameSpans(spans, saved);
+  const labelled = covered(spans);
 
   function submit() {
     if (unlabelled) {
@@ -126,33 +151,62 @@ export function AudioSection({ clip, onPlayer, onReload }: Props) {
   const time = (x: number) => `${x.toFixed(2)} s`;
 
   return (
-    <Section title="Audio and delivery spans" id="audio-title">
-      <div className="flex flex-wrap items-center gap-4 text-sm">
-        <fieldset className="flex items-center gap-3">
-          <legend className="sr-only">Audio file</legend>
-          <label className="flex items-center gap-1">
-            <input
-              type="radio"
-              name="audio-kind"
-              checked={kind === "wav"}
-              onChange={() => setKind("wav")}
-            />
-            24 kHz mono WAV (what training uses)
-          </label>
-          <label className="flex items-center gap-1">
-            <input
-              type="radio"
-              name="audio-kind"
-              checked={kind === "archive"}
-              onChange={() => setKind("archive")}
-            />
-            Original ({rec.audio.archive?.sample_rate_hz ?? "?"} Hz,{" "}
-            {rec.audio.archive?.channels ?? "?"} ch)
-          </label>
-        </fieldset>
-        <span className="text-neutral-600">
-          Space plays or pauses. Drag across the waveform to draw a span; keys 1–4 label the
-          selected span, Delete removes it.
+    <Section
+      title="Audio and delivery spans"
+      id="audio-title"
+      description="Drag across the waveform to draw a span; label it with keys 1–4."
+      actions={
+        <Segmented
+          label="Audio file"
+          value={kind}
+          onChange={setKind}
+          options={[
+            { value: "wav", label: "24 kHz WAV" },
+            {
+              value: "archive",
+              label: `Original ${(rec.audio.archive?.sample_rate_hz ?? 0) / 1000 || "?"} kHz · ${rec.audio.archive?.channels ?? "?"} ch`,
+            },
+          ]}
+        />
+      }
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              size="icon"
+              className="rounded-full"
+              aria-label={playing ? "Pause" : "Play"}
+              aria-keyshortcuts="Space"
+              onClick={() => player.current?.playPause()}
+            >
+              {playing ? <PauseIcon aria-hidden /> : <PlayIcon aria-hidden />}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>
+            Play / pause <Kbd>Space</Kbd>
+          </TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="Back to the start"
+              onClick={() => player.current?.seek(0)}
+            >
+              <SkipBackIcon aria-hidden />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Back to the start</TooltipContent>
+        </Tooltip>
+        <span className="font-mono text-sm tabular-nums text-muted-foreground">
+          {now.toFixed(2)} / {duration.toFixed(2)} s
+        </span>
+        <span className="ml-auto text-xs text-muted-foreground" aria-live="polite">
+          <strong className="font-medium text-foreground">{time(labelled)}</strong> of{" "}
+          {time(duration)} labelled. Time without a span is{" "}
+          <strong className="font-medium text-foreground">unknown</strong>, not neutral.
         </span>
       </div>
       <Waveform
@@ -164,120 +218,148 @@ export function AudioSection({ clip, onPlayer, onReload }: Props) {
         onCreate={create}
         onChange={change}
         onSelect={setSelected}
-        onReady={onPlayer}
+        onReady={(c) => {
+          player.current = c;
+          onPlayer(c);
+        }}
+        onTime={setNow}
+        onPlaying={setPlaying}
       />
-      <ul className="flex flex-wrap gap-3 text-xs" aria-label="Legend">
-        <li className="flex items-center gap-1">
-          <span aria-hidden className="inline-block h-3 w-5 border border-amber-500 bg-amber-200" />
+      <ul
+        className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground"
+        aria-label="Legend"
+      >
+        <li className="flex items-center gap-1.5">
+          <LabelSwatch colour={SUGGESTION_COLOUR} hatched />
           Laughter suggestion (PANNs, a proposal, not a label)
         </li>
         {LABELS.map((l) => (
-          <li key={l.label} className="flex items-center gap-1">
-            <span
-              aria-hidden
-              className="inline-block h-3 w-5 border border-neutral-400"
-              style={{ background: l.colour }}
-            />
-            {l.key} {l.name}
+          <li key={l.label} className="flex items-center gap-1.5">
+            <Kbd>{l.key}</Kbd>
+            <LabelSwatch colour={l.colour} />
+            {l.name}
           </li>
         ))}
+        <li className="flex items-center gap-1.5">
+          <Kbd>Del</Kbd> removes the selected span
+        </li>
       </ul>
-      <p className="text-sm text-neutral-700">
-        {time(covered(spans))} of {time(duration)} labelled. Time without a span is{" "}
-        <strong>unknown</strong>, not neutral.
-      </p>
       {message && (
-        <p role="alert" className="text-sm text-red-700">
-          {message}
-        </p>
+        <Alert variant="destructive">
+          <AlertDescription>{message}</AlertDescription>
+        </Alert>
       )}
       {spans.length === 0 ? (
-        <p className="text-sm text-neutral-600">No reviewed spans yet.</p>
+        <p className="rounded-lg border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+          No reviewed spans yet. Drag across the waveform to draw one.
+        </p>
       ) : (
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b text-left">
-              <th className="p-1">Span</th>
-              <th className="p-1">Label</th>
-              <th className="p-1">Intensity</th>
-              <th className="p-1">
-                <span className="sr-only">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {sorted(spans).map((s) => (
-              <tr
-                key={s.key}
-                className={`border-b ${s.key === selected ? "bg-neutral-100" : ""}`}
-                aria-selected={s.key === selected}
-              >
-                <td className="p-1 tabular-nums">
-                  <button type="button" className="underline" onClick={() => setSelected(s.key)}>
-                    {round3(s.start_s).toFixed(2)}–{round3(s.end_s).toFixed(2)} s
-                  </button>
-                </td>
-                <td className="p-1">
-                  <select
-                    aria-label={`Label for span at ${s.start_s.toFixed(2)} s`}
-                    className="rounded border border-neutral-300 px-1"
-                    value={s.label ?? ""}
-                    onChange={(e) => setLabel(s.key, e.target.value as Label)}
-                  >
-                    <option value="" disabled>
-                      Pick a label
-                    </option>
-                    {LABELS.map((l) => (
-                      <option key={l.label} value={l.label}>
-                        {l.key} {l.name}
-                      </option>
-                    ))}
-                  </select>
-                  {!s.label && <span className="ml-2 text-red-700">needs a label</span>}
-                </td>
-                <td className="p-1">
-                  <select
-                    aria-label={`Intensity for span at ${s.start_s.toFixed(2)} s`}
-                    className="rounded border border-neutral-300 px-1"
-                    value={s.intensity ?? ""}
-                    onChange={(e) =>
-                      setIntensity(s.key, (e.target.value || null) as Intensity | null)
-                    }
-                  >
-                    <option value="">Not rated</option>
-                    {INTENSITIES.map((i) => (
-                      <option key={i} value={i}>
-                        {i}
-                      </option>
-                    ))}
-                  </select>
-                </td>
-                <td className="p-1 text-right">
-                  <button
-                    type="button"
-                    className="text-red-700 underline"
-                    onClick={() => remove(s.key)}
-                    aria-label={`Delete ${labelInfo(s.label)?.name ?? "unlabelled"} span at ${s.start_s.toFixed(2)} s`}
-                  >
-                    Delete
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="rounded-lg border">
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-muted/40 hover:bg-muted/40">
+                <TableHead className="pl-3">Span</TableHead>
+                <TableHead>Label</TableHead>
+                <TableHead>Intensity</TableHead>
+                <TableHead className="pr-3">
+                  <span className="sr-only">Actions</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {sorted(spans).map((s) => (
+                <TableRow
+                  key={s.key}
+                  data-state={s.key === selected ? "selected" : undefined}
+                  aria-selected={s.key === selected}
+                >
+                  <TableCell className="pl-3">
+                    <button
+                      type="button"
+                      className="flex items-center gap-2 rounded-sm font-mono text-xs tabular-nums hover:underline"
+                      onClick={() => setSelected(s.key)}
+                    >
+                      <LabelSwatch label={s.label} />
+                      {round3(s.start_s).toFixed(2)}–{round3(s.end_s).toFixed(2)} s
+                    </button>
+                  </TableCell>
+                  <TableCell>
+                    <span className="flex items-center gap-2">
+                      <NativeSelect
+                        size="sm"
+                        aria-label={`Label for span at ${s.start_s.toFixed(2)} s`}
+                        aria-invalid={!s.label}
+                        value={s.label ?? ""}
+                        onChange={(e) => setLabel(s.key, e.target.value as Label)}
+                      >
+                        <NativeSelectOption value="" disabled>
+                          Pick a label
+                        </NativeSelectOption>
+                        {LABELS.map((l) => (
+                          <NativeSelectOption key={l.label} value={l.label}>
+                            {l.key} {l.name}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
+                      {!s.label && (
+                        <Badge variant="destructive" className="font-normal">
+                          needs a label
+                        </Badge>
+                      )}
+                    </span>
+                  </TableCell>
+                  <TableCell>
+                    <NativeSelect
+                      size="sm"
+                      aria-label={`Intensity for span at ${s.start_s.toFixed(2)} s`}
+                      value={s.intensity ?? ""}
+                      onChange={(e) =>
+                        setIntensity(s.key, (e.target.value || null) as Intensity | null)
+                      }
+                    >
+                      <NativeSelectOption value="">Not rated</NativeSelectOption>
+                      {INTENSITIES.map((i) => (
+                        <NativeSelectOption key={i} value={i}>
+                          {i}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
+                  </TableCell>
+                  <TableCell className="pr-3 text-right">
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="text-muted-foreground hover:text-destructive"
+                      onClick={() => remove(s.key)}
+                      aria-label={`Delete ${labelInfo(s.label)?.name ?? "unlabelled"} span at ${s.start_s.toFixed(2)} s`}
+                    >
+                      <Trash2Icon aria-hidden />
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
       )}
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          className="rounded bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
-          onClick={submit}
-          disabled={save.isPending || !dirty}
-        >
+      <div className="flex flex-wrap items-center gap-3">
+        <SaveButton saving={save.isPending} onClick={submit} disabled={!dirty}>
           Save spans
-        </button>
-        {dirty && <span className="text-sm text-amber-800">Unsaved changes</span>}
-        <SaveStatus error={save.error} isSuccess={save.isSuccess && !dirty} onReload={onReload} />
+        </SaveButton>
+        {dirty && (
+          <span
+            className={cn("flex items-center gap-1.5 text-sm text-amber-700 dark:text-amber-300")}
+          >
+            <span aria-hidden className="size-1.5 rounded-full bg-warning" /> Unsaved changes
+          </span>
+        )}
+        <SaveStatus
+          what="Spans"
+          error={save.error}
+          isSuccess={save.isSuccess && !dirty}
+          submittedAt={save.submittedAt}
+          onReload={onReload}
+        />
       </div>
     </Section>
   );

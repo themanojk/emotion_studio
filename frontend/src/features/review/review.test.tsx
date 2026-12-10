@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { TooltipProvider } from "@/components/ui/tooltip";
+
 import { ClipReviewPage } from "./ClipReviewPage";
 import { ReviewQueuePage } from "./ReviewQueuePage";
 import { findOverlap } from "./spans";
@@ -34,6 +36,7 @@ vi.mock("wavesurfer.js", () => ({
           return () => undefined;
         },
         destroy: () => undefined,
+        setOptions: () => undefined,
         playPause: async () => undefined,
         setTime: () => undefined,
       };
@@ -93,7 +96,9 @@ function renderAt(path: string) {
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <RouterProvider router={router} />
+      <TooltipProvider>
+        <RouterProvider router={router} />
+      </TooltipProvider>
     </QueryClientProvider>,
   );
 }
@@ -127,13 +132,15 @@ test("the queue lists clips and filters by status and suggestion", async () => {
   expect(await screen.findByRole("link", { name: "1-1" })).toHaveAttribute("href", "/review/7");
   expect(screen.getByRole("cell", { name: "0:17:04" })).toBeInTheDocument();
 
-  await userEvent.selectOptions(screen.getByLabelText("Status"), "approved");
+  await userEvent.click(screen.getByRole("combobox", { name: "Status" }));
+  await userEvent.click(await screen.findByRole("option", { name: "Approved" }));
   expect(await screen.findByRole("link", { name: "1-9" })).toHaveAttribute(
     "href",
     "/review/7?status=approved",
   );
   expect(screen.getByText("Eligible")).toBeInTheDocument();
-  await userEvent.selectOptions(screen.getByLabelText("Laughter suggestion"), "yes");
+  await userEvent.click(screen.getByRole("combobox", { name: "Laughter suggestion" }));
+  await userEvent.click(await screen.findByRole("option", { name: "With a suggestion" }));
   await waitFor(() => expect(calls.at(-1)?.url.searchParams.get("has_suggestion")).toBe("true"));
 });
 
@@ -148,7 +155,9 @@ test("the clip page draws the suggestion and the reviewed spans", async () => {
   expect(span).toMatchObject({ start: 0, end: 2, content: "Neutral" });
   expect(screen.getByLabelText("Label for span at 0.00 s")).toHaveValue("neutral");
   expect(screen.getByText(/unknown/)).toBeInTheDocument();
-  expect(screen.getByText("review not approved")).toBeInTheDocument();
+  expect(
+    within(screen.getByRole("list", { name: "Open gates" })).getByText("review not approved"),
+  ).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /^एक \(low confidence\)/ })).toBeInTheDocument();
 });
 

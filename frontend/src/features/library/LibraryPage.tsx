@@ -1,38 +1,69 @@
-import { useSources } from "../../api/hooks";
-import { QueryState } from "../../components/QueryState";
-import { hhmmss } from "../../lib/format";
+import { FolderOpenIcon } from "lucide-react";
 
+import { useSources } from "@/api/hooks";
+import { EmptyState } from "@/components/EmptyState";
+import { PageHeader } from "@/components/PageHeader";
+import { QueryState } from "@/components/QueryState";
+import { TableSkeleton } from "@/components/TableSkeleton";
+import { Card } from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { hhmmss } from "@/lib/format";
+
+/** The recordings the studio knows about. */
 export function LibraryPage() {
   const { data, isPending, error } = useSources();
   return (
-    <section aria-labelledby="lib-title" className="space-y-4">
-      <h1 id="lib-title" className="text-2xl font-semibold">
-        Library
-      </h1>
-      <QueryState isPending={isPending} error={error}>
-        <table className="w-full border-collapse bg-white text-sm">
-          <thead>
-            <tr className="border-b text-left">
-              <th className="p-2">#</th>
-              <th className="p-2">File</th>
-              <th className="p-2">Length</th>
-              <th className="p-2">Licence</th>
-              <th className="p-2">Added</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data?.map((s) => (
-              <tr key={s.id} className="border-b">
-                <td className="p-2">{s.id}</td>
-                <td className="p-2">{s.file_name}</td>
-                <td className="p-2">{s.duration_s == null ? "?" : hhmmss(s.duration_s)}</td>
-                <td className="p-2">{s.licence_note}</td>
-                <td className="p-2">{new Date(s.added_at).toLocaleDateString()}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </QueryState>
+    <section aria-labelledby="lib-title" className="space-y-6">
+      <PageHeader
+        id="lib-title"
+        title="Library"
+        description="Source recordings. Clips are cut from these; the originals are never changed."
+      />
+      <Card className="py-0">
+        <QueryState isPending={isPending} error={error} skeleton={<TableSkeleton rows={3} />}>
+          {data?.length === 0 ? (
+            <EmptyState icon={FolderOpenIcon} title="No recordings yet">
+              Add one with <code>emotion-clips build path/to/recording.mp3</code>.
+            </EmptyState>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-muted/40 hover:bg-muted/40">
+                  <TableHead className="w-12 pl-4">#</TableHead>
+                  <TableHead>File</TableHead>
+                  <TableHead>Length</TableHead>
+                  <TableHead>Licence</TableHead>
+                  <TableHead className="pr-4 text-right">Added</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data?.map((s) => (
+                  <TableRow key={s.id}>
+                    <TableCell className="pl-4 text-muted-foreground tabular-nums">
+                      {s.id}
+                    </TableCell>
+                    <TableCell className="font-medium">{s.file_name}</TableCell>
+                    <TableCell className="tabular-nums">
+                      {s.duration_s == null ? "?" : hhmmss(s.duration_s)}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">{s.licence_note}</TableCell>
+                    <TableCell className="pr-4 text-right text-muted-foreground">
+                      {new Date(s.added_at).toLocaleDateString()}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </QueryState>
+      </Card>
     </section>
   );
 }

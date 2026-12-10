@@ -1,18 +1,38 @@
 import type { ReactNode } from "react";
 
-type Props = { title: string; id: string; children: ReactNode };
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 
-/** One titled block of the clip page. */
-export function Section({ title, id, children }: Props) {
+type Props = {
+  title: string;
+  id: string;
+  description?: ReactNode;
+  actions?: ReactNode;
+  children: ReactNode;
+  className?: string;
+};
+
+/** One titled card of the clip page (a labelled region, so it can be found by its title). */
+export function Section({ title, id, description, actions, children, className }: Props) {
   return (
-    <section
-      aria-labelledby={id}
-      className="space-y-3 rounded border border-neutral-200 bg-white p-4"
-    >
-      <h2 id={id} className="font-semibold">
-        {title}
-      </h2>
-      {children}
-    </section>
+    <Card role="region" aria-labelledby={id} className={cn("gap-4", className)}>
+      <CardHeader className="border-b">
+        <CardTitle>
+          <h2 id={id} className="text-sm font-semibold">
+            {title}
+          </h2>
+        </CardTitle>
+        {description && <CardDescription className="text-xs">{description}</CardDescription>}
+        {actions && <CardAction>{actions}</CardAction>}
+      </CardHeader>
+      <CardContent className="space-y-4">{children}</CardContent>
+    </Card>
   );
 }

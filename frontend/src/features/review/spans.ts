@@ -1,31 +1,12 @@
-import type { ClipRecord, SpanIn } from "../../api/hooks";
+import type { ClipRecord, SpanIn } from "@/api/hooks";
+import { LABEL_PALETTE } from "@/lib/labels";
 
 export type Label = SpanIn["label"];
 export type Intensity = NonNullable<SpanIn["intensity"]>;
 
-/** The four reviewed delivery labels (collection rules section 5), their keys and colours. */
-export const LABELS: { label: Label; name: string; key: string; colour: string }[] = [
-  { label: "neutral", name: "Neutral", key: "1", colour: "rgba(59, 130, 246, 0.30)" },
-  {
-    label: "speaker_smiling",
-    name: "Speaker smiling",
-    key: "2",
-    colour: "rgba(234, 179, 8, 0.35)",
-  },
-  {
-    label: "speaker_laughing_words",
-    name: "Speaker laughing words",
-    key: "3",
-    colour: "rgba(249, 115, 22, 0.35)",
-  },
-  {
-    label: "standalone_laughter",
-    name: "Standalone laughter",
-    key: "4",
-    colour: "rgba(219, 39, 119, 0.30)",
-  },
-];
-export const UNLABELLED_COLOUR = "rgba(115, 115, 115, 0.30)";
+/** The four reviewed delivery labels with their keys and theme colours (see lib/labels.ts). */
+export const LABELS: { label: Label; name: string; key: string; colour: string }[] =
+  LABEL_PALETTE.map((l) => ({ ...l }));
 export const INTENSITIES: Intensity[] = ["subtle", "moderate", "strong"];
 
 /** A span being edited. `label` is null right after it is drawn, until the reviewer picks one. */
