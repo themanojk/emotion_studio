@@ -63,8 +63,8 @@ def revise(s: Session, clip: Clip, user: User | None, note: str, change: Callabl
     return clip
 
 
-def set_spans(s: Session, clip: Clip, spans: list[Span], user: User | None) -> Clip:
-    """Replace the reviewed delivery spans. Spans must lie inside the clip and must not overlap."""
+def _checked(clip: Clip, spans: list[Span]) -> list[Span]:
+    """Spans sorted by start; each inside the clip, with a known label, none overlapping."""
     ordered = sorted(spans, key=lambda x: x.start_s)
     for sp in ordered:
         if sp.label not in DELIVERY_LABELS:
@@ -76,22 +76,79 @@ def set_spans(s: Session, clip: Clip, spans: list[Span], user: User | None) -> C
     for a, b in pairwise(ordered):
         if b.start_s < a.end_s:
             raise ReviewError(f"spans overlap at {b.start_s}s")
+    return ordered
+
+
+def _replace_spans(clip: Clip, ordered: list[Span], user: User | None) -> None:
+    clip.spans = [
+        DeliverySpan(
+            label=sp.label,
+            start_s=round(sp.start_s, 3),
+            end_s=round(sp.end_s, 3),
+            intensity=sp.intensity,
+            notes=sp.notes,
+            reviewer_id=user.id if user else None,
+            reviewed_at=_now(),
+        )
+        for sp in ordered
+    ]
+
+
+def set_spans(s: Session, clip: Clip, spans: list[Span], user: User | None) -> Clip:
+    """Replace the reviewed delivery spans. Spans must lie inside the clip and must not overlap."""
+    ordered = _checked(clip, spans)
+    return revise(s, clip, user, "delivery spans", lambda: _replace_spans(clip, ordered, user))
+
+
+@dataclass
+class Approval:
+    """Everything a listener confirms when they approve a clip as heard, in one step."""
+
+    spans: list[Span]
+    verbatim: str
+    languages: list[str]
+    speaker_id: int
+    split: str
+    quality: dict[str, bool]
+
+
+def approve_as_heard(s: Session, clip: Clip, user: User | None, a: Approval) -> Clip:
+    """The first listener's whole review in one revision: the delivery spans, the verbatim text and
+    languages, the speaker, the listening checks, the split, and the decision "approved".
+
+    Every value comes from the request, i.e. from what the listener saw and accepted on screen; the
+    caller is a person pressing "Approve as heard", never a machine step."""
+    ordered = _checked(clip, a.spans)
+    if not ordered:
+        raise ReviewError("approve needs at least one reviewed delivery span")
+    if not a.verbatim.strip():
+        raise ReviewError("approve needs the verbatim text")
+    if a.split not in SPLITS:
+        raise ReviewError(f"split must be one of {', '.join(SPLITS)}")
+    bad = set(a.quality) - set(QUALITY_CHECKS)
+    if bad:
+        raise ReviewError(f"unknown quality check(s): {', '.join(sorted(bad))}")
+    failed = sorted(k for k, v in a.quality.items() if v is False)
+    if failed:
+        raise ReviewError(f"cannot approve with failed checks: {', '.join(failed)}; reject it instead")
 
     def change() -> None:
-        clip.spans = [
-            DeliverySpan(
-                label=sp.label,
-                start_s=round(sp.start_s, 3),
-                end_s=round(sp.end_s, 3),
-                intensity=sp.intensity,
-                notes=sp.notes,
-                reviewer_id=user.id if user else None,
-                reviewed_at=_now(),
-            )
-            for sp in ordered
-        ]
+        _replace_spans(clip, ordered, user)
+        clip.verbatim_text = a.verbatim.strip()
+        clip.transcript_status = "corrected"
+        clip.language_verified = list(a.languages)
+        clip.speaker_id = a.speaker_id
+        clip.speaker_status = "confirmed"
+        clip.speaker_reviewer_id = user.id if user else None
+        for k, v in a.quality.items():
+            setattr(clip, k, v)
+        clip.split = a.split
+        clip.review_status = "approved"
+        clip.rejection_reasons = []
+        clip.reviewed_at = _now()
+        clip.reviewer_id = user.id if user else None
 
-    return revise(s, clip, user, "delivery spans", change)
+    return revise(s, clip, user, "review: approved as heard", change)
 
 
 def set_quality(s: Session, clip: Clip, user: User | None, **checks: bool | None) -> Clip:

@@ -17,12 +17,15 @@ from ..db.repo import get_tenant
 from ..services import clips as svc
 from .deps import SessionDep
 from .schemas import (
+    ApproveEdit,
     ClipDetail,
     ClipPage,
     ClipSummary,
     QualityEdit,
+    RecordingRightsEdit,
     ReviewEdit,
     RightsEdit,
+    RightsResult,
     SpanIn,
     SpansEdit,
     SpeakerEdit,
@@ -33,8 +36,9 @@ from .schemas import (
 router = APIRouter(prefix="/api/v1", tags=["review"])
 
 UserHandle = Annotated[str | None, Header(alias="X-User-Handle")]
-# a review status, or "to_review": draft and needs_correction together (what still needs a listener)
-Status = Literal["to_review", "draft", "needs_correction", "approved", "rejected"]
+# a review status, or a queue: "to_review" (draft and needs_correction: needs a first listener) or
+# "second_listen" (approved with an expressive span, waiting for a different second listener)
+Status = Literal["to_review", "second_listen", "draft", "needs_correction", "approved", "rejected"]
 DRAFT_PREVIEW = 120
 
 
@@ -217,3 +221,49 @@ def put_review(
         body.revision,
         lambda c, u: rv.set_review(s, c, u, body.status, reasons, body.second, body.split),
     )
+
+
+@router.put("/clips/{clip_id}/approve", response_model=ClipDetail)
+def put_approve(
+    clip_id: int, body: ApproveEdit, s: SessionDep, x_user: UserHandle = None, tenant: str | None = None
+) -> ClipDetail:
+    """Approve as heard: spans, verbatim text and languages, speaker, listening checks, split and the
+    decision "approved", saved together as one revision."""
+
+    def apply(c: Clip, u: User | None) -> Clip:
+        svc.check_speaker(s, c, body.speaker_id)
+        approval = rv.Approval(
+            spans=[rv.Span(x.label, x.start_s, x.end_s, x.intensity, x.notes) for x in body.spans],
+            verbatim=body.verbatim,
+            languages=list(body.languages),
+            speaker_id=body.speaker_id,
+            split=body.split,
+            quality=body.quality,
+        )
+        return rv.approve_as_heard(s, c, u, approval)
+
+    return _edit(s, tenant, x_user, clip_id, body.revision, apply)
+
+
+@router.put("/clips/{clip_id}/recording-rights", response_model=RightsResult)
+def put_recording_rights(
+    clip_id: int,
+    body: RecordingRightsEdit,
+    s: SessionDep,
+    x_user: UserHandle = None,
+    tenant: str | None = None,
+) -> RightsResult:
+    """Rights for the whole recording: applied to every clip cut from this clip's recording."""
+    t = get_tenant(s, tenant)
+    clip = svc.get_clip(s, t, clip_id)
+    user = svc.resolve_user(s, t, x_user)
+    svc.require_writer(user)
+    if body.revision != clip.revision:
+        raise svc.StaleRevisionError(
+            f"clip {clip.display_number} is at revision {clip.revision}, you edited revision {body.revision}"
+        )
+    expiry = body.expiry.isoformat() if body.expiry else None
+    n = svc.set_recording_rights(
+        s, t, clip, user, body.status, body.evidence_ref, body.permitted_scope, expiry
+    )
+    return RightsResult(clip=_detail(s, tenant, clip), clips_changed=n)

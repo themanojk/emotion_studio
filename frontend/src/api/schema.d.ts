@@ -265,10 +265,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/clips/{clip_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Approve
+         * @description Approve as heard: spans, verbatim text and languages, speaker, listening checks, split and the
+         *     decision "approved", saved together as one revision.
+         */
+        put: operations["put_approve_api_v1_clips__clip_id__approve_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/clips/{clip_id}/recording-rights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Recording Rights
+         * @description Rights for the whole recording: applied to every clip cut from this clip's recording.
+         */
+        put: operations["put_recording_rights_api_v1_clips__clip_id__recording_rights_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * ApproveEdit
+         * @description 'Approve as heard': the first listener's whole review in one step.
+         */
+        ApproveEdit: {
+            /** Revision */
+            revision: number;
+            /** Spans */
+            spans: components["schemas"]["SpanIn"][];
+            /** Verbatim */
+            verbatim: string;
+            /** Languages */
+            languages: ("hi" | "en")[];
+            /** Speaker Id */
+            speaker_id: number;
+            /**
+             * Split
+             * @enum {string}
+             */
+            split: "train" | "validation" | "test";
+            /** Quality */
+            quality: {
+                [key: string]: boolean;
+            };
+        };
         /** ArchiveBlock */
         ArchiveBlock: {
             /** Path */
@@ -515,6 +581,25 @@ export interface components {
             split: "unassigned" | "train" | "validation" | "test";
             review: components["schemas"]["ReviewBlock"];
         };
+        /**
+         * RecordingRightsEdit
+         * @description Rights for every clip of the edited clip's recording.
+         */
+        RecordingRightsEdit: {
+            /** Revision */
+            revision: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "approved" | "rejected";
+            /** Evidence Ref */
+            evidence_ref?: string | null;
+            /** Permitted Scope */
+            permitted_scope?: string | null;
+            /** Expiry */
+            expiry?: string | null;
+        };
         /** ReviewBlock */
         ReviewBlock: {
             /**
@@ -615,6 +700,12 @@ export interface components {
             permitted_scope?: string | null;
             /** Expiry */
             expiry?: string | null;
+        };
+        /** RightsResult */
+        RightsResult: {
+            clip: components["schemas"]["ClipDetail"];
+            /** Clips Changed */
+            clips_changed: number;
         };
         /** SourceBlock */
         SourceBlock: {
@@ -915,7 +1006,7 @@ export interface operations {
             query?: {
                 tenant?: string | null;
                 project?: string | null;
-                status?: ("to_review" | "draft" | "needs_correction" | "approved" | "rejected") | null;
+                status?: ("to_review" | "second_listen" | "draft" | "needs_correction" | "approved" | "rejected") | null;
                 has_suggestion?: boolean | null;
                 limit?: number;
                 offset?: number;
@@ -951,7 +1042,7 @@ export interface operations {
             query?: {
                 tenant?: string | null;
                 project?: string | null;
-                status?: ("to_review" | "draft" | "needs_correction" | "approved" | "rejected") | null;
+                status?: ("to_review" | "second_listen" | "draft" | "needs_correction" | "approved" | "rejected") | null;
                 has_suggestion?: boolean | null;
             };
             header?: never;
@@ -1235,6 +1326,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClipDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_approve_api_v1_clips__clip_id__approve_put: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path: {
+                clip_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClipDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_recording_rights_api_v1_clips__clip_id__recording_rights_put: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path: {
+                clip_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordingRightsEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RightsResult"];
                 };
             };
             /** @description Validation Error */

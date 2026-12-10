@@ -13,6 +13,7 @@ from sqlalchemy import Select, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..core.errors import UserError
+from ..dataset import review as rv
 from ..dataset.contract import eligibility_problems
 from ..dataset.package import data_abs
 from ..dataset.records import to_record
@@ -23,6 +24,7 @@ from ..db.models import (
     OWNER,
     Clip,
     ClipRevision,
+    DeliverySpan,
     Project,
     Source,
     Speaker,
@@ -47,8 +49,10 @@ class StaleRevisionError(UserError):
     """The clip changed since the client loaded it."""
 
 
-# the queue's pseudo-status for clips that still need a listener
+# the queue's pseudo-statuses: clips that still need a (first) listener, and approved clips with an
+# expressive span that still need the second listener the contract asks for
 TO_REVIEW = "to_review"
+SECOND_LISTEN = "second_listen"
 
 
 @dataclass(frozen=True)
@@ -92,6 +96,12 @@ def _queue_query(tenant: Tenant, f: QueueFilter) -> Select[Clip]:
         q = q.where(Project.name == f.project)
     if f.status == TO_REVIEW:
         q = q.where(Clip.review_status.in_(("draft", "needs_correction")))
+    elif f.status == SECOND_LISTEN:
+        # approved by one listener, with an expressive span, waiting for a different second listener
+        expressive = select(DeliverySpan.id).where(
+            DeliverySpan.clip_id == Clip.id, DeliverySpan.label != "neutral"
+        )
+        q = q.where(Clip.review_status == "approved", Clip.second_reviewer_id.is_(None), expressive.exists())
     elif f.status:
         q = q.where(Clip.review_status == f.status)
     return q
@@ -194,6 +204,42 @@ def edit(
         "Clip %s revised to %d by %s", clip.display_number, out.revision, user.handle if user else "-"
     )
     return out
+
+
+def set_recording_rights(
+    s: Session,
+    tenant: Tenant,
+    clip: Clip,
+    user: User | None,
+    status: str,
+    evidence_ref: str | None,
+    scope: str | None,
+    expiry: str | None,
+) -> int:
+    """Rights belong to the recording: apply them to every clip cut from this clip's recording
+    (each clip gets its own revision). Clips that already carry exactly these rights are left
+    alone. Returns how many clips changed."""
+    require_writer(user)
+    siblings = s.scalars(_queue_query(tenant, QueueFilter()).where(Clip.source_id == clip.source_id)).all()
+    changed = 0
+    for c in siblings:
+        same = (c.rights_status, c.rights_evidence_ref, c.rights_scope, c.rights_expiry) == (
+            status,
+            evidence_ref,
+            scope,
+            expiry,
+        )
+        if not same:
+            rv.set_rights(s, c, user, status, evidence_ref, scope, expiry)
+            changed += 1
+    logger.info(
+        "Rights %s set on %d clip(s) of %s by %s",
+        status,
+        changed,
+        clip.source.file_name,
+        user.handle if user else "-",
+    )
+    return changed
 
 
 def check_speaker(s: Session, clip: Clip, speaker_id: int) -> None:

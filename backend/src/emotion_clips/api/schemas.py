@@ -166,6 +166,26 @@ class RightsEdit(Edit):
     expiry: date | None = None
 
 
+class ApproveEdit(Edit):
+    """'Approve as heard': the first listener's whole review in one step."""
+
+    spans: list[SpanIn] = Field(min_length=1)
+    verbatim: str = Field(min_length=1)
+    languages: list[Literal["hi", "en"]] = Field(min_length=1)
+    speaker_id: int
+    split: Literal["train", "validation", "test"]
+    quality: dict[str, bool]
+
+
+class RecordingRightsEdit(RightsEdit):
+    """Rights for every clip of the edited clip's recording."""
+
+
+class RightsResult(BaseModel):
+    clip: ClipDetail
+    clips_changed: int
+
+
 class ReviewEdit(Edit):
     status: Literal["draft", "needs_correction", "approved", "rejected"]
     reasons: list[str] = Field(default_factory=list)

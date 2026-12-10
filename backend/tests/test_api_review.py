@@ -162,3 +162,77 @@ def test_speaker_must_belong_to_the_project(client, ids, url, tmp_path):
         other = s.scalar(select(Speaker.id).where(Speaker.key == "spk_x"))
     r = client.put(f"/api/v1/clips/{ids['1-1']}/speaker", json={"revision": 1, "speaker_id": other})
     assert r.status_code == 422 and "not a speaker of this project" in r.json()["detail"]
+
+
+ALL_PASS = {
+    k: True
+    for k in (
+        "intelligible",
+        "complete_words",
+        "single_speaker",
+        "own_laugh",
+        "no_background_or_music",
+        "no_audible_artifacts",
+        "transcript_correct",
+        "channel_mix_reviewed",
+    )
+}
+
+
+def _approval(d, **over):
+    return {
+        "revision": d["record"]["review"]["revision"],
+        "spans": [{"label": "speaker_laughing_words", "start_s": 1.0, "end_s": 3.0}],
+        "verbatim": "हाँ ठीक है",
+        "languages": ["hi"],
+        "speaker_id": d["proposed_speaker"]["id"],
+        "split": "train",
+        "quality": ALL_PASS,
+        **over,
+    }
+
+
+def test_approve_as_heard_rights_per_recording_and_second_listener(client, ids):
+    base = f"/api/v1/clips/{ids['1-1']}"
+    d = client.get(base).json()
+
+    # one step: spans, text, speaker, checks, split and decision in one revision
+    r = client.put(f"{base}/approve", json=_approval(d), headers=MK)
+    assert r.status_code == 200
+    rec = r.json()["record"]
+    assert rec["review"]["status"] == "approved" and rec["review"]["reviewer"] == "rev-mk"
+    assert rec["review"]["revision"] == 2 and rec["split"] == "train"
+    assert rec["speaker"]["assignment_status"] == "confirmed"
+    assert rec["transcript"]["verbatim_text"] == "हाँ ठीक है"
+    assert [sp["label"] for sp in rec["delivery"]["reviewed_spans"]] == ["speaker_laughing_words"]
+    assert r.json()["revisions"][0]["note"] == "review: approved as heard"
+    problems = r.json()["eligibility_problems"]
+    assert problems == ["rights not approved", "expressive span needs a second listener"]
+
+    # rights once for the whole recording: every clip of it changes, each with its own revision
+    body = {"revision": 2, "status": "approved", "evidence_ref": "perm-1"}
+    r = client.put(f"{base}/recording-rights", json=body, headers=MK).json()
+    assert r["clips_changed"] == 3 and r["clip"]["record"]["rights"]["status"] == "approved"
+    other = client.get(f"/api/v1/clips/{ids['1-2']}").json()["record"]
+    assert other["rights"]["evidence_ref"] == "perm-1" and other["review"]["revision"] == 2
+    again = client.put(f"{base}/recording-rights", json={**body, "revision": 3}, headers=MK).json()
+    assert again["clips_changed"] == 0  # already set: nothing to change
+
+    # the approved clip waits in the second-listener queue until a different person confirms it
+    queue = client.get("/api/v1/clips", params={"status": "second_listen"}).json()["items"]
+    assert [c["display_number"] for c in queue] == ["1-1"]
+    second = {"revision": 3, "status": "approved", "second": True, "split": "train"}
+    d = client.put(f"{base}/review", json=second, headers=A1).json()
+    assert d["eligibility_problems"] == [] and d["record"]["review"]["second_reviewer"] == "rev-a1"
+    assert client.get("/api/v1/clips", params={"status": "second_listen"}).json()["total"] == 0
+
+
+def test_approve_refuses_failed_checks_and_empty_spans(client, ids):
+    base = f"/api/v1/clips/{ids['1-2']}"
+    d = client.get(base).json()
+    r = client.put(f"{base}/approve", json=_approval(d, quality={**ALL_PASS, "intelligible": False}))
+    assert r.status_code == 422 and "reject" in r.json()["detail"]
+    assert client.put(f"{base}/approve", json=_approval(d, spans=[])).status_code == 422
+    r = client.put(f"{base}/approve", json=_approval(d), headers=VIEWER)
+    assert r.status_code == 403
+    assert client.get(base).json()["record"]["review"]["status"] == "draft"
