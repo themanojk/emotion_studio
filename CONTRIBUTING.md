@@ -68,7 +68,8 @@ ruff rules and no strict mypy (see `pyproject.toml`): `pipeline/*`, `legacy_app/
 | File names | Components `PascalCase.tsx`, hooks `useThing.ts`, others `kebab-case.ts` |
 | Structure | `features/<area>/` imports only from `components/`, `api/`, `lib/`, never another feature |
 | Data | Server data only through the query hooks in `src/api/`. No `fetch` in components (lint error) |
-| Styling | Tailwind classes; no inline `style` except computed values (e.g. waveform positions) |
+| Styling | Tailwind classes and the theme tokens in `src/index.css` (light and dark); no raw colours, no inline `style` except computed values (e.g. waveform positions) |
+| UI kit | shadcn/ui in `src/components/ui/`, added with `pnpm dlx shadcn@latest add <name>` and kept close to generated (the one-component-per-file and naming rules don't apply there). Pages build on those and on the shared app components in `src/components/` |
 | Accessibility | Every action reachable by keyboard; every control labelled; colour never the only signal |
 | Tests | Vitest + Testing Library; Playwright for the main flows once they exist |
 

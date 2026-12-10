@@ -8,7 +8,7 @@ Summary:
 
 | Part | Choice | Runs |
 |---|---|---|
-| Frontend | React 19 + TypeScript, Vite, React Router, TanStack Query, Tailwind | natively, `make web` (127.0.0.1:5173) |
+| Frontend | React 19 + TypeScript, Vite, React Router, TanStack Query, Tailwind v4, shadcn/ui (Radix), wavesurfer.js | natively, `make web` (127.0.0.1:5173) |
 | API | FastAPI + Pydantic v2 | natively, `make api` (127.0.0.1:8000) |
 | Workers | Dramatiq on Redis | natively, `make worker` |
 | Database | Postgres 17, SQLAlchemy 2 + Alembic | Docker, `make up` (127.0.0.1:5433) |
