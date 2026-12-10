@@ -210,7 +210,7 @@ def test_failed_upload_rolls_back_claim_then_retry_succeeds(url, tmp_path, monke
     with session_scope(url) as session:
         assert session.scalar(select(func.count(SourceVideo.id))) == 0
         assert session.scalar(select(func.count(Source.id))) == 0
-    store.side_effect = lambda path, prefix: str(path)
+    store.side_effect = lambda path, prefix, original_name=None: str(path)
     assert import_video(url)[1]
     assert download.call_count == 2
 
