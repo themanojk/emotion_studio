@@ -66,6 +66,42 @@ def test_export_scopes_and_download(api, url, tmp_path):  # noqa: F811
     assert any(n.startswith("annotations/") for n in names) and any(n.endswith("-24k.wav") for n in names)
     assert [e["id"] for e in api.get("/api/v1/exports").json()["exports"]] == [exp["id"]]
     assert api.get("/api/v1/exports/999/download").status_code == 404
+    assert exp["gcs_folder"] is None and exp["console_url"] is None
+
+    # local storage: there is no bucket to put it in
+    r = api.post(f"/api/v1/exports/{exp['id']}/bucket", headers=MK)
+    assert r.status_code == 422 and "local" in r.json()["detail"]
+
+
+def test_an_export_goes_in_the_bucket_unpacked(api, url, tmp_path, monkeypatch):  # noqa: F811
+    from emotion_clips.core import media
+    from emotion_clips.core.settings import get_settings
+
+    built(url, tmp_path)
+    with session_scope(url) as s:
+        approve_fully(s, s.scalar(select(Clip).where(Clip.seq == 1)))
+    exp = api.post("/api/v1/exports", json={}, headers=MK).json()
+    sent: list[tuple[str, list[str]]] = []
+
+    def fake_tree(folder, prefix):
+        sent.append(
+            (prefix, sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()))
+        )
+        return f"gs://bucket/root/{prefix}/{folder.name}/"
+
+    monkeypatch.setattr(media, "store_tree", fake_tree)
+    monkeypatch.setattr(get_settings(), "media_storage", "gcs")
+    assert api.post(f"/api/v1/exports/{exp['id']}/bucket", headers=VIEWER).status_code == 403
+    r = api.post(f"/api/v1/exports/{exp['id']}/bucket", headers=MK)
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["gcs_folder"] == f"gs://bucket/root/tenants/1/exports/packages/{exp['name']}/"
+    assert out["console_url"] == (
+        f"https://console.cloud.google.com/storage/browser/bucket/root/tenants/1/exports/packages/{exp['name']}/"
+    )
+    files = sent[0][1]
+    assert "manifest.jsonl" in files and any(f.startswith("annotations/") for f in files)
+    assert api.get("/api/v1/exports").json()["exports"][0]["gcs_folder"] == out["gcs_folder"]
 
 
 def test_rights_once_per_recording(api, url, tmp_path):  # noqa: F811

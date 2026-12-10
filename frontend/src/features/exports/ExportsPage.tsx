@@ -1,4 +1,10 @@
-import { DownloadIcon, PackageIcon } from "lucide-react";
+import {
+  CloudUploadIcon,
+  CopyIcon,
+  DownloadIcon,
+  ExternalLinkIcon,
+  PackageIcon,
+} from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -6,9 +12,11 @@ import { exportDownloadUrl } from "@/api/client";
 import {
   useCreateExport,
   useExports,
+  usePublishExport,
   useSources,
   useSpeakers,
   type ExportOnly,
+  type Schemas,
   type ExportScope,
 } from "@/api/hooks";
 import { EmptyState } from "@/components/EmptyState";
@@ -164,6 +172,7 @@ export function ExportsPage() {
                   <TableHead>Scope</TableHead>
                   <TableHead>Only</TableHead>
                   <TableHead>Package</TableHead>
+                  <TableHead>In the bucket</TableHead>
                   <TableHead className="pr-4 text-right">
                     <span className="sr-only">Download</span>
                   </TableHead>
@@ -188,6 +197,9 @@ export function ExportsPage() {
                     <TableCell className="font-mono text-xs text-muted-foreground">
                       {e.name}
                     </TableCell>
+                    <TableCell>
+                      <BucketCell exp={e} />
+                    </TableCell>
                     <TableCell className="pr-4 text-right">
                       <Button asChild size="sm" variant="outline">
                         <a href={exportDownloadUrl(e.id)} download>
@@ -203,5 +215,55 @@ export function ExportsPage() {
         </QueryState>
       </Card>
     </section>
+  );
+}
+
+/** Where a training job can read the package: its unpacked folder in the bucket (gs://...),
+ * to copy, and the Cloud console page. Older exports can be put there on request. */
+function BucketCell({ exp }: { exp: Schemas["ExportOut"] }) {
+  const publish = usePublishExport();
+  if (exp.gcs_folder) {
+    const folder = exp.gcs_folder;
+    return (
+      <div className="flex items-center gap-1">
+        <Button
+          size="sm"
+          variant="outline"
+          title={folder}
+          onClick={() =>
+            void navigator.clipboard
+              .writeText(folder)
+              .then(() => toast.success("Bucket path copied: give it to the training job"))
+              .catch(() => toast.error(`Could not copy; the path is ${folder}`))
+          }
+        >
+          <CopyIcon aria-hidden /> Copy gs:// path
+        </Button>
+        {exp.console_url && (
+          <Button asChild size="sm" variant="ghost" title="Open in the Google Cloud console">
+            <a href={exp.console_url} target="_blank" rel="noreferrer">
+              <ExternalLinkIcon aria-hidden />
+              <span className="sr-only">Open in the Google Cloud console</span>
+            </a>
+          </Button>
+        )}
+      </div>
+    );
+  }
+  if (!exp.gcs_zip) return <span className="text-muted-foreground">—</span>;
+  return (
+    <SaveButton
+      size="sm"
+      variant="outline"
+      saving={publish.isPending}
+      onClick={() =>
+        publish.mutate(exp.id, {
+          onSuccess: () => toast.success("The package is in the bucket"),
+          onError: (err) => toast.error(err.message),
+        })
+      }
+    >
+      <CloudUploadIcon aria-hidden /> Put in bucket
+    </SaveButton>
   );
 }

@@ -332,6 +332,18 @@ export function useCreateExport() {
   });
 }
 
+/** Put an export's package in the bucket unpacked, for a training job to read. */
+export function usePublishExport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) =>
+      unwrap(
+        api.POST("/api/v1/exports/{export_id}/bucket", { params: { path: { export_id: id } } }),
+      ),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["exports"] }),
+  });
+}
+
 /** Rights for a whole recording: saved on it and copied to all its clips. */
 export function useSourceRights() {
   const qc = useQueryClient();

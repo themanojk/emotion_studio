@@ -273,6 +273,12 @@ class ExportOut(BaseModel):
     schema_version: str | None
     source_id: int | None = Field(default=None, description="only this recording's clips")
     speaker_id: int | None = Field(default=None, description="only this speaker's clips")
+    gcs_folder: str | None = Field(
+        default=None,
+        description="the package unpacked in the bucket (gs://.../): give this to a training job",
+    )
+    gcs_zip: str | None = Field(default=None, description="the package's ZIP in the bucket (gs://...)")
+    console_url: str | None = Field(default=None, description="the package in the Google Cloud console")
 
 
 class ExportsPage(BaseModel):

@@ -393,8 +393,28 @@ def create_export(
         zipped = out.parent / f"{out.name}.zip"
         exp.summary = {**exp.summary, "gcs_uri": store_file(zipped, f"tenants/{tenant.id}/exports")}
         s.flush()
+        publish_export_folder(s, tenant, exp.id)
     logger.info("export %s done: %d clips in %.0f s", out.name, exp.clip_count, time.perf_counter() - t0)
     return exp
+
+
+def publish_export_folder(s: Session, tenant: Tenant, export_id: int) -> str:
+    """Put an export's package in the bucket unpacked (manifest.jsonl, annotations/, audio/, ...),
+    so a training job can be given its folder. Returns the folder's gs:// URI."""
+    from ..core.media import store_tree
+
+    exp = next((e for e in list_exports(s, tenant) if e.id == export_id), None)
+    if exp is None:
+        raise ClipNotFoundError(f"export {export_id} not found")
+    if get_settings().media_storage != "gcs":
+        raise UserError("media storage is local: there is no bucket to publish to")
+    folder = Path(exp.path)
+    if not (folder / "manifest.jsonl").is_file():
+        raise UserError(f"the package folder of {folder.name} is no longer on this machine")
+    uri = store_tree(folder, f"tenants/{tenant.id}/exports/packages")
+    exp.summary = {**exp.summary, "gcs_folder": uri}
+    s.flush()
+    return uri
 
 
 def export_playback(s: Session, tenant: Tenant, export_id: int) -> str | None:

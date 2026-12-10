@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import logging
 import mimetypes
@@ -142,6 +143,45 @@ def _remember(uri: str, path: Path) -> None:
     except OSError:
         logger.warning("could not cache %s", path, exc_info=True)
         tmp.unlink(missing_ok=True)
+
+
+def store_tree(folder: Path, prefix: str) -> str:
+    """Upload a folder as it is (its own file names, not content addresses), for readers that
+    want plain paths, such as a training job pointed at a dataset package. Create-only: a file
+    already there with the same name is kept. Returns the folder's gs:// URI."""
+    from google.api_core.exceptions import PreconditionFailed
+
+    settings = get_settings()
+    root = f"{settings.gcs_prefix.strip('/')}/{prefix.strip('/')}/{folder.name}"
+    files = sorted(p for p in folder.rglob("*") if p.is_file())
+
+    def put(path: Path) -> None:
+        blob = _blob(f"gs://{settings.gcs_bucket}/{root}/{path.relative_to(folder).as_posix()}")
+        blob.cache_control = "private, max-age=0, no-store"
+        with contextlib.suppress(PreconditionFailed):  # uploaded by an earlier attempt
+            blob.upload_from_filename(
+                str(path),
+                content_type=mimetypes.guess_type(path.name)[0] or "application/octet-stream",
+                if_generation_match=0,
+                timeout=300,
+                checksum="auto",
+            )
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        list(pool.map(put, files))
+    logger.info("uploaded %d files of %s to gs://%s/%s/", len(files), folder.name, settings.gcs_bucket, root)
+    return f"gs://{settings.gcs_bucket}/{root}/"
+
+
+def console_url(uri: str) -> str:
+    """The Google Cloud console page of a gs:// object or folder (opens for people with access)."""
+    parsed = urlsplit(uri)
+    path = parsed.path.lstrip("/")
+    if path.endswith("/"):
+        return f"https://console.cloud.google.com/storage/browser/{parsed.netloc}/{path}"
+    return f"https://console.cloud.google.com/storage/browser/_details/{parsed.netloc}/{path}"
 
 
 def signed_url(uri: str) -> str:

@@ -8,7 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, File, Form, Header, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse, Response
 
-from ..core.media import signed_url
+from ..core.media import console_url, signed_url
 from ..dataset.auto import spot_check_tally
 from ..dataset.package import Only
 from ..db.models import Export
@@ -122,6 +122,11 @@ def _export(e: Export) -> ExportOut:
         schema_version=e.schema_version,
         source_id=e.summary.get("source_id"),
         speaker_id=e.summary.get("speaker_id"),
+        gcs_folder=e.summary.get("gcs_folder"),
+        gcs_zip=e.summary.get("gcs_uri"),
+        console_url=console_url(str(e.summary.get("gcs_folder") or e.summary.get("gcs_uri")))
+        if e.summary.get("gcs_folder") or e.summary.get("gcs_uri")
+        else None,
     )
 
 
@@ -150,6 +155,19 @@ def create_export(
     t = get_tenant(s, tenant)
     user = clip_svc.resolve_user(s, t, x_user)
     return _export(svc.create_export(s, t, user, body.scope, only=Only(body.source_id, body.speaker_id)))
+
+
+@router.post("/exports/{export_id}/bucket", response_model=ExportOut, tags=["exports"])
+def publish_export(
+    export_id: int, s: SessionDep, x_user: UserHandle = None, tenant: str | None = None
+) -> ExportOut:
+    """Put the package in the bucket unpacked (new exports are put there by themselves), and give
+    its gs:// folder: the path to hand a training job."""
+    t = get_tenant(s, tenant)
+    clip_svc.require_writer(clip_svc.resolve_user(s, t, x_user))
+    svc.publish_export_folder(s, t, export_id)
+    exp = next(e for e in svc.list_exports(s, t) if e.id == export_id)
+    return _export(exp)
 
 
 @router.get("/exports/{export_id}/download", response_class=Response, tags=["exports"])

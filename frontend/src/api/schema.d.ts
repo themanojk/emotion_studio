@@ -516,6 +516,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/exports/{export_id}/bucket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publish Export
+         * @description Put the package in the bucket unpacked (new exports are put there by themselves), and give
+         *     its gs:// folder: the path to hand a training job.
+         */
+        post: operations["publish_export_api_v1_exports__export_id__bucket_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/exports/{export_id}/download": {
         parameters: {
             query?: never;
@@ -915,6 +936,21 @@ export interface components {
              * @description only this speaker's clips
              */
             speaker_id?: number | null;
+            /**
+             * Gcs Folder
+             * @description the package unpacked in the bucket (gs://.../): give this to a training job
+             */
+            gcs_folder?: string | null;
+            /**
+             * Gcs Zip
+             * @description the package's ZIP in the bucket (gs://...)
+             */
+            gcs_zip?: string | null;
+            /**
+             * Console Url
+             * @description the package in the Google Cloud console
+             */
+            console_url?: string | null;
         };
         /** ExportsPage */
         ExportsPage: {
@@ -2602,6 +2638,41 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_export_api_v1_exports__export_id__bucket_post: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path: {
+                export_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
