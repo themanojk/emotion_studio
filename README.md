@@ -27,7 +27,9 @@ make dev                      # API on http://127.0.0.1:8000, frontend on http:/
 make help                                              # every target
 uv --directory backend run emotion-clips sources add ../data/learn.mp3 --num-speakers 1
 uv --directory backend run emotion-clips build --input ../data/learn.mp3 --at 17:09,41:39 --num-speakers 1
-uv --directory backend run emotion-clips stats         # clips and minutes per emotion and speaker
+uv --directory backend run emotion-clips stats         # raw / candidate / approved / unreviewed hours, per label and speaker
+uv --directory backend run emotion-clips export --out ../data/exports/2026-12-10   # dataset package (see below)
+uv --directory backend run emotion-clips import ../data/reference-package --project reference
 make legacy-app                                        # prototype UI (upload, mark, build, export) until the React app has it
 make check                                             # lint, type checks, tests (what CI runs)
 ```
@@ -48,15 +50,41 @@ backend/
     services/     use cases shared by the API, CLI and workers
     worker/       Dramatiq broker and actors
     legacy_app/   the prototype's Flask UI, kept until the React app replaces it
-    cli.py        emotion-clips db | sources | stats | build | diagnose | app
+    dataset/      the dataset contract: records, audio extraction, review, stats, export/import
+    cli.py        emotion-clips db | sources | stats | export | import | build | diagnose | app
   tests/
 frontend/         React + TypeScript + Vite (Dashboard, Library; Review, Clips, Speakers, Exports next)
 config/categories.yaml
+config/dataset/   field-contract.json + collection-rules.txt (aayam-expressive-1.0), copied into every export
 docker-compose.yml   Postgres 17 + Redis 7 (127.0.0.1 only)
 docs/             architecture, decision records
 prototype/        untouched copy of the laugh prototype (parity tests compare against it)
 data/             gitignored: recordings, clip library, caches, logs, backups
 ```
+
+## The dataset (what we deliver)
+
+Every clip is one record of the **aayam-expressive-1.0** contract (`config/dataset/`), and an
+export looks exactly like `data/reference-package`:
+
+```
+manifest.jsonl  annotations/<n>.json  audio/<n>-24k.wav  audio/<n>-archive.flac
+field-contract.json  collection-rules.txt  index.html
+```
+
+- `build` cuts each clip straight from the original recording: a lossless FLAC at the source's
+  native rate and channels, and a 24 kHz mono 16-bit WAV (explicit channel average, no
+  denoise), both checksummed. Clip IDs are `source-<sha12>-speakerturn-<start ms>-<end ms>`,
+  display numbers `<recording>-<clip>` (e.g. `1-221`).
+- Machine output stays separate from review: draft ASR, word timings, laughter suggestions and
+  the proposed speaker never fill a reviewed field. Null means not checked yet.
+- Reviewed delivery spans (`neutral`, `speaker_smiling`, `speaker_laughing_words`,
+  `standalone_laughter`) never overlap; time no span covers is unknown, not neutral.
+- `training_eligible` is computed from the gates (review, rights, speaker, verbatim text,
+  language, quality checks, split); every review change keeps the previous record as a revision.
+- `stats` counts the union of intervals, so overlapping clips are never counted twice.
+- `export` refuses invalid records or audio whose checksum changed. `import` then `export` of
+  the reference package reproduces its manifest, annotations and audio byte for byte (test).
 
 ## Database
 

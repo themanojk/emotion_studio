@@ -56,7 +56,12 @@ class Transcriber:
                 text = w.word.strip()
                 if text:
                     out.append(
-                        {"start": round(float(w.start), 2), "end": round(float(w.end), 2), "word": text}
+                        {
+                            "start": round(float(w.start), 2),
+                            "end": round(float(w.end), 2),
+                            "word": text,
+                            "probability": round(float(w.probability), 4),
+                        }
                     )
         self.last_logprob = lp / dur if dur else -9.0
         return out
@@ -95,10 +100,16 @@ class VoskASR:
             for w in r.get("result", []):
                 text = str(w.get("word", "")).strip()
                 if text and text not in ("[unk]", "<unk>"):
+                    conf = float(w.get("conf", 1.0))
                     out.append(
-                        {"start": round(float(w["start"]), 2), "end": round(float(w["end"]), 2), "word": text}
+                        {
+                            "start": round(float(w["start"]), 2),
+                            "end": round(float(w["end"]), 2),
+                            "word": text,
+                            "probability": round(conf, 4),
+                        }
                     )
-                    confs.append(float(w.get("conf", 1.0)))
+                    confs.append(conf)
         self.last_confidence = float(np.mean(confs)) if confs else 0.0
         return out
 

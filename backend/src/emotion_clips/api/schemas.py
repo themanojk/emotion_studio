@@ -13,25 +13,28 @@ class Health(BaseModel):
     version: str
 
 
-class SpeakerMinutes(BaseModel):
-    clips: int
-    minutes: float
-
-
-class EmotionSummary(BaseModel):
-    clips: int
-    minutes: float
-    speakers: dict[str, SpeakerMinutes]
+class LabelHours(BaseModel):
+    reviewed_hours: float
+    approved_hours: float
 
 
 class DatasetStats(BaseModel):
+    """Hours as the collection rules count them: unions of intervals, unknown is not neutral."""
+
     sources: int
-    source_minutes: float
+    raw_source_hours: float
     sources_without_duration: int
     clips: int
-    clip_minutes: float
-    by_emotion: dict[str, EmotionSummary]
-    moments: dict[str, dict[str, int]]
+    clips_by_review_status: dict[str, int]
+    candidate_hours: float
+    approved_hours: float
+    unreviewed_hours: float
+    training_eligible_clips: int
+    training_eligible_hours: float
+    labels: dict[str, LabelHours]
+    by_speaker: dict[str, dict[str, float]]
+    by_language: dict[str, dict[str, float]]
+    machine_moments: dict[str, int]
 
 
 class SourceOut(BaseModel):
@@ -39,9 +42,11 @@ class SourceOut(BaseModel):
 
     id: int
     project_id: int
+    seq: int
     file_name: str
     duration_s: float | None
     sample_rate: int | None
+    channels: int | None
     licence_note: str
     num_speakers: int | None
     added_at: datetime

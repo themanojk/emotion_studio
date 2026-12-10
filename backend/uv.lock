@@ -520,6 +520,7 @@ dependencies = [
     { name = "pyyaml" },
     { name = "scipy" },
     { name = "soundfile" },
+    { name = "soxr" },
     { name = "sqlalchemy" },
     { name = "uvicorn", extra = ["standard"] },
 ]
@@ -568,6 +569,7 @@ requires-dist = [
     { name = "scikit-learn", marker = "extra == 'ml'", specifier = ">=1.5" },
     { name = "scipy", specifier = ">=1.13" },
     { name = "soundfile", specifier = ">=0.12" },
+    { name = "soxr", specifier = ">=0.5" },
     { name = "speechbrain", marker = "extra == 'ml'", specifier = ">=1.0" },
     { name = "sqlalchemy", specifier = ">=2.0.36" },
     { name = "torch", marker = "extra == 'ml'", specifier = ">=2.4" },

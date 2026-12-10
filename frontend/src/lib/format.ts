@@ -10,3 +10,14 @@ export function hhmmss(seconds: number): string {
 export function minutes(value: number): string {
   return `${value.toFixed(1)} min`;
 }
+
+/** Hours as the API reports them -> "1.5 h" from one hour up, else "12.3 min". */
+export function duration(hours: number): string {
+  return hours >= 1 ? `${hours.toFixed(2)} h` : minutes(hours * 60);
+}
+
+/** speaker_laughing_words -> "Speaker laughing words" */
+export function labelName(label: string): string {
+  const text = label.replaceAll("_", " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}

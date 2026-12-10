@@ -1,150 +1,190 @@
-"""Build results -> database: moments, clips, speakers, review answers, edits, rebuilds."""
+"""Build results -> contract clips: audio files, checksums, suggestions, speakers, rebuilds, edits."""
 
 import json
 
+import soundfile as sf
 from sqlalchemy import func, select
 
-from emotion_clips.db import Clip, Moment, Speaker, session_scope
+from emotion_clips.dataset.audio import sha256_file
+from emotion_clips.dataset.contract import validate
+from emotion_clips.dataset.package import data_abs
+from emotion_clips.dataset.records import to_record
+from emotion_clips.dataset.review import Span, set_spans
+from emotion_clips.db import Clip, Moment, Source, Speaker, session_scope
 from emotion_clips.db.ingest import apply_edits, record_build, record_marks
-from emotion_clips.db.repo import add_source, dataset_summary, start_run
-from helpers import make_wav as _wav
+from emotion_clips.db.repo import add_source, start_run
+from helpers import make_wav
+
+ROWS = [
+    {
+        "id": "talk_00001020",
+        "speaker": "spk_001",
+        "speaker_name": "",
+        "transcript": "हाँ ठीक है चलो",
+        "laugh_count": 1,
+        "laugh_peak": 0.31,
+        "asr_confidence": 0.82,
+        "asr_engine": "vosk",
+        "other_speech": 0.0,
+        "source_start": 10.2,
+        "source_end": 16.7,
+        "laughs": [
+            {
+                "start": 3.0,
+                "end": 3.8,
+                "peak": 0.31,
+                "marked_at": 13.3,
+                "owner_confidence": 0.9,
+                "ambiguous": False,
+                "type": "laugh",
+            }
+        ],
+        "words": [
+            {"start": 0.1, "end": 0.4, "word": "हाँ", "probability": 0.9},
+            {"start": 0.5, "end": 0.9, "word": "ठीक", "probability": 0.8},
+        ],
+    },
+    {
+        "id": "talk_00004100",
+        "speaker": "spk_002",
+        "speaker_name": "Anita",
+        "transcript": "क्या बात है",
+        "laugh_count": 1,
+        "laugh_peak": 0.12,
+        "asr_engine": "whisper",
+        "source_start": 41.0,
+        "source_end": 45.0,
+        "laughs": [
+            {
+                "start": 0.4,
+                "end": 1.6,
+                "peak": 0.12,
+                "marked_at": 41.5,
+                "owner_confidence": 0.6,
+                "ambiguous": True,
+                "type": "speech_laugh",
+            }
+        ],
+        "words": [],
+    },
+    {
+        "id": "talk_00006000",
+        "speaker": "spk_001",
+        "transcript": "आज हम बात करेंगे",
+        "laugh_count": 0,
+        "source_start": 60.0,
+        "source_end": 65.0,
+        "laughs": [],
+        "words": [],
+    },
+]
 
 
-def _fake_build(folder, rel_name):
-    """What clips.py writes for one source: two laughing clips (marked) and one neutral."""
-    rows = [
-        {
-            "id": "talk_00010200",
-            "speaker": "spk_001",
-            "speaker_name": "",
-            "transcript": "हाँ ठीक है चलो",
-            "tagged": "हाँ ठीक है <laugh> चलो",
-            "tagged_detailed": "हाँ ठीक है <laugh> चलो",
-            "duration": 6.5,
-            "laugh_count": 1,
-            "laugh_peak": 0.31,
-            "asr_confidence": 0.82,
-            "other_speech": 0.0,
-            "source_file": rel_name,
-            "source_start": 102.0,
-            "source_end": 108.5,
-            "laughs": [
-                {
-                    "start": 3.0,
-                    "end": 3.8,
-                    "peak": 0.31,
-                    "marked_at": 105.1,
-                    "owner_confidence": 0.9,
-                    "ambiguous": False,
-                    "type": "laugh",
-                }
-            ],
-            "words": [],
-        },
-        {
-            "id": "talk_00041000",
-            "speaker": "spk_002",
-            "speaker_name": "Anita",
-            "transcript": "क्या बात है",
-            "tagged": "<laugh> क्या बात है",
-            "tagged_detailed": "<laughing> क्या बात है </laughing>",
-            "duration": 4.0,
-            "laugh_count": 1,
-            "laugh_peak": 0.12,
-            "asr_confidence": 0.7,
-            "other_speech": 0.05,
-            "source_file": rel_name,
-            "source_start": 410.0,
-            "source_end": 414.0,
-            "laughs": [
-                {
-                    "start": 0.4,
-                    "end": 1.6,
-                    "peak": 0.12,
-                    "marked_at": 410.5,
-                    "owner_confidence": 0.6,
-                    "ambiguous": True,
-                    "type": "speech_laugh",
-                }
-            ],
-            "words": [],
-        },
-        {
-            "id": "talk_00060000",
-            "speaker": "spk_001",
-            "speaker_name": "",
-            "transcript": "आज हम बात करेंगे",
-            "tagged": "आज हम बात करेंगे",
-            "tagged_detailed": "आज हम बात करेंगे",
-            "duration": 5.0,
-            "laugh_count": 0,
-            "laugh_peak": 0.0,
-            "asr_confidence": 0.9,
-            "other_speech": 0.0,
-            "source_file": rel_name,
-            "source_start": 600.0,
-            "source_end": 605.0,
-            "laughs": [],
-            "words": [],
-        },
-    ]
-    for r in rows:
-        r["clip"] = f"clips/{r['speaker']}/{r['id']}.wav"
-        (folder / r["clip"]).parent.mkdir(parents=True, exist_ok=True)
-        _wav(folder / r["clip"], seconds=r["duration"])
-    (folder / "metadata.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+def write_build(folder, rel_name, rows=ROWS):
+    folder.mkdir(exist_ok=True)
+    text = "".join(json.dumps({**r, "source_file": rel_name}, ensure_ascii=False) + "\n" for r in rows)
+    (folder / "metadata.jsonl").write_text(text)
 
 
-def test_build_is_recorded_and_rebuild_replaces(url, tmp_path):
-    build, lib = tmp_path / "build", tmp_path / "lib"
-    build.mkdir()
-    _fake_build(build, "talk.wav")
-    with session_scope(url) as s:
-        src, _ = add_source(s, _wav(tmp_path / "talk.wav", seconds=700))
-        run = start_run(s, "build", src)
-        # the user said yes to two moments and no to one (marked times differ slightly from the peaks)
-        record_marks(s, src, {105.12: True, 410.49: True}, reviewer="Mk", run_id=run.id)
-        record_marks(s, src, {250.0: False}, reviewer="Mk")
-        counts = record_build(s, src, build, "talk.wav", run.id, library=lib)
-        assert counts == {"clips": 2, "neutral": 1, "moments": 0}
-        sid = src.id
-    with session_scope(url) as s:
-        assert s.scalar(select(func.count(Moment.id))) == 3  # no duplicate moments
-        m = s.scalar(select(Moment).where(Moment.peak_ms == 410500))
-        assert m.decision == "accepted" and m.decided_by == "human" and m.owner_ambiguous
-        assert m.start_ms == 410400 and m.end_ms == 411600
-        assert s.scalar(select(Moment).where(Moment.start_ms == 250000)).decision == "rejected"
-        assert {sp.key: sp.name for sp in s.scalars(select(Speaker))} == {"spk_001": None, "spk_002": "Anita"}
-        c = s.scalar(select(Clip).where(Clip.clip_key == "talk_00041000"))
-        assert c.emotion == "laugh" and len(c.moments) == 1 and c.events[0]["kind"] == "speech_laugh"
-        assert (lib / "clips" / "laugh" / "spk_002" / "talk_00041000.wav").exists()
-        d = dataset_summary(s)
-        assert d["by_emotion"]["laugh"]["clips"] == 2 and d["by_emotion"]["neutral"]["clips"] == 1
-        assert d["moments"]["laugh"] == {"accepted": 2, "rejected": 1}
-    with session_scope(url) as s:  # rebuilding the same source does not double the dataset
-        from emotion_clips.db import Source
-
-        record_build(s, s.get(Source, sid), build, "talk.wav", None, library=lib)
-    with session_scope(url) as s:
-        assert s.scalar(select(func.count(Clip.id))) == 3
-        assert s.scalar(select(func.count(Moment.id))) == 3
+def make_source(s, tmp_path, seconds=70, tenant=None, project="default"):
+    """A stereo 44.1 kHz recording, like most podcast sources."""
+    f = make_wav(tmp_path / "talk.wav", seconds=seconds, sr=44100, channels=2)
+    src, _ = add_source(s, f, project=project, tenant=tenant)
+    return src
 
 
-def test_edits_drop_and_fix_text(url, tmp_path):
+def test_build_writes_contract_clips(url, tmp_path):
     build = tmp_path / "build"
-    build.mkdir()
-    _fake_build(build, "talk.wav")
+    write_build(build, "talk.wav")
     with session_scope(url) as s:
-        src, _ = add_source(s, _wav(tmp_path / "talk.wav", seconds=700))
-        record_build(s, src, build, "talk.wav", None, library=tmp_path / "lib")
-        apply_edits(
+        src = make_source(s, tmp_path)
+        run = start_run(s, "build", src)
+        record_marks(s, src, {13.32: True, 41.49: True}, reviewer="Mk", run_id=run.id)
+        record_marks(s, src, {25.0: False}, reviewer="Mk")
+        counts = record_build(s, src, build, "talk.wav", run.id)
+        assert counts == {"new": 3, "updated": 0, "kept_reviewed": 0, "removed": 0, "with_suggestion": 2}
+
+    with session_scope(url) as s:
+        clips = s.scalars(select(Clip).order_by(Clip.seq)).all()
+        assert [c.display_number for c in clips] == ["1-1", "1-2", "1-3"]
+        c = clips[0]
+        assert c.uid.startswith("source-") and c.uid.endswith("-speakerturn-0010200-0016700")
+        # derived: 24 kHz mono PCM 16; archive: native 44.1 kHz stereo FLAC PCM 24
+        wav, flac = sf.info(str(data_abs(c.wav_path))), sf.info(str(data_abs(c.archive_path)))
+        assert (wav.samplerate, wav.channels, wav.subtype) == (24000, 1, "PCM_16")
+        assert (flac.samplerate, flac.channels, flac.subtype, flac.format) == (44100, 2, "PCM_24", "FLAC")
+        assert abs(wav.duration - 6.5) < 0.01 and c.duration_s == 6.5
+        assert sha256_file(data_abs(c.wav_path)) == c.wav_sha256
+        assert "Stereo arithmetic average to mono; not source separation" in c.transformations
+        assert c.peak_dbfs is not None and c.peak_dbfs < 0 and c.clipped_sample_fraction == 0.0
+        assert data_abs(c.wav_path).name == "1-1-24k.wav"
+        # machine output only: suggestions, draft text, proposed speaker; nothing reviewed
+        assert c.machine_suggestions == [
+            {
+                "start_seconds": 3.0,
+                "end_seconds": 3.8,
+                "label": "laughter_candidate",
+                "origin": "PANNs CNN14",
+                "reviewed": False,
+            }
+        ]
+        assert c.words[0] == {
+            "start_seconds": 0.1,
+            "end_seconds": 0.4,
+            "text": "हाँ",
+            "probability": 0.9,
+            "origin": "Vosk automatic alignment",
+        }
+        assert c.speaker.key == "spk_001" and c.speaker_status == "unreviewed"
+        rec = to_record(c)
+        assert validate(rec) == []
+        assert rec["speaker"]["speaker_id"] is None  # not exported until a reviewer confirms it
+        assert rec["delivery"]["reviewed_spans"] == [] and rec["review"]["status"] == "draft"
+        assert rec["quality"]["intelligible"] is None and rec["transcript"]["verbatim_text"] is None
+        # moments: human answers kept, laughs linked, nothing auto-accepted
+        assert s.scalar(select(func.count(Moment.id))) == 3
+        m = s.scalar(select(Moment).where(Moment.peak_ms == 41500))
+        assert m.decision == "accepted" and m.owner_ambiguous and len(clips[1].moments) == 1
+        assert {sp.key: sp.name for sp in s.scalars(select(Speaker))} == {"spk_001": None, "spk_002": "Anita"}
+        assert clips[2].machine_suggestions == []
+
+
+def test_rebuild_redoes_drafts_keeps_reviewed_and_drops_stale(url, tmp_path, data_dir):
+    build = tmp_path / "build"
+    write_build(build, "talk.wav")
+    with session_scope(url) as s:
+        src = make_source(s, tmp_path)
+        record_build(s, src, build, "talk.wav", start_run(s, "build", src).id)
+        sid = src.id
+    with session_scope(url) as s:  # someone labels clip 1-2
+        c = s.scalar(select(Clip).where(Clip.seq == 2))
+        set_spans(s, c, [Span("speaker_laughing_words", 0.4, 1.6, "moderate")], None)
+    write_build(build, "talk.wav", ROWS[:2])  # the new build no longer finds the third clip
+    with session_scope(url) as s:
+        src = s.get(Source, sid)
+        counts = record_build(s, src, build, "talk.wav", start_run(s, "build", src).id)
+        assert counts["updated"] == 1 and counts["kept_reviewed"] == 1 and counts["removed"] == 1
+    with session_scope(url) as s:
+        clips = s.scalars(select(Clip).order_by(Clip.seq)).all()
+        assert [c.seq for c in clips] == [1, 2]
+        assert clips[1].revision == 2 and clips[1].spans[0].label == "speaker_laughing_words"
+        assert not (data_dir / "library/littra/default/audio/1-3-24k.wav").exists()
+
+
+def test_legacy_edits_reject_and_correct_text(url, tmp_path):
+    build = tmp_path / "build"
+    write_build(build, "talk.wav")
+    with session_scope(url) as s:
+        src = make_source(s, tmp_path)
+        record_build(s, src, build, "talk.wav", None)
+        n = apply_edits(
             s,
-            {"talk_00010200": {"keep": False}, "talk_00041000": {"tagged": "<laugh> क्या बात है यार"}},
+            {"talk_00001020": {"keep": False}, "talk_00004100": {"tagged": "<laugh> क्या बात है यार"}},
             reviewer="Mk",
         )
+        assert n == 2
     with session_scope(url) as s:
-        dropped = s.scalar(select(Clip).where(Clip.clip_key == "talk_00010200"))
-        assert dropped.status == "dropped" and dropped.reviewed_by == "Mk"
-        fixed = s.scalar(select(Clip).where(Clip.clip_key == "talk_00041000"))
-        assert fixed.edited and fixed.transcript == "क्या बात है यार"
-        assert dataset_summary(s)["by_emotion"]["laugh"]["clips"] == 1
+        dropped, fixed = s.scalars(select(Clip).where(Clip.seq.in_([1, 2])).order_by(Clip.seq)).all()
+        assert dropped.review_status == "rejected" and dropped.rejection_reasons == ["unticked in review"]
+        assert fixed.verbatim_text == "क्या बात है यार" and fixed.transcript_status == "corrected"
+        assert fixed.draft_text == "क्या बात है" and fixed.revision == 2

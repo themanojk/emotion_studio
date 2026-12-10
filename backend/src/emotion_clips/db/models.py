@@ -37,11 +37,29 @@ class Base(DeclarativeBase):
     pass
 
 
-# moment decisions
+# moment decisions (machine detections and what happened to them)
 PENDING, ACCEPTED, REJECTED, NEEDS_REVIEW = "pending", "accepted", "rejected", "needs_review"
 DECISIONS = (PENDING, ACCEPTED, REJECTED, NEEDS_REVIEW)
-# clip status
-KEPT, DROPPED = "kept", "dropped"
+
+# dataset contract vocabularies (config/dataset/field-contract.json, collection-rules.txt)
+DELIVERY_LABELS = ("neutral", "speaker_smiling", "speaker_laughing_words", "standalone_laughter")
+INTENSITIES = ("subtle", "moderate", "strong")
+REVIEW_STATUSES = ("draft", "needs_correction", "approved", "rejected")
+DRAFT, NEEDS_CORRECTION, APPROVED = "draft", "needs_correction", "approved"
+RIGHTS_STATUSES = ("pending", "approved", "rejected")
+SPLITS = ("unassigned", "train", "validation", "test")
+SPEAKER_STATUSES = ("unreviewed", "confirmed")
+TRANSCRIPT_STATUSES = ("automatic_unreviewed", "corrected", "verified")
+QUALITY_CHECKS = (
+    "intelligible",
+    "complete_words",
+    "single_speaker",
+    "own_laugh",
+    "no_background_or_music",
+    "no_audible_artifacts",
+    "transcript_correct",
+    "channel_mix_reviewed",
+)
 
 
 # user roles
@@ -68,11 +86,14 @@ class User(Base):
     __tablename__ = "users"
     __table_args__ = (
         UniqueConstraint("tenant_id", "email"),
+        UniqueConstraint("tenant_id", "handle", name="uq_users_tenant_handle"),
         CheckConstraint(f"role IN {ROLES}", name="ck_user_role"),
     )
     id: Mapped[int] = mapped_column(primary_key=True)
     tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"))
     email: Mapped[str] = mapped_column(String(320))
+    # pseudonymous reviewer ID written into exported records (never the email or name)
+    handle: Mapped[str | None] = mapped_column(String(60))
     name: Mapped[str] = mapped_column(String(200))
     role: Mapped[str] = mapped_column(String(20), default=ANNOTATOR)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -100,14 +121,24 @@ class Source(Base):
     """One audio recording. Identified by content hash, so the same file is never added twice to a project."""
 
     __tablename__ = "sources"
-    __table_args__ = (UniqueConstraint("project_id", "sha256"),)
+    __table_args__ = (
+        UniqueConstraint("project_id", "sha256"),
+        UniqueConstraint("project_id", "seq", name="uq_sources_project_seq"),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"))
+    seq: Mapped[int] = mapped_column(Integer)  # 1, 2, 3 within the project: first half of "1-221"
     sha256: Mapped[str] = mapped_column(String(64), index=True)
-    path: Mapped[str] = mapped_column(Text)  # where the original lives now
+    path: Mapped[str | None] = mapped_column(Text)  # where the original lives now (None: not on this machine)
     file_name: Mapped[str] = mapped_column(String(500))
     duration_s: Mapped[float | None] = mapped_column(Float)
     sample_rate: Mapped[int | None] = mapped_column(Integer)
+    channels: Mapped[int | None] = mapped_column(Integer)
+    codec: Mapped[str | None] = mapped_column(String(40))
+    original_capture_lossy: Mapped[bool | None] = mapped_column(Boolean)  # how it was recorded, if known
+    acquisition_record_ref: Mapped[str | None] = mapped_column(
+        String(300)
+    )  # permission record, kept elsewhere
     loudness_dbfs: Mapped[float | None] = mapped_column(Float)
     size_bytes: Mapped[int | None] = mapped_column(Integer)
     licence_note: Mapped[str] = mapped_column(String(200), default="own recording")
@@ -203,44 +234,148 @@ class Moment(Base):
 
 
 class Clip(Base):
-    """A cut, transcribed, tagged training clip."""
+    """One dataset record (aayam-expressive-1.0): a speaker-turn excerpt of a source, its audio
+    files, draft and reviewed text, delivery labels, quality checks, rights and review state.
+
+    Null means not reviewed yet. Machine output (draft text, word timings, laughter suggestions,
+    proposed speaker) never fills a reviewed field. Changing the boundaries makes a new clip
+    with parent_id pointing here; every other change bumps `revision` and keeps the old state
+    in clip_revisions.
+    """
 
     __tablename__ = "clips"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    clip_key: Mapped[str] = mapped_column(String(200), index=True)  # learn_00-12-31, unique per source
     __table_args__ = (
-        UniqueConstraint("source_id", "clip_key"),
-        CheckConstraint(f"status IN {(KEPT, DROPPED)}", name="ck_clip_status"),
-        Index("ix_clips_dataset", "status", "emotion", "speaker_id"),
+        UniqueConstraint("source_id", "uid", name="uq_clips_source_uid"),
+        UniqueConstraint("source_id", "seq", name="uq_clips_source_seq"),
+        CheckConstraint(f"review_status IN {REVIEW_STATUSES}", name="ck_clip_review_status"),
+        CheckConstraint(f"rights_status IN {RIGHTS_STATUSES}", name="ck_clip_rights_status"),
+        CheckConstraint(f"split IN {SPLITS}", name="ck_clip_split"),
+        CheckConstraint(f"speaker_status IN {SPEAKER_STATUSES}", name="ck_clip_speaker_status"),
+        CheckConstraint(f"transcript_status IN {TRANSCRIPT_STATUSES}", name="ck_clip_transcript_status"),
+        CheckConstraint("end_s > start_s", name="ck_clip_times"),
+        Index("ix_clips_review", "review_status", "training_eligible"),
     )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # contract clip_id: source-<sha12>-speakerturn-<start ms>-<end ms>. Derived from the audio, so the
+    # same recording in two projects or tenants gives the same uid: unique per source, not globally
+    uid: Mapped[str] = mapped_column(String(120))
+    seq: Mapped[int] = mapped_column(Integer)  # second half of the display number "1-221"
     source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
     run_id: Mapped[int | None] = mapped_column(ForeignKey("runs.id"))
-    speaker_id: Mapped[int | None] = mapped_column(ForeignKey("speakers.id"))
-    emotion: Mapped[str] = mapped_column(ForeignKey("categories.name"))  # clip label ("neutral" for contrast)
-    emotion_score: Mapped[float | None] = mapped_column(Float)
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("clips.id"))
+    is_current: Mapped[bool] = mapped_column(Boolean, default=True)  # False once replaced by a child
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    # where in the source (absolute seconds)
     start_s: Mapped[float] = mapped_column(Float)
     end_s: Mapped[float] = mapped_column(Float)
-    duration_s: Mapped[float] = mapped_column(Float)
-    audio_path: Mapped[str] = mapped_column(Text)  # relative to the data folder
-    transcript: Mapped[str] = mapped_column(Text, default="")
-    tagged_text: Mapped[str] = mapped_column(Text, default="")
-    tagged_detailed: Mapped[str | None] = mapped_column(Text)
-    events: Mapped[list[Any]] = mapped_column(
-        JSONType, default=list
-    )  # [{"type":"laugh","start":3.1,"end":3.9}]
-    words: Mapped[list[Any]] = mapped_column(JSONType, default=list)
-    asr_conf: Mapped[float | None] = mapped_column(Float)
-    other_speech: Mapped[float | None] = mapped_column(Float)
-    status: Mapped[str] = mapped_column(String(10), default=KEPT)
-    drop_reason: Mapped[str | None] = mapped_column(Text)
-    edited: Mapped[bool] = mapped_column(Boolean, default=False)
-    reviewed_by: Mapped[str | None] = mapped_column(String(100))
-    reviewed_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    duration_s: Mapped[float] = mapped_column(Float)  # of the derived audio
+    # derived training audio (24 kHz mono PCM 16) and the native-format archive extract;
+    # paths are relative to the data folder
+    wav_path: Mapped[str] = mapped_column(Text)
+    wav_sha256: Mapped[str] = mapped_column(String(64))
+    wav_sample_rate: Mapped[int] = mapped_column(Integer)
+    wav_channels: Mapped[int] = mapped_column(Integer)
+    wav_bit_depth: Mapped[int] = mapped_column(Integer)
+    archive_path: Mapped[str | None] = mapped_column(Text)
+    archive_sha256: Mapped[str | None] = mapped_column(String(64))
+    archive_sample_rate: Mapped[int | None] = mapped_column(Integer)
+    archive_channels: Mapped[int | None] = mapped_column(Integer)
+    archive_subtype: Mapped[str | None] = mapped_column(String(20))
+    transformations: Mapped[list[Any]] = mapped_column(JSONType, default=list)
+    # speaker: proposed by the pipeline, exported only once a reviewer confirms it
+    speaker_id: Mapped[int | None] = mapped_column(ForeignKey("speakers.id"))
+    speaker_status: Mapped[str] = mapped_column(String(20), default="unreviewed")
+    speaker_reviewer_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    # language and transcript
+    language_requested: Mapped[list[Any]] = mapped_column(JSONType, default=lambda: ["hi", "en"])
+    language_verified: Mapped[list[Any] | None] = mapped_column(JSONType)
+    draft_text: Mapped[str] = mapped_column(Text, default="")
+    verbatim_text: Mapped[str | None] = mapped_column(Text)
+    model_text: Mapped[str | None] = mapped_column(Text)
+    transcript_status: Mapped[str] = mapped_column(String(30), default="automatic_unreviewed")
+    normalizer_version: Mapped[str | None] = mapped_column(String(40))
+    words: Mapped[list[Any]] = mapped_column(JSONType, default=list)  # relative to clip start
+    # delivery: machine proposals only; reviewed labels live in delivery_spans
+    machine_suggestions: Mapped[list[Any]] = mapped_column(JSONType, default=list)
+    # quality: measured, then human checks (None = not checked)
+    peak_dbfs: Mapped[float | None] = mapped_column(Float)
+    clipped_sample_fraction: Mapped[float | None] = mapped_column(Float)
+    intelligible: Mapped[bool | None] = mapped_column(Boolean)
+    complete_words: Mapped[bool | None] = mapped_column(Boolean)
+    single_speaker: Mapped[bool | None] = mapped_column(Boolean)
+    own_laugh: Mapped[bool | None] = mapped_column(Boolean)
+    no_background_or_music: Mapped[bool | None] = mapped_column(Boolean)
+    no_audible_artifacts: Mapped[bool | None] = mapped_column(Boolean)
+    transcript_correct: Mapped[bool | None] = mapped_column(Boolean)
+    channel_mix_reviewed: Mapped[bool | None] = mapped_column(Boolean)
+    # rights
+    rights_status: Mapped[str] = mapped_column(String(20), default="pending")
+    rights_evidence_ref: Mapped[str | None] = mapped_column(String(300))
+    rights_scope: Mapped[str | None] = mapped_column(Text)
+    rights_expiry: Mapped[str | None] = mapped_column(String(30))  # ISO date
+    split: Mapped[str] = mapped_column(String(20), default="unassigned")
+    # review
+    review_status: Mapped[str] = mapped_column(String(20), default=DRAFT)
+    reviewer_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    second_reviewer_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rejection_reasons: Mapped[list[Any]] = mapped_column(JSONType, default=list)
+    training_eligible: Mapped[bool] = mapped_column(Boolean, default=False)
+    # pipeline measurements kept for routing and debugging, not exported
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
     source: Mapped[Source] = relationship(back_populates="clips")
     speaker: Mapped[Speaker | None] = relationship()
+    speaker_reviewer: Mapped[User | None] = relationship(foreign_keys=[speaker_reviewer_id])
+    reviewer: Mapped[User | None] = relationship(foreign_keys=[reviewer_id])
+    second_reviewer: Mapped[User | None] = relationship(foreign_keys=[second_reviewer_id])
+    spans: Mapped[list[DeliverySpan]] = relationship(
+        back_populates="clip", cascade="all, delete-orphan", order_by="DeliverySpan.start_s"
+    )
     moments: Mapped[list[Moment]] = relationship(secondary="clip_moments")
+
+    @property
+    def display_number(self) -> str:
+        return f"{self.source.seq}-{self.seq}"
+
+
+class DeliverySpan(Base):
+    """A reviewed delivery label over part of a clip (seconds from clip start). Spans of one
+    clip never overlap; what no span covers is unknown, not neutral."""
+
+    __tablename__ = "delivery_spans"
+    __table_args__ = (
+        CheckConstraint(f"label IN {DELIVERY_LABELS}", name="ck_span_label"),
+        CheckConstraint(f"intensity IS NULL OR intensity IN {INTENSITIES}", name="ck_span_intensity"),
+        CheckConstraint("start_s >= 0 AND end_s > start_s", name="ck_span_times"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    clip_id: Mapped[int] = mapped_column(ForeignKey("clips.id", ondelete="CASCADE"), index=True)
+    label: Mapped[str] = mapped_column(String(40))
+    start_s: Mapped[float] = mapped_column(Float)
+    end_s: Mapped[float] = mapped_column(Float)
+    intensity: Mapped[str | None] = mapped_column(String(10))
+    notes: Mapped[str | None] = mapped_column(Text)
+    reviewer_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    clip: Mapped[Clip] = relationship(back_populates="spans")
+    reviewer: Mapped[User | None] = relationship()
+
+
+class ClipRevision(Base):
+    """The full exported record of a clip as it was before a change, so old revisions survive."""
+
+    __tablename__ = "clip_revisions"
+    __table_args__ = (UniqueConstraint("clip_id", "revision", name="uq_clip_revisions_clip_revision"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    clip_id: Mapped[int] = mapped_column(ForeignKey("clips.id", ondelete="CASCADE"))
+    revision: Mapped[int] = mapped_column(Integer)
+    record: Mapped[dict[str, Any]] = mapped_column(JSONType)
+    changed_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class ClipMoment(Base):
@@ -250,8 +385,13 @@ class ClipMoment(Base):
 
 
 class Export(Base):
+    """A dataset package written to disk (manifest.jsonl + annotations + audio)."""
+
     __tablename__ = "exports"
     id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", name="fk_exports_project_id"))
+    schema_version: Mapped[str | None] = mapped_column(String(40))
+    manifest_sha256: Mapped[str | None] = mapped_column(String(64))
     run_id: Mapped[int | None] = mapped_column(ForeignKey("runs.id"))
     path: Mapped[str] = mapped_column(Text)
     clip_count: Mapped[int] = mapped_column(Integer)

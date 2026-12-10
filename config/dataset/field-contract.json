@@ -1,0 +1,42 @@
+{
+  "version": "aayam-expressive-1.0",
+  "serialization": "UTF-8 JSONL, one clip per line",
+  "required_fields": [
+    "schema_version",
+    "clip_id",
+    "display_number",
+    "source",
+    "audio",
+    "speaker",
+    "language",
+    "transcript",
+    "delivery",
+    "quality",
+    "rights",
+    "split",
+    "review"
+  ],
+  "delivery_labels": [
+    "neutral",
+    "speaker_smiling",
+    "speaker_laughing_words",
+    "standalone_laughter"
+  ],
+  "reviewed_span_shape": {
+    "start_seconds": "number >= 0",
+    "end_seconds": "number > start and <= audio.duration_seconds",
+    "label": "one of delivery_labels",
+    "intensity": "null | subtle | moderate | strong",
+    "reviewer": "reviewer ID",
+    "reviewed_at": "ISO 8601 UTC time"
+  },
+  "rules": [
+    "Null means unreviewed/unknown",
+    "Machine proposals never populate reviewed_spans",
+    "Reviewed delivery spans must not overlap",
+    "Source times are absolute within source; annotation times are relative to clip",
+    "Draft transcripts cannot become training text without review",
+    "Speaker identity must be consistent across sources",
+    "Training eligibility requires review, rights and export gates described in collection-rules.txt"
+  ]
+}

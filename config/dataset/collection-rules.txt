@@ -1,0 +1,56 @@
+Aayam expressive speech dataset — v1 collection contract
+
+Purpose
+Collect Hindi/Hinglish speech for a shared speaker-and-delivery experiment. This is a model-independent annotation format, not an implemented emotion-conditioned trainer. Examples in this package are real extracted audio with draft annotations, not approved training examples.
+
+1. Audio acquisition and storage
+Upload existing MP3, AAC/M4A, WAV or FLAC directly. Preserve original bytes, codec, sample rate, channel count and source checksum. MP3-to-WAV conversion cannot recover lost information. A 128 kbps source is not automatically rejected or approved: inspect intelligibility, compression artifacts and delivery detail. Prefer the best available original; do not repeatedly encode MP3.
+For NEW recordings: prefer mono WAV PCM, 48 kHz / 24-bit; 44.1 kHz / 16-bit lossless is also acceptable. Use a consistent microphone and distance, quiet room, and normal expressive volume. Aim for peaks around -12 to -6 dBFS as a recording guide, not a requirement for existing sources. Avoid clipping, aggressive noise suppression, automatic gain pumping, music and reverb. Keep separate microphone channels where available.
+Archive lossless extracts at native source rate/channels. For the initial F5/IndicF5 adapter, create derived 24 kHz, mono, PCM 16-bit WAV files; verify the exact checkpoint's requirements before export. Do not upsample low-bandwidth material and claim improved quality. Mono means one audio channel, not one person. Select an isolated channel when possible; downmix only after checking both channels and phase/overlap. The example WAVs use an explicit stereo average and still require listening approval.
+Uncompressed 24 kHz, mono, 16-bit audio is 384 kbps (about 2.88 MB/min); this is not comparable to MP3 perceptual quality at the same bitrate. FLAC is lossless with variable file size. Keep source, archive extract and derived WAV separately.
+
+2. Segmentation
+Scan the whole recording for speaker turns, then annotate delivery within each turn. Preserve source start/end times and the original context. Prefer complete phrases around 3–10 seconds for this pilot; allow 1–2 seconds if words and expression are complete. A one-second cutoff is a collection rule, not proof a model will learn effectively from that clip. Keep short fragments flagged and avoid building the entire dataset from them. Longer clean turns can remain in the archive and be split at pauses/word boundaries for export.
+Reject overlapping voices, background/audience laughter, cut-off words, and unintelligible phrases from the first training export. Do not reject an entire conversation if smaller clean turns exist. Keep rejection reasons and original clips. Do not time-stretch, pitch-shift or denoise automatically; any optional processed version must retain parent checksum and transformation history.
+
+3. Speaker identity
+Assign stable pseudonymous speaker IDs. Local diarization slots are not global identities. A reviewer must map recurring appearances of the same person to the same ID across recordings. Keep speaker mapping and private identity/consent records outside public manifests. Within each useful speaker collect neutral plus expressive speech where possible. Every delivery should appear across several people; do not make one speaker synonymous with one emotion.
+
+4. Transcription and language
+Store draft ASR separately from corrected verbatim text. Preserve exact words, fillers, repetitions and code-switching; do not translate or paraphrase. Do not replace property with a Hindi synonym. Keep human-facing text as spoken/readable; create a separate, versioned model_text only after the selected model's tokenizer/script normalization has been tested. Hindi-in-Devanagari with English words retained is acceptable as the archival verbatim text; a model adapter may transliterate those words without changing what was spoken. Do not force mixed-script archival text into an unsupported model path.
+Keep language tags such as hi and en, with per-word language optional for code-switching. Script and language are different fields. Word timestamps are relative to clip start, in seconds, and begin as unreviewed automatic alignment. Correct words first, then re-align/check boundaries. Do not insert [laugh] into the spoken transcript by default; non-verbal events and delivery controls are separate annotations.
+
+5. Delivery annotation
+Use these reviewed span labels:
+neutral: ordinary delivery, confirmed by listening, not absence of a detection.
+speaker_smiling: the speaking person's audible smile in the words, not merely positive text.
+speaker_laughing_words: that same speaker's laugh/chuckle interwoven with speech.
+standalone_laughter: laughter without words; keep a separate non-verbal subset.
+Background laughter, overlapping voices and unclear ownership belong in quality flags/rejection reasons, not positive delivery labels. Happy sentiment alone is not a smiling label. Add angry/crying later as separately defined categories.
+Mark start_seconds/end_seconds relative to clip start with 0 <= start < end <= duration. Delivery spans are non-overlapping; unannotated gaps are UNKNOWN, not neutral. A smile can cover a whole phrase. Retain optional intensity (subtle/moderate/strong) and notes only after listening. Review laugh ownership using surrounding context. Machine event windows and ASR highlighting are proposals, not precise emotion boundaries.
+
+6. Required record layout
+One UTF-8 JSON object per line in manifest.jsonl. Each record has schema_version, clip_id, display_number, source, audio, speaker, language, transcript, delivery, quality, rights, split and review.
+source: source_id/SHA256, source file name, source_start_seconds, source_end_seconds and acquisition/permission record reference. Do not publish private paths or credentials.
+audio: relative derived WAV path, checksum, sample_rate_hz, channels, bit_depth, duration_seconds; archive extract path/checksum/native properties; explicit transformations; source was lossy or unknown. Never describe transcoded audio as lossless capture.
+speaker: speaker_id (null until mapped), assignment_status, reviewer.
+language: requested tags, verified tags (null until reviewed), script policy.
+transcript: draft_text, verbatim_text (null until reviewed), model_text (null until adapter preparation), words with start/end/provenance, status and normalizer version.
+delivery: machine_suggestions separate from reviewed_spans; each reviewed span records label, start/end, intensity if known, reviewer and annotation time.
+quality: measured peak/clipped-sample fraction plus review decisions for intelligibility, complete words, one speaker, own laugh, music/background, artifacts and transcript correctness. A clipping metric alone is not audio-quality approval.
+rights: status (pending/approved/rejected), evidence_ref, permitted use/scope and expiry if applicable. Permissions can be cleared separately while annotation continues; training export requires approved relevant scope.
+split: unassigned/train/validation/test. review: draft/needs_correction/approved/rejected, reviewer, time, rejection reasons, training_eligible false until all gates pass. Null means unknown; false is not a substitute for an unperformed human check.
+
+7. Review and training-export gates
+The examples here are draft only. Before marking a record eligible: verify source/training rights; assign a consistent speaker; confirm intelligibility, complete words, single speaker and clean audio; correct transcript and language; review relevant delivery spans and attribution; verify audio/file checksum and timing. Require a second listener for expressive pilot examples and disagreements. Store annotator IDs, revision number and timestamps. Preserve old revisions and clip IDs; changed boundaries create a new clip ID with a parent link.
+For the first adapter export, extract complete single-delivery phrases from reviewed spans, with matching transcripts and same-speaker identity reference from a different utterance where possible. Do not silently label an entire mixed-delivery clip as smiling. Unknown spans are excluded until reviewed. Standalone laughter uses its own training path, not fabricated spoken words.
+Labels become model controls only when the trainer and generation path explicitly consume them. The ordinary audio+text F5 fine-tuning format does not itself implement this contract.
+
+8. Splits, balance and reporting
+Split by speaker before training; group duplicates, overlapping excerpts and sessions consistently. Reserve about 20% of speakers for validation/test as a pilot planning choice, and report those partitions separately. No held-out speaker audio belongs in gradient updates. A held-out speaker enrollment reference is allowed for evaluation and must be separate from target test utterances. Review identity across podcast appearances to prevent accidental leakage.
+Track unique approved duration per delivery, speaker and language; count the union of reviewed intervals, never overlapping duplicate clips twice. Report raw source hours, retained candidate hours, approved hours and unknown/unreviewed hours separately. No detector score is an emotion-duration measurement. A proposed 4h neutral / 4h smiling / 2h speech-with-laughter budget is a collection target, not an established quality threshold. Start with a small reviewed multi-speaker batch before scaling.
+
+9. Source references
+IndicF5 model card documents reference audio + matching text and 24 kHz output: https://huggingface.co/ai4bharat/IndicF5
+F5-TTS training preparation and custom audio/text data: https://github.com/SWivid/F5-TTS/blob/main/src/f5_tts/train/README.md
+All capture and review thresholds above are Aayam pilot recommendations, not claims that these official sources guarantee emotion quality.

@@ -6,15 +6,14 @@ import hashlib
 import json
 import logging
 from pathlib import Path
-from typing import Any
 
-from sqlalchemy import case, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import __version__
 from ..core.categories import load_categories
 from ..core.settings import get_settings
-from .models import KEPT, OWNER, Category, Clip, Moment, Project, Run, Source, Speaker, Tenant, User, utcnow
+from .models import OWNER, Category, Project, Run, Source, Tenant, User, utcnow
 
 logger = logging.getLogger(__name__)
 DEFAULT_PROJECT = "default"
@@ -114,6 +113,10 @@ def probe(path: Path) -> dict:
         return {}
 
 
+def next_source_seq(s: Session, project_id: int) -> int:
+    return (s.scalar(select(func.max(Source.seq)).where(Source.project_id == project_id)) or 0) + 1
+
+
 def add_source(
     s: Session,
     path: Path,
@@ -135,6 +138,7 @@ def add_source(
         return src, False
     src = Source(
         project=proj,
+        seq=next_source_seq(s, proj.id),
         sha256=digest,
         path=str(path),
         file_name=path.name,
@@ -174,60 +178,10 @@ def finish_run(run: Run, error: str | None = None) -> None:
 
 
 def dataset_summary(s: Session, project: str | None = None, tenant: str | None = None) -> dict:
-    """Kept clips and minutes per emotion and per emotion x speaker, recorded audio, and
-    where the moments stand (accepted / rejected / waiting for review)."""
-    t = get_tenant(s, tenant)
+    """Dataset numbers for a tenant (optionally one project); see dataset/report.py."""
+    from ..dataset.report import summary
 
-    def scoped(q: Any, model: Any) -> Any:
-        q = q.join(Source, model.source_id == Source.id).join(Project).where(Project.tenant_id == t.id)
-        return q.where(Project.name == project) if project else q
-
-    spk = func.coalesce(Speaker.name, Speaker.key, "unknown")
-    rows = s.execute(
-        scoped(
-            select(Clip.emotion, spk.label("speaker"), func.count(Clip.id), func.sum(Clip.duration_s))
-            .outerjoin(Speaker, Clip.speaker_id == Speaker.id)
-            .where(Clip.status == KEPT)
-            .group_by(Clip.emotion, spk)
-            .order_by(Clip.emotion, spk),
-            Clip,
-        )
-    ).all()
-    by_emotion: dict[str, dict] = {}
-    for emotion, speaker, n, secs in rows:
-        e = by_emotion.setdefault(emotion, {"clips": 0, "minutes": 0.0, "speakers": {}})
-        e["clips"] += n
-        e["minutes"] = round(e["minutes"] + (secs or 0) / 60, 2)
-        e["speakers"][speaker] = {"clips": n, "minutes": round((secs or 0) / 60, 2)}
-    moments = s.execute(
-        scoped(
-            select(Moment.category, Moment.decision, func.count(Moment.id)).group_by(
-                Moment.category, Moment.decision
-            ),
-            Moment,
-        )
-    ).all()
-    decisions: dict[str, dict] = {}
-    for cat, dec, n in moments:
-        decisions.setdefault(cat, {})[dec] = n
-    srcq = select(
-        func.count(Source.id),
-        func.sum(Source.duration_s),
-        func.sum(case((Source.duration_s.is_(None), 1), else_=0)),
-    )
-    srcq = srcq.join(Project).where(Project.tenant_id == t.id)
-    if project:
-        srcq = srcq.where(Project.name == project)
-    n_src, src_secs, unknown = s.execute(srcq).one()
-    return {
-        "sources": n_src or 0,
-        "source_minutes": round((src_secs or 0) / 60, 1),
-        "sources_without_duration": unknown or 0,
-        "clips": sum(e["clips"] for e in by_emotion.values()),
-        "clip_minutes": round(sum(e["minutes"] for e in by_emotion.values()), 2),
-        "by_emotion": by_emotion,
-        "moments": decisions,
-    }
+    return summary(s, project, tenant)
 
 
 SEED_TENANTS = [
@@ -235,18 +189,38 @@ SEED_TENANTS = [
         "slug": "littra",
         "name": "Littra",
         "users": [
-            {"email": "mk@littra.local", "name": "Mk", "role": "owner"},
-            {"email": "annotator1@littra.local", "name": "Annotator One", "role": "annotator"},
-            {"email": "annotator2@littra.local", "name": "Annotator Two", "role": "annotator"},
-            {"email": "viewer@littra.local", "name": "Producer (read only)", "role": "viewer"},
+            {"email": "mk@littra.local", "name": "Mk", "role": "owner", "handle": "rev-mk"},
+            {
+                "email": "annotator1@littra.local",
+                "name": "Annotator One",
+                "role": "annotator",
+                "handle": "rev-a1",
+            },
+            {
+                "email": "annotator2@littra.local",
+                "name": "Annotator Two",
+                "role": "annotator",
+                "handle": "rev-a2",
+            },
+            {
+                "email": "viewer@littra.local",
+                "name": "Producer (read only)",
+                "role": "viewer",
+                "handle": "rev-v1",
+            },
         ],
     },
     {
         "slug": "demo",
         "name": "Demo Studio",
         "users": [
-            {"email": "owner@demo.local", "name": "Demo Owner", "role": "owner"},
-            {"email": "annotator@demo.local", "name": "Demo Annotator", "role": "annotator"},
+            {"email": "owner@demo.local", "name": "Demo Owner", "role": "owner", "handle": "demo-owner"},
+            {
+                "email": "annotator@demo.local",
+                "name": "Demo Annotator",
+                "role": "annotator",
+                "handle": "demo-a1",
+            },
         ],
     },
 ]
@@ -264,9 +238,12 @@ def seed(s: Session) -> dict[str, int]:
             s.flush()
             made["tenants"] += 1
         for u in spec["users"]:
-            if s.scalar(select(User).where(User.tenant_id == t.id, User.email == u["email"])) is None:
+            row = s.scalar(select(User).where(User.tenant_id == t.id, User.email == u["email"]))
+            if row is None:
                 s.add(User(tenant_id=t.id, **u))
                 made["users"] += 1
+            elif row.handle is None:
+                row.handle = u["handle"]
         if (
             s.scalar(select(Project).where(Project.tenant_id == t.id, Project.name == DEFAULT_PROJECT))
             is None

@@ -31,7 +31,7 @@ def health(s: SessionDep) -> Health:
 
 @router.get("/stats", response_model=DatasetStats, tags=["dataset"])
 def stats(s: SessionDep, project: str | None = None, tenant: str | None = None) -> DatasetStats:
-    """Kept clips and minutes per emotion and speaker, and moments per decision."""
+    """Raw, candidate, approved and unreviewed hours; reviewed hours per delivery label, speaker, language."""
     return DatasetStats.model_validate(dataset_summary(s, project, tenant))
 
 

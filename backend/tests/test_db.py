@@ -4,18 +4,16 @@ import pytest
 from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.exc import IntegrityError
 
-from emotion_clips.db import Clip, Moment, Speaker, Tenant, User, session_scope
+from emotion_clips.db import Clip, DeliverySpan, Moment, Tenant, User, session_scope
 from emotion_clips.db.repo import (
     TenantNotFoundError,
     acting_user,
     add_source,
-    dataset_summary,
-    finish_run,
     get_tenant,
     seed,
-    start_run,
     sync_categories,
 )
+from helpers import clip_fields
 from helpers import make_wav as _wav
 
 
@@ -32,6 +30,8 @@ def test_migration_creates_all_tables(url):
         "moments",
         "clips",
         "clip_moments",
+        "delivery_spans",
+        "clip_revisions",
         "exports",
         "alembic_version",
     } <= names
@@ -55,62 +55,10 @@ def test_same_audio_is_registered_once(url, tmp_path):
         assert not created2 and again.id == src.id and again.path.endswith("renamed.wav")
 
 
-def test_summary_counts_kept_clips_per_emotion_and_speaker(url, tmp_path):
-    with session_scope(url) as s:
-        src, _ = add_source(s, _wav(tmp_path / "talk.wav", seconds=60))
-        run = start_run(s, "build", src, {"threshold": 0.08})
-        anita = Speaker(project_id=src.project_id, key="spk_001", name="Anita")
-        s.add(anita)
-        s.flush()
-        m = Moment(
-            source_id=src.id,
-            category="laugh",
-            anchor_ms=1000,
-            start_ms=1000,
-            end_ms=1600,
-            score=0.3,
-            decision="accepted",
-            run_id=run.id,
-        )
-        s.add(m)
-        for i, (emo, dur, status) in enumerate(
-            [
-                ("laugh", 6.0, "kept"),
-                ("laugh", 9.0, "kept"),
-                ("laugh", 5.0, "dropped"),
-                ("neutral", 4.0, "kept"),
-            ]
-        ):
-            s.add(
-                Clip(
-                    clip_key=f"talk_{i}",
-                    source_id=src.id,
-                    run_id=run.id,
-                    speaker_id=anita.id,
-                    emotion=emo,
-                    start_s=i * 10,
-                    end_s=i * 10 + dur,
-                    duration_s=dur,
-                    audio_path=f"clips/{i}.wav",
-                    status=status,
-                    moments=[m] if emo == "laugh" else [],
-                )
-            )
-        finish_run(run)
-    with session_scope(url) as s:
-        d = dataset_summary(s)
-        assert d["clips"] == 3 and d["clip_minutes"] == round(19 / 60, 2)
-        assert d["by_emotion"]["laugh"]["clips"] == 2
-        assert d["by_emotion"]["laugh"]["speakers"]["Anita"]["minutes"] == round(15 / 60, 2)
-        assert d["moments"] == {"laugh": {"accepted": 1}}
-        assert d["sources"] == 1 and d["source_minutes"] == 1.0
-        assert dataset_summary(s, project="nope")["clips"] == 0
-        assert dataset_summary(s, tenant="demo")["clips"] == 0  # other tenants never see this data
-
-
-def test_bad_decision_and_unknown_emotion_rejected(url, tmp_path):
+def test_bad_values_are_rejected_by_the_database(url, tmp_path):
     with session_scope(url) as s:
         src, _ = add_source(s, _wav(tmp_path / "x.wav"))
+        assert src.seq == 1
         sid = src.id
     with pytest.raises(IntegrityError), session_scope(url) as s:
         s.add(
@@ -125,17 +73,21 @@ def test_bad_decision_and_unknown_emotion_rejected(url, tmp_path):
             )
         )
     with pytest.raises(IntegrityError), session_scope(url) as s:
-        s.add(
-            Clip(
-                clip_key="k",
-                source_id=sid,
-                emotion="joyful",
-                start_s=0,
-                end_s=1,
-                duration_s=1,
-                audio_path="x.wav",
-            )
-        )
+        s.add(Clip(source_id=sid, review_status="maybe", **clip_fields()))
+    with pytest.raises(IntegrityError), session_scope(url) as s:
+        c = Clip(source_id=sid, **clip_fields())
+        c.spans = [DeliverySpan(label="happy", start_s=0, end_s=1)]
+        s.add(c)
+    with pytest.raises(IntegrityError), session_scope(url) as s:
+        s.add(Clip(source_id=sid, **clip_fields(start_s=2.0, end_s=1.0)))
+
+
+def test_sources_are_numbered_per_project(url, tmp_path):
+    with session_scope(url) as s:
+        a, _ = add_source(s, _wav(tmp_path / "a.wav", seed=1))
+        b, _ = add_source(s, _wav(tmp_path / "b.wav", seed=2))
+        c, _ = add_source(s, _wav(tmp_path / "c.wav", seed=3), project="other")
+        assert (a.seq, b.seq, c.seq) == (1, 2, 1)
 
 
 def test_seed_is_idempotent_and_tenants_are_separate(url, tmp_path):

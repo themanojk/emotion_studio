@@ -16,6 +16,7 @@ dependencies = [
     "numpy>=1.26",
     "scipy>=1.13",
     "soundfile>=0.12",
+    "soxr>=0.5",
     "flask>=3.0",            # legacy_app only; removed once the React app covers its flow
 ]
 
@@ -98,7 +99,7 @@ ignore_errors = true
 
 [[tool.mypy.overrides]]
 module = ["panns_inference.*", "vosk.*", "speechbrain.*", "pyannote.*", "faster_whisper.*", "librosa.*",
-          "soundfile.*", "scipy.*", "sklearn.*", "dramatiq.*", "torch.*"]
+          "soundfile.*", "soxr.*", "scipy.*", "sklearn.*", "dramatiq.*", "torch.*"]
 ignore_missing_imports = true
 
 # ------------------------------------------------------------------ pytest

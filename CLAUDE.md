@@ -14,3 +14,7 @@ long Hindi recordings and turns them into reviewed, speaker-attributed, tagged T
 - `prototype/` is the untouched laugh prototype. Parity tests compare the pipeline against it.
   Don't edit it.
 - Never commit audio, models, `.env` or anything in `data/`.
+- The delivered dataset must match `data/reference-package` (contract in `config/dataset/`).
+  Machine output never fills a reviewed field; null means unreviewed. Keep
+  `tests/test_package.py::test_reference_package_round_trip` passing (it runs when the package
+  is present locally).

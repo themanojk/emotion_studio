@@ -33,7 +33,7 @@ export interface paths {
         };
         /**
          * Stats
-         * @description Kept clips and minutes per emotion and speaker, and moments per decision.
+         * @description Raw, candidate, approved and unreviewed hours; reviewed hours per delivery label, speaker, language.
          */
         get: operations["stats_api_v1_stats_get"];
         put?: never;
@@ -68,38 +68,52 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** DatasetStats */
+        /**
+         * DatasetStats
+         * @description Hours as the collection rules count them: unions of intervals, unknown is not neutral.
+         */
         DatasetStats: {
             /** Sources */
             sources: number;
-            /** Source Minutes */
-            source_minutes: number;
+            /** Raw Source Hours */
+            raw_source_hours: number;
             /** Sources Without Duration */
             sources_without_duration: number;
             /** Clips */
             clips: number;
-            /** Clip Minutes */
-            clip_minutes: number;
-            /** By Emotion */
-            by_emotion: {
-                [key: string]: components["schemas"]["EmotionSummary"];
+            /** Clips By Review Status */
+            clips_by_review_status: {
+                [key: string]: number;
             };
-            /** Moments */
-            moments: {
+            /** Candidate Hours */
+            candidate_hours: number;
+            /** Approved Hours */
+            approved_hours: number;
+            /** Unreviewed Hours */
+            unreviewed_hours: number;
+            /** Training Eligible Clips */
+            training_eligible_clips: number;
+            /** Training Eligible Hours */
+            training_eligible_hours: number;
+            /** Labels */
+            labels: {
+                [key: string]: components["schemas"]["LabelHours"];
+            };
+            /** By Speaker */
+            by_speaker: {
                 [key: string]: {
                     [key: string]: number;
                 };
             };
-        };
-        /** EmotionSummary */
-        EmotionSummary: {
-            /** Clips */
-            clips: number;
-            /** Minutes */
-            minutes: number;
-            /** Speakers */
-            speakers: {
-                [key: string]: components["schemas"]["SpeakerMinutes"];
+            /** By Language */
+            by_language: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            /** Machine Moments */
+            machine_moments: {
+                [key: string]: number;
             };
         };
         /** HTTPValidationError */
@@ -116,18 +130,29 @@ export interface components {
             /** Version */
             version: string;
         };
+        /** LabelHours */
+        LabelHours: {
+            /** Reviewed Hours */
+            reviewed_hours: number;
+            /** Approved Hours */
+            approved_hours: number;
+        };
         /** SourceOut */
         SourceOut: {
             /** Id */
             id: number;
             /** Project Id */
             project_id: number;
+            /** Seq */
+            seq: number;
             /** File Name */
             file_name: string;
             /** Duration S */
             duration_s: number | null;
             /** Sample Rate */
             sample_rate: number | null;
+            /** Channels */
+            channels: number | null;
             /** Licence Note */
             licence_note: string;
             /** Num Speakers */
@@ -137,13 +162,6 @@ export interface components {
              * Format: date-time
              */
             added_at: string;
-        };
-        /** SpeakerMinutes */
-        SpeakerMinutes: {
-            /** Clips */
-            clips: number;
-            /** Minutes */
-            minutes: number;
         };
         /** ValidationError */
         ValidationError: {

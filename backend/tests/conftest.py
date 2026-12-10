@@ -7,8 +7,19 @@ import uuid
 import pytest
 from sqlalchemy import create_engine, text
 
+from emotion_clips.core.settings import get_settings
 from emotion_clips.db import session_scope, upgrade
 from emotion_clips.db.repo import seed, sync_categories
+
+
+@pytest.fixture(autouse=True)
+def data_dir(tmp_path, monkeypatch):
+    """Every test writes clips, logs and packages into its own data folder, never the repo's."""
+    d = tmp_path / "data"
+    monkeypatch.setenv("EMOTION_CLIPS_DATA_DIR", str(d))
+    get_settings.cache_clear()
+    yield d
+    get_settings.cache_clear()
 
 
 @pytest.fixture

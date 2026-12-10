@@ -46,6 +46,16 @@ class Settings(BaseSettings):
         return self.categories_file or self.home / "config" / "categories.yaml"
 
     @property
+    def contract_dir(self) -> Path:
+        """field-contract.json and collection-rules.txt, copied into every export."""
+        return self.home / "config" / "dataset"
+
+    @property
+    def library(self) -> Path:
+        """Where clip audio lives: <data>/library/<tenant>/<project>/audio/."""
+        return self.data / "library"
+
+    @property
     def log_dir(self) -> Path:
         return self.data / "logs"
 

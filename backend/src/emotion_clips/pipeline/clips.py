@@ -198,7 +198,7 @@ def make_clip(y, sr, win_s, win_e, owner, laughs, turns, all_laughs, asr, args, 
     if args.language == "hi" and not is_hindi(transcript):
         stats["not_language"] += 1
         return None
-    own_c = [{k: w[k] for k in ("start", "end", "word")} for w in shift(own, cs)]
+    own_c = [{k: w.get(k) for k in ("start", "end", "word", "probability")} for w in shift(own, cs)]
     regs = []
     for r in shift(rel, cs):
         rr = {
@@ -224,6 +224,7 @@ def make_clip(y, sr, win_s, win_e, owner, laughs, turns, all_laughs, asr, args, 
         "other_speech": round(other, 3),
         "hindi_prob": None if p_hi is None else round(p_hi, 3),
         "asr_confidence": asr.confidence(),
+        "asr_engine": getattr(asr, "name", None),
     }
 
 
@@ -454,6 +455,7 @@ def _record(cid, owner, reg, clip, rel_name, music, crowd) -> dict:
         "crowd": round(crowd, 3),
         "hindi_prob": clip["hindi_prob"],
         "asr_confidence": clip["asr_confidence"],
+        "asr_engine": clip.get("asr_engine"),
         "source_file": rel_name,
         "source_start": round(clip["abs_start"], 2),
         "source_end": round(clip["abs_end"], 2),

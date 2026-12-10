@@ -1,4 +1,4 @@
-"""Database commands: db upgrade|seed|url, sources add|list, stats."""
+"""Database commands: db upgrade|seed|url|revision, sources add|list, stats, export, import."""
 
 from __future__ import annotations
 
@@ -16,9 +16,11 @@ def db_main(argv: list[str]) -> None:
     p = argparse.ArgumentParser(prog="emotion-clips db")
     p.add_argument(
         "action",
-        choices=["upgrade", "seed", "url"],
-        help="upgrade: create or migrate the schema; seed: sample tenants and users; url: show the URL",
+        choices=["upgrade", "seed", "url", "revision"],
+        help="upgrade: create or migrate the schema; seed: sample tenants and users; url: show the URL; "
+        "revision: generate a migration from model changes",
     )
+    p.add_argument("-m", "--message", help="revision: what changed")
     a = p.parse_args(argv)
     from .db import safe_url, session_scope, upgrade
     from .db.repo import seed, sync_categories
@@ -113,15 +115,62 @@ def stats_main(argv: list[str]) -> None:
     if a.json:
         print(json.dumps(d, ensure_ascii=False, indent=1))
         return
-    print(
-        f"Recordings: {d['sources']} ({d['source_minutes']} min)   "
-        f"Kept clips: {d['clips']} ({d['clip_minutes']} min)"
+
+    def hm(hours: float) -> str:
+        return f"{hours * 60:8.1f} min"
+
+    print(f"Recordings: {d['sources']}  raw {hm(d['raw_source_hours'])}")
+    print(f"Clips: {d['clips']}  " + "  ".join(f"{k} {v}" for k, v in d["clips_by_review_status"].items()))
+    print(f"  candidate  {hm(d['candidate_hours'])}")
+    print(f"  approved   {hm(d['approved_hours'])}")
+    print(f"  unreviewed {hm(d['unreviewed_hours'])}  (no reviewed delivery span yet: unknown, not neutral)")
+    print(f"  training eligible {d['training_eligible_clips']} clips {hm(d['training_eligible_hours'])}")
+    print("\nReviewed time per delivery label (overlaps counted once):")
+    for label, v in d["labels"].items():
+        print(f"  {label:<24} reviewed {hm(v['reviewed_hours'])}   approved {hm(v['approved_hours'])}")
+    for title, key in (("speaker", "by_speaker"), ("language", "by_language")):
+        if d[key]:
+            print(f"\nBy {title}:")
+            for who, labels in d[key].items():
+                print(f"  {who:<20} " + "  ".join(f"{k} {v * 60:.1f} min" for k, v in labels.items()))
+    if d["machine_moments"]:
+        print("\nMachine laughter moments: " + "  ".join(f"{k} {v}" for k, v in d["machine_moments"].items()))
+
+
+def export_main(argv: list[str]) -> None:
+    p = argparse.ArgumentParser(prog="emotion-clips export", description="Write a dataset package.")
+    p.add_argument("--out", required=True, help="new, empty folder for the package")
+    p.add_argument("--tenant")
+    p.add_argument("--project", default="default")
+    p.add_argument(
+        "--scope",
+        choices=["all", "approved", "eligible"],
+        default="all",
+        help="all current clips (default), only approved ones, or only training-eligible ones",
     )
-    for emotion, e in d["by_emotion"].items():
-        print(f"\n  {emotion:<10} {e['clips']:>5} clips  {e['minutes']:>7.1f} min")
-        for spk, v in e["speakers"].items():
-            print(f"    {spk:<20} {v['clips']:>5} clips  {v['minutes']:>7.1f} min")
-    if d["moments"]:
-        print("\nMoments by decision:")
-        for cat, decs in d["moments"].items():
-            print(f"  {cat:<10} " + "  ".join(f"{k} {v}" for k, v in sorted(decs.items())))
+    p.add_argument("--no-zip", action="store_true", help="skip the .zip next to the folder")
+    p.add_argument("--title", help="heading of index.html")
+    a = p.parse_args(argv)
+    from .dataset.package import export_package
+    from .db import session_scope
+
+    with session_scope() as s:
+        r = export_package(s, Path(a.out), a.project, a.tenant, a.scope, not a.no_zip, a.title)
+    print(
+        f"{r.clips} clips, {r.minutes} min -> {r.path}" + (f"  (+ {r.zip_path.name})" if r.zip_path else "")
+    )
+    print(f"Open {r.path / 'index.html'} to listen and check.")
+
+
+def import_main(argv: list[str]) -> None:
+    p = argparse.ArgumentParser(prog="emotion-clips import", description="Load a dataset package.")
+    p.add_argument("folder", help="package folder with manifest.jsonl")
+    p.add_argument("--tenant")
+    p.add_argument("--project", default="default")
+    a = p.parse_args(argv)
+    from .dataset.package import import_package
+    from .db import session_scope
+
+    with session_scope() as s:
+        c = import_package(s, Path(a.folder), a.project, a.tenant)
+    print(f"{c['records']} records ({c['new']} new, {c['updated']} updated), {c['sources']} new recordings")

@@ -15,7 +15,9 @@ Summary:
 | Queue | Redis 7 | Docker, `make up` (127.0.0.1:6380) |
 | Pipeline | PANNs (events), pyannote / ECAPA (speakers), Vosk Hindi (text) | inside workers and the CLI |
 
-Tenancy: `tenants` → `users` and `projects` → `sources` → `moments` / `clips`. There is no login
+Tenancy: `tenants` → `users` and `projects` → `sources` → `moments` / `clips` → `delivery_spans`,
+`clip_revisions`. A clip row is one aayam-expressive-1.0 record (see README, "The dataset");
+`backend/src/emotion_clips/dataset/` converts rows to records and back, and owns export/import. There is no login
 yet; the CLI and API act for `EMOTION_CLIPS_DEFAULT_TENANT` (seed: `littra`).
 
 Decision records: `docs/decisions/`.

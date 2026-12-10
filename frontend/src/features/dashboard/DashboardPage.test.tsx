@@ -4,21 +4,32 @@ import { afterEach, expect, test, vi } from "vitest";
 
 import { DashboardPage } from "./DashboardPage";
 
+const zero = { reviewed_hours: 0, approved_hours: 0 };
 const stats = {
   sources: 2,
-  source_minutes: 95.5,
+  raw_source_hours: 1.5916,
   sources_without_duration: 0,
   clips: 3,
-  clip_minutes: 0.3,
-  by_emotion: {
-    laugh: { clips: 3, minutes: 0.3, speakers: { Anita: { clips: 3, minutes: 0.3 } } },
+  clips_by_review_status: { draft: 2, approved: 1 },
+  candidate_hours: 0.005,
+  approved_hours: 0.0011,
+  unreviewed_hours: 0.003,
+  training_eligible_clips: 0,
+  training_eligible_hours: 0,
+  labels: {
+    neutral: { reviewed_hours: 0.0011, approved_hours: 0.0011 },
+    speaker_smiling: zero,
+    speaker_laughing_words: { reviewed_hours: 0.0006, approved_hours: 0 },
+    standalone_laughter: zero,
   },
-  moments: {},
+  by_speaker: { spk_001: { neutral: 0.0011 } },
+  by_language: { unverified: { neutral: 0.0011 } },
+  machine_moments: { pending: 4 },
 };
 
 afterEach(() => vi.unstubAllGlobals());
 
-test("shows totals and a row per emotion and speaker", async () => {
+test("shows hours by review state, label and speaker", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(
@@ -31,6 +42,8 @@ test("shows totals and a row per emotion and speaker", async () => {
       <DashboardPage />
     </QueryClientProvider>,
   );
-  expect(await screen.findByText("95.5 min")).toBeInTheDocument();
-  expect(screen.getByRole("cell", { name: "Anita" })).toBeInTheDocument();
+  expect(await screen.findByText("1.59 h")).toBeInTheDocument();
+  expect(screen.getByRole("cell", { name: "Speaker laughing words" })).toBeInTheDocument();
+  expect(screen.getByRole("cell", { name: "spk_001" })).toBeInTheDocument();
+  expect(screen.getByText(/2 draft, 1 approved/)).toBeInTheDocument();
 });

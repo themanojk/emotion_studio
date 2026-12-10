@@ -24,6 +24,7 @@ import time
 from pathlib import Path
 
 from .core.categories import get_category
+from .core.errors import UserError
 from .core.logging import bind_context, reset_context, setup_logging
 from .core.settings import get_settings
 from .pipeline import asr as asr_mod
@@ -329,13 +330,8 @@ class DBHook:
                 **run.params,
                 "stats": {k: v for k, v in stats.items() if isinstance(v, (int, float))},
             }
+            run.params = {**run.params, "recorded": counts}
             finish_run(run)
-        logger.info(
-            "Database: %d laugh + %d neutral clips recorded, %d new moments",
-            counts["clips"],
-            counts["neutral"],
-            counts["moments"],
-        )
         reset_context(self.ctx)
 
     def failed(self, e: Exception) -> None:
@@ -352,7 +348,9 @@ class DBHook:
 COMMANDS = {
     "db": "upgrade | seed | url: create or migrate the database, add sample tenants and users",
     "sources": "add PATH... | list: register recordings",
-    "stats": "clips and minutes per emotion and speaker",
+    "stats": "hours per delivery label, speaker and review state",
+    "export": "--out FOLDER: write the dataset package (manifest.jsonl, annotations, audio)",
+    "import": "FOLDER: load a dataset package into a project",
     "build": "find laughs + speakers and cut tagged clips",
     "diagnose": "what the detector hears in one file",
     "app": "start the local web app",
@@ -392,7 +390,7 @@ def entry() -> None:
     except KeyboardInterrupt:
         logger.warning("Stopped by user")
         raise SystemExit(130) from None
-    except LookupError as e:  # missing tenant, project, category: a message, not a stack trace
+    except (LookupError, UserError) as e:  # missing tenant, bad package...: a message, not a stack trace
         logger.error("%s", e.args[0] if e.args else e)
         raise SystemExit(1) from None
     except SystemExit:
@@ -403,10 +401,10 @@ def entry() -> None:
 
 
 def run_command(cmd: str, rest: list[str], verbosity: int) -> None:
-    if cmd in ("db", "sources", "stats"):
+    if cmd in ("db", "sources", "stats", "export", "import"):
         from . import manage
 
-        getattr(manage, f"{cmd}_main")(rest)
+        getattr(manage, f"{cmd}_main")(rest)  # import_main, export_main, ...
     elif cmd == "build":
         build_main(rest + ["-v"] * max(verbosity, 0) + (["-q"] if verbosity < 0 else []))
     elif cmd == "diagnose":
