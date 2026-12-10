@@ -38,7 +38,10 @@ router = APIRouter(prefix="/api/v1", tags=["review"])
 UserHandle = Annotated[str | None, Header(alias="X-User-Handle")]
 # a review status, or a queue: "to_review" (draft and needs_correction: needs a first listener) or
 # "second_listen" (approved with an expressive span, waiting for a different second listener)
-Status = Literal["to_review", "second_listen", "draft", "needs_correction", "approved", "rejected"]
+# "spot_check" (approved by the machine, picked for a person to listen to)
+Status = Literal[
+    "to_review", "second_listen", "spot_check", "draft", "needs_correction", "approved", "rejected"
+]
 DRAFT_PREVIEW = 120
 
 

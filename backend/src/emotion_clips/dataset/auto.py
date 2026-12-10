@@ -5,6 +5,8 @@ approval is made by the reviewer "auto", never by a person, and exports say so."
 from __future__ import annotations
 
 import logging
+import math
+import random
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -15,6 +17,7 @@ from .review import Approval, ReviewError, Span, approve_as_heard
 logger = logging.getLogger(__name__)
 
 AUTO_HANDLE = "auto"
+SPOT_CHECK_SHARE = 0.10  # of each batch the machine approves, a person listens to this share
 LAUGH_LABELS = {"speaker_laughing_words", "standalone_laughter"}
 AUTO_APPROVED_NOTE = (
     "\n\nThis project: the owner turned on automatic approval. Records whose review.reviewer is "
@@ -93,18 +96,54 @@ def auto_approve(s: Session, clip: Clip, robot: User) -> str | None:
     return None
 
 
+def pick_spot_checks(clips: list[Clip], share: float = SPOT_CHECK_SHARE) -> list[Clip]:
+    """Mark a random tenth (at least one) of these machine-approved clips for a person to listen to.
+    They stay approved; the spot-check queue shows them until a person approves or rejects them."""
+    if not clips:
+        return []
+    picked = random.sample(clips, max(1, math.ceil(len(clips) * share)))
+    for c in picked:
+        c.spot_check = True
+    s = Session.object_session(clips[0])
+    if s is not None:
+        s.flush()
+    logger.info("Spot check: %d of %d machine-approved clips picked for a person", len(picked), len(clips))
+    return picked
+
+
+def spot_check_tally(s: Session, project_id: int) -> dict[str, int]:
+    """Spot checks of a project: waiting for a person, confirmed by one, rejected by one."""
+    from ..db.models import Source
+
+    picked = s.scalars(
+        select(Clip).join(Source).where(Source.project_id == project_id, Clip.is_current, Clip.spot_check)
+    ).all()
+    out = {"waiting": 0, "confirmed": 0, "rejected": 0}
+    for c in picked:
+        if c.review_status == "rejected":
+            out["rejected"] += 1
+        elif c.reviewer is not None and c.reviewer.handle == AUTO_HANDLE:
+            out["waiting"] += 1
+        else:
+            out["confirmed"] += 1
+    return out
+
+
 def auto_approve_clips(s: Session, clips: list[Clip], tenant_id: int) -> tuple[int, dict[str, int]]:
     """Approve every untouched draft among `clips`. Returns (approved, reasons the rest were left)."""
     robot = auto_reviewer(s, tenant_id)
-    approved, left = 0, dict[str, int]()
+    done: list[Clip] = []
+    left = dict[str, int]()
     for c in clips:
         if c.review_status != "draft":
             continue
         why = auto_approve(s, c, robot)
         if why is None:
-            approved += 1
+            done.append(c)
         else:
             left[why] = left.get(why, 0) + 1
+    pick_spot_checks(done)
+    approved = len(done)
     logger.info(
         "Automatic approval: %d clips approved%s", approved, f"; left for a person: {left}" if left else ""
     )

@@ -1,6 +1,6 @@
 import { HeadphonesIcon, PauseIcon, PlayIcon, SkipForwardIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
 
 import { clipAudioUrl } from "@/api/client";
@@ -35,7 +35,9 @@ type Tally = { approved: number; rejected: number; skipped: number };
  * is approved unheard (a hidden tab pauses). */
 export function ListenThroughPage() {
   const navigate = useNavigate();
-  const queue = useClips({ status: "to_review" });
+  // ?status=spot_check goes through the machine-approved clips picked for a person instead
+  const spot = useSearchParams()[0].get("status") === "spot_check";
+  const queue = useClips({ status: spot ? "spot_check" : "to_review" });
   // the clips to go through, fixed when the page opens (the queue shrinks as they are approved)
   const [ids, setIds] = useState<number[] | null>(null);
   if (ids === null && queue.data) setIds(queue.data.items.map((c) => c.id));
@@ -51,8 +53,11 @@ export function ListenThroughPage() {
     <section aria-labelledby="listen-title" className="space-y-6">
       <PageHeader
         id="listen-title"
-        title="Listen through"
-        description="Each clip plays by itself. When it ends it is approved as heard (laughter as marked, text and speaker as proposed) and the next one starts. Press N to reject it instead, S to leave it for later."
+        title={spot ? "Spot check" : "Listen through"}
+        description={
+          (spot ? "Machine-approved clips picked for a person. " : "") +
+          "Each clip plays by itself. When it ends it is approved as heard (laughter as marked, text and speaker as proposed) and the next one starts. Press N to reject it instead, S to leave it for later."
+        }
         actions={
           <Button variant="outline" onClick={() => void navigate("/review")}>
             <XIcon aria-hidden /> Stop

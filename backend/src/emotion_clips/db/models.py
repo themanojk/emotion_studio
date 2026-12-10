@@ -334,6 +334,8 @@ class Clip(Base):
     rights_scope: Mapped[str | None] = mapped_column(Text)
     rights_expiry: Mapped[str | None] = mapped_column(String(30))  # ISO date
     split: Mapped[str] = mapped_column(String(20), default="unassigned")
+    # picked for a person to listen to after the machine approved it (the 10% spot check)
+    spot_check: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
     # review
     review_status: Mapped[str] = mapped_column(String(20), default=DRAFT)
     reviewer_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))

@@ -419,7 +419,8 @@ export interface paths {
         };
         /**
          * List Exports
-         * @description Exports so far, newest first, and how many clips each scope would hold now.
+         * @description Exports so far, newest first, and how many clips each scope would hold now (of one
+         *     recording and/or speaker when given).
          */
         get: operations["list_exports_api_v1_exports_get"];
         put?: never;
@@ -774,6 +775,16 @@ export interface components {
              * @enum {string}
              */
             scope: "eligible" | "approved" | "all";
+            /**
+             * Source Id
+             * @description only this recording's clips
+             */
+            source_id?: number | null;
+            /**
+             * Speaker Id
+             * @description only this speaker's clips
+             */
+            speaker_id?: number | null;
         };
         /** ExportOut */
         ExportOut: {
@@ -794,6 +805,16 @@ export interface components {
             minutes: number;
             /** Schema Version */
             schema_version: string | null;
+            /**
+             * Source Id
+             * @description only this recording's clips
+             */
+            source_id?: number | null;
+            /**
+             * Speaker Id
+             * @description only this speaker's clips
+             */
+            speaker_id?: number | null;
         };
         /** ExportsPage */
         ExportsPage: {
@@ -937,6 +958,13 @@ export interface components {
              * @description built clips are approved by the machine (reviewer "auto") without anyone listening
              */
             auto_approve: boolean;
+            /**
+             * Spot Checks
+             * @description machine-approved clips picked for a person: waiting, confirmed, rejected
+             */
+            spot_checks?: {
+                [key: string]: number;
+            };
         };
         /**
          * ProjectSettingsEdit
@@ -962,6 +990,13 @@ export interface components {
              * @description built clips are approved by the machine (reviewer "auto") without anyone listening
              */
             auto_approve: boolean;
+            /**
+             * Spot Checks
+             * @description machine-approved clips picked for a person: waiting, confirmed, rejected
+             */
+            spot_checks?: {
+                [key: string]: number;
+            };
             /**
              * Clips Changed
              * @description clips whose training-ready state changed
@@ -1653,7 +1688,7 @@ export interface operations {
             query?: {
                 tenant?: string | null;
                 project?: string | null;
-                status?: ("to_review" | "second_listen" | "draft" | "needs_correction" | "approved" | "rejected") | null;
+                status?: ("to_review" | "second_listen" | "spot_check" | "draft" | "needs_correction" | "approved" | "rejected") | null;
                 has_suggestion?: boolean | null;
                 speaker_id?: number | null;
                 source_id?: number | null;
@@ -1695,7 +1730,7 @@ export interface operations {
             query?: {
                 tenant?: string | null;
                 project?: string | null;
-                status?: ("to_review" | "second_listen" | "draft" | "needs_correction" | "approved" | "rejected") | null;
+                status?: ("to_review" | "second_listen" | "spot_check" | "draft" | "needs_correction" | "approved" | "rejected") | null;
                 has_suggestion?: boolean | null;
             };
             header?: never;
@@ -2247,6 +2282,8 @@ export interface operations {
         parameters: {
             query?: {
                 tenant?: string | null;
+                source_id?: number | null;
+                speaker_id?: number | null;
             };
             header?: never;
             path?: never;

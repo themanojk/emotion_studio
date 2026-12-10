@@ -262,6 +262,8 @@ class ExportOut(BaseModel):
     clip_count: int
     minutes: float
     schema_version: str | None
+    source_id: int | None = Field(default=None, description="only this recording's clips")
+    speaker_id: int | None = Field(default=None, description="only this speaker's clips")
 
 
 class ExportsPage(BaseModel):
@@ -274,6 +276,8 @@ class ExportsPage(BaseModel):
 
 class ExportCreate(BaseModel):
     scope: Literal["eligible", "approved", "all"] = "eligible"
+    source_id: int | None = Field(default=None, description="only this recording's clips")
+    speaker_id: int | None = Field(default=None, description="only this speaker's clips")
 
 
 class SourceRightsEdit(BaseModel):
@@ -326,6 +330,10 @@ class ProjectSettings(BaseModel):
     )
     auto_approve: bool = Field(
         description='built clips are approved by the machine (reviewer "auto") without anyone listening'
+    )
+    spot_checks: dict[str, int] = Field(
+        default_factory=dict,
+        description="machine-approved clips picked for a person: waiting, confirmed, rejected",
     )
 
 

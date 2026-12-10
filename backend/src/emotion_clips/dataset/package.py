@@ -66,7 +66,18 @@ def _dump(rec: dict[str, Any], indent: int | None = None) -> str:
     return json.dumps(rec, ensure_ascii=False, indent=indent)
 
 
-def project_clips(s: Session, project: Project, scope: str = "all") -> list[Clip]:
+@dataclass(frozen=True)
+class Only:
+    """Export only part of a project: one recording and/or one speaker."""
+
+    source_id: int | None = None
+    speaker_id: int | None = None
+
+    def __bool__(self) -> bool:
+        return self.source_id is not None or self.speaker_id is not None
+
+
+def project_clips(s: Session, project: Project, scope: str = "all", only: Only | None = None) -> list[Clip]:
     q = (
         select(Clip)
         .join(Source)
@@ -78,6 +89,10 @@ def project_clips(s: Session, project: Project, scope: str = "all") -> list[Clip
         q = q.where(Clip.review_status == "approved")
     elif scope == "eligible":
         q = q.where(Clip.training_eligible)
+    if only and only.source_id is not None:
+        q = q.where(Clip.source_id == only.source_id)
+    if only and only.speaker_id is not None:
+        q = q.where(Clip.speaker_id == only.speaker_id)
     return list(s.scalars(q))
 
 
@@ -98,13 +113,14 @@ def export_package(
     scope: str = "all",
     make_zip: bool = True,
     title: str | None = None,
+    only: Only | None = None,
 ) -> ExportResult:
     """Write every current clip of a project (or only approved / training-eligible ones).
     Refuses to write a package with invalid records or audio that no longer matches its checksum."""
     if scope not in SCOPES:
         raise PackageError(f"scope must be one of {SCOPES}")
     proj = get_project(s, project, tenant)
-    clips = project_clips(s, proj, scope)
+    clips = project_clips(s, proj, scope, only)
     records, problems = [], {}
     for c in clips:
         rec = to_record(c)
@@ -184,7 +200,11 @@ def export_package(
             minutes=minutes,
             schema_version=records[0][1]["schema_version"] if records else None,
             manifest_sha256=hashlib.sha256((out / "manifest.jsonl").read_bytes()).hexdigest(),
-            summary={"scope": scope, **headline},
+            summary={
+                "scope": scope,
+                **({"source_id": only.source_id, "speaker_id": only.speaker_id} if only else {}),
+                **headline,
+            },
         )
     )
     s.flush()

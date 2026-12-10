@@ -29,6 +29,7 @@ def test_waive_second_listener(api, url, tmp_path):  # noqa: F811
         "project": "default",
         "require_second_listener": True,
         "auto_approve": False,
+        "spot_checks": {"waiting": 0, "confirmed": 0, "rejected": 0},
     }
     assert api.get(f"/api/v1/clips/{cid}").json()["eligibility_problems"] == [
         "expressive span needs a second listener"

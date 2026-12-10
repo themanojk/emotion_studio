@@ -15,6 +15,7 @@ export function AutoApproveSetting() {
   const save = useSetProjectSettings();
   if (!data) return null;
   const on = data.auto_approve;
+  const spot = data.spot_checks ?? {};
   return (
     <div className="flex items-start gap-3 rounded-lg border p-3 text-sm">
       <Checkbox
@@ -50,6 +51,12 @@ export function AutoApproveSetting() {
             ? 'On: every built clip is approved with the laughter, text and speaker the machine found, as reviewer "auto". Exports say nobody listened to those. Clips you reviewed stay yours.'
             : "Off: a person approves each clip (Review → Listen through)."}
         </p>
+        {(spot.waiting ?? 0) + (spot.confirmed ?? 0) + (spot.rejected ?? 0) > 0 && (
+          <p>
+            Spot check (a random 10% of machine approvals, for a person): {spot.waiting ?? 0}{" "}
+            waiting, {spot.confirmed ?? 0} confirmed, {spot.rejected ?? 0} rejected.
+          </p>
+        )}
       </div>
     </div>
   );

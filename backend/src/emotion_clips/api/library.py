@@ -9,6 +9,8 @@ from typing import Annotated
 from fastapi import APIRouter, File, Form, Header, UploadFile
 from fastapi.responses import FileResponse
 
+from ..dataset.auto import spot_check_tally
+from ..dataset.package import Only
 from ..db.models import Export
 from ..db.repo import get_tenant
 from ..services import clips as clip_svc
@@ -72,16 +74,24 @@ def _export(e: Export) -> ExportOut:
         clip_count=e.clip_count,
         minutes=e.minutes,
         schema_version=e.schema_version,
+        source_id=e.summary.get("source_id"),
+        speaker_id=e.summary.get("speaker_id"),
     )
 
 
 @router.get("/exports", response_model=ExportsPage, tags=["exports"])
-def list_exports(s: SessionDep, tenant: str | None = None) -> ExportsPage:
-    """Exports so far, newest first, and how many clips each scope would hold now."""
+def list_exports(
+    s: SessionDep,
+    tenant: str | None = None,
+    source_id: int | None = None,
+    speaker_id: int | None = None,
+) -> ExportsPage:
+    """Exports so far, newest first, and how many clips each scope would hold now (of one
+    recording and/or speaker when given)."""
     t = get_tenant(s, tenant)
     return ExportsPage(
         exports=[_export(e) for e in svc.list_exports(s, t)],
-        counts=svc.scope_counts(s, t),
+        counts=svc.scope_counts(s, t, only=Only(source_id, speaker_id)),
         blocking=svc.blocking(s, t),
     )
 
@@ -93,7 +103,7 @@ def create_export(
     """Write a dataset package (manifest.jsonl, annotations, audio, contract, index.html) and its ZIP."""
     t = get_tenant(s, tenant)
     user = clip_svc.resolve_user(s, t, x_user)
-    return _export(svc.create_export(s, t, user, body.scope))
+    return _export(svc.create_export(s, t, user, body.scope, only=Only(body.source_id, body.speaker_id)))
 
 
 @router.get("/exports/{export_id}/download", response_class=FileResponse, tags=["exports"])
@@ -129,7 +139,10 @@ def get_project_settings(
     """The project's review rules."""
     p = svc.project_settings(s, get_tenant(s, tenant), project)
     return ProjectSettings(
-        project=p.name, require_second_listener=p.require_second_listener, auto_approve=p.auto_approve
+        project=p.name,
+        require_second_listener=p.require_second_listener,
+        auto_approve=p.auto_approve,
+        spot_checks=spot_check_tally(s, p.id),
     )
 
 
@@ -155,6 +168,7 @@ def set_project_settings(
         project=p.name,
         require_second_listener=p.require_second_listener,
         auto_approve=p.auto_approve,
+        spot_checks=spot_check_tally(s, p.id),
         clips_changed=n,
         clips_approved=approved,
         clips_left=left,

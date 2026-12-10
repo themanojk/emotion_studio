@@ -3,7 +3,14 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { exportDownloadUrl } from "@/api/client";
-import { useCreateExport, useExports, type ExportScope } from "@/api/hooks";
+import {
+  useCreateExport,
+  useExports,
+  useSources,
+  useSpeakers,
+  type ExportOnly,
+  type ExportScope,
+} from "@/api/hooks";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
@@ -40,20 +47,33 @@ const SCOPES: { value: ExportScope; name: string; about: string }[] = [
 
 /** Datasets out: write the package (the reference-package format) and download it as a ZIP. */
 export function ExportsPage() {
-  const { data, isPending, error } = useExports();
+  const [only, setOnly] = useState<ExportOnly>({});
+  const { data, isPending, error } = useExports(only);
+  const { data: sources } = useSources();
+  const { data: speakers } = useSpeakers();
   const create = useCreateExport();
   const [scope, setScope] = useState<ExportScope>("eligible");
   const count = data?.counts[scope] ?? 0;
   const chosen = SCOPES.find((s) => s.value === scope);
+  const recordingName = (id?: number | null) => sources?.find((s) => s.id === id)?.file_name;
+  const speakerName = (id?: number | null) => {
+    const sp = speakers?.find((s) => s.id === id);
+    return sp ? (sp.name ?? sp.key) : undefined;
+  };
+  const pick = (key: keyof ExportOnly, value: string) =>
+    setOnly((o) => ({ ...o, [key]: value ? Number(value) : undefined }));
 
   function run() {
-    create.mutate(scope, {
-      onSuccess: (e) => {
-        toast.success(`Exported ${e.clip_count} clip${e.clip_count === 1 ? "" : "s"}`);
-        window.location.assign(exportDownloadUrl(e.id));
+    create.mutate(
+      { scope, ...only },
+      {
+        onSuccess: (e) => {
+          toast.success(`Exported ${e.clip_count} clip${e.clip_count === 1 ? "" : "s"}`);
+          window.location.assign(exportDownloadUrl(e.id));
+        },
+        onError: (e) => toast.error(`Not exported: ${e.message}`),
       },
-      onError: (e) => toast.error(`Not exported: ${e.message}`),
-    });
+    );
   }
 
   return (
@@ -85,6 +105,36 @@ export function ExportsPage() {
               ))}
             </NativeSelect>
           </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="export-recording">Recording</Label>
+            <NativeSelect
+              id="export-recording"
+              value={only.source_id ?? ""}
+              onChange={(e) => pick("source_id", e.target.value)}
+            >
+              <NativeSelectOption value="">All recordings</NativeSelectOption>
+              {sources?.map((s) => (
+                <NativeSelectOption key={s.id} value={s.id}>
+                  {s.file_name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="export-speaker">Speaker</Label>
+            <NativeSelect
+              id="export-speaker"
+              value={only.speaker_id ?? ""}
+              onChange={(e) => pick("speaker_id", e.target.value)}
+            >
+              <NativeSelectOption value="">All speakers</NativeSelectOption>
+              {speakers?.map((s) => (
+                <NativeSelectOption key={s.id} value={s.id}>
+                  {s.name ?? s.key}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </div>
           <SaveButton saving={create.isPending} disabled={count === 0} onClick={run}>
             <PackageIcon aria-hidden /> Export {count} clip{count === 1 ? "" : "s"} and download
           </SaveButton>
@@ -112,6 +162,7 @@ export function ExportsPage() {
                   <TableHead>Clips</TableHead>
                   <TableHead>Minutes</TableHead>
                   <TableHead>Scope</TableHead>
+                  <TableHead>Only</TableHead>
                   <TableHead>Package</TableHead>
                   <TableHead className="pr-4 text-right">
                     <span className="sr-only">Download</span>
@@ -128,6 +179,11 @@ export function ExportsPage() {
                     <TableCell className="tabular-nums">{e.minutes.toFixed(1)}</TableCell>
                     <TableCell>
                       {SCOPES.find((s) => s.value === e.scope)?.name ?? e.scope}
+                    </TableCell>
+                    <TableCell>
+                      {[recordingName(e.source_id), speakerName(e.speaker_id)]
+                        .filter(Boolean)
+                        .join(" · ") || "—"}
                     </TableCell>
                     <TableCell className="font-mono text-xs text-muted-foreground">
                       {e.name}

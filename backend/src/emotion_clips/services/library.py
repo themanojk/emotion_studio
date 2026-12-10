@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from ..core.errors import UserError
 from ..core.settings import get_settings
-from ..dataset.package import SCOPES, export_package, project_clips
+from ..dataset.package import SCOPES, Only, export_package, project_clips
 from ..db.models import Export, Project, Source, Tenant, User
 from ..db.repo import add_source, file_sha256, get_project
 from ..pipeline.audio import AUDIO_EXTS
@@ -74,10 +74,12 @@ def save_upload(
     return src, created
 
 
-def scope_counts(s: Session, tenant: Tenant, project: str | None = None) -> dict[str, int]:
-    """How many clips each export scope would hold."""
+def scope_counts(
+    s: Session, tenant: Tenant, project: str | None = None, only: Only | None = None
+) -> dict[str, int]:
+    """How many clips each export scope would hold (of one recording / speaker if `only`)."""
     proj = get_project(s, project or "default", tenant.slug)
-    return {scope: len(project_clips(s, proj, scope)) for scope in SCOPES}
+    return {scope: len(project_clips(s, proj, scope, only)) for scope in SCOPES}
 
 
 def blocking(s: Session, tenant: Tenant, project: str | None = None) -> dict[str, int]:
@@ -106,25 +108,53 @@ def list_exports(s: Session, tenant: Tenant) -> list[Export]:
     )
 
 
+def _only_label(s: Session, proj: Project, only: Only | None) -> tuple[str, str]:
+    """(folder name part, words) for the part of the project being exported; checks it exists."""
+    from ..db.models import Speaker
+
+    parts, words = [], []
+    if only and only.source_id is not None:
+        src = s.get(Source, only.source_id)
+        if src is None or src.project_id != proj.id:
+            raise ClipNotFoundError(f"recording {only.source_id} not found")
+        parts.append(f"rec{src.seq}")
+        words.append(f"recording {src.file_name}")
+    if only and only.speaker_id is not None:
+        spk = s.get(Speaker, only.speaker_id)
+        if spk is None or spk.project_id != proj.id:
+            raise ClipNotFoundError(f"speaker {only.speaker_id} not found")
+        parts.append(f"spk{spk.id}")
+        words.append(f"speaker {spk.name or spk.key}")
+    return "".join(f"-{p}" for p in parts), " and ".join(words)
+
+
 def create_export(
-    s: Session, tenant: Tenant, user: User | None, scope: str, project: str | None = None
+    s: Session,
+    tenant: Tenant,
+    user: User | None,
+    scope: str,
+    project: str | None = None,
+    only: Only | None = None,
 ) -> Export:
-    """Write a dataset package (folder + ZIP) of the clips in `scope` into <data>/exports/."""
+    """Write a dataset package (folder + ZIP) of the clips in `scope` into <data>/exports/,
+    optionally only one recording's and/or one speaker's."""
     require_writer(user)
     if scope not in SCOPES:
         raise UserError(f"scope must be one of {', '.join(SCOPES)}")
     proj = get_project(s, project or "default", tenant.slug)
-    if not project_clips(s, proj, scope):
+    part, words = _only_label(s, proj, only)
+    if not project_clips(s, proj, scope, only):
         raise UserError(
             {
                 "eligible": "no clip is training-eligible yet: finish its review (and second listener)",
                 "approved": "no clip is approved yet",
                 "all": "the project has no clips yet",
             }[scope]
+            + (f" (for {words})" if words else "")
         )
     stamp = datetime.now(UTC).strftime("%Y-%m-%d-%H%M%S")
-    out = get_settings().data / "exports" / f"{tenant.slug}-{proj.name}-{scope}-{stamp}"
-    export_package(s, out, proj.name, tenant.slug, scope, make_zip=True)
+    out = get_settings().data / "exports" / f"{tenant.slug}-{proj.name}-{scope}{part}-{stamp}"
+    export_package(s, out, proj.name, tenant.slug, scope, make_zip=True, only=only)
     exp = s.scalar(select(Export).where(Export.path == str(out.resolve())).order_by(Export.id.desc()))
     if exp is None:
         raise UserError("the export was written but not recorded")

@@ -61,6 +61,8 @@ beforeEach(() => {
           clips_left: {},
         });
       if (path === "/api/v1/sources" && request.method === "GET") return json([]);
+      if (path === "/api/v1/speakers")
+        return json([{ id: 5, key: "spk_1", name: "Zakir", clips: 25, confirmed: 25 }]);
       if (path === "/api/v1/sources")
         return json(
           {
@@ -124,6 +126,20 @@ test("upload sends the file and opens the recording's page", async () => {
   const sent = calls.find((c) => c.method === "POST")?.body as FormData;
   // (jsdom drops the file name when it re-reads a form; the bytes are what it keeps)
   expect(await (sent.get("file") as Blob).text()).toBe("RIFF");
+});
+
+test("export only one speaker's clips", async () => {
+  renderAt("/exports");
+  await screen.findByRole("option", { name: "Zakir" });
+  await userEvent.selectOptions(screen.getByLabelText("Speaker"), "5");
+  await userEvent.selectOptions(screen.getByLabelText("Clips"), "approved");
+  await userEvent.click(await screen.findByRole("button", { name: /Export 8 clips and download/ }));
+  await waitFor(() =>
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({
+      scope: "approved",
+      speaker_id: 5,
+    }),
+  );
 });
 
 test("the second listener can be waived for the project", async () => {

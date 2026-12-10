@@ -1,7 +1,7 @@
 import { CircleCheckBigIcon, HeadphonesIcon, InboxIcon, XIcon } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 
-import { useClips, useExports, type QueueStatus } from "@/api/hooks";
+import { useClips, useExports, type QueueStatus, useProjectSettings } from "@/api/hooks";
 import { EligibleBadge } from "@/components/EligibleBadge";
 import { Blocking } from "@/components/Blocking";
 import { EmptyState } from "@/components/EmptyState";
@@ -39,6 +39,7 @@ export function ReviewQueuePage() {
   const filter = filterFromParams(params);
   const { data, isPending, error } = useClips(filter);
   const { data: exportsPage } = useExports();
+  const spotWaiting = useProjectSettings().data?.spot_checks?.waiting ?? 0;
   const query = filterToParams(filter);
   // the default view is "to review"; anything else counts as a filter the reviewer chose
   const filtered = filter.status !== "to_review" || filter.has_suggestion !== undefined;
@@ -55,15 +56,24 @@ export function ReviewQueuePage() {
         title="Review"
         description="Clips that still need a listener, in recording order. A clip leaves this list once you save a decision (Approve or Reject); choose “All clips” to see every one."
         actions={
-          filter.status === "to_review" &&
-          !!data?.total && (
-            <Button asChild>
-              <Link to="/review/listen">
-                <HeadphonesIcon aria-hidden /> Listen through {data.total} clip
-                {data.total === 1 ? "" : "s"}
-              </Link>
-            </Button>
-          )
+          <div className="flex flex-wrap gap-2">
+            {spotWaiting > 0 && (
+              <Button asChild variant="outline">
+                <Link to="/review/listen?status=spot_check">
+                  <HeadphonesIcon aria-hidden /> Spot-check {spotWaiting} clip
+                  {spotWaiting === 1 ? "" : "s"}
+                </Link>
+              </Button>
+            )}
+            {filter.status === "to_review" && !!data?.total && (
+              <Button asChild>
+                <Link to="/review/listen">
+                  <HeadphonesIcon aria-hidden /> Listen through {data.total} clip
+                  {data.total === 1 ? "" : "s"}
+                </Link>
+              </Button>
+            )}
+          </div>
         }
       />
       <Card className="gap-0 py-0">
@@ -81,6 +91,7 @@ export function ReviewQueuePage() {
             <SelectContent>
               <SelectItem value="to_review">To review</SelectItem>
               <SelectItem value="second_listen">Second listener</SelectItem>
+              <SelectItem value="spot_check">Spot check</SelectItem>
               <SelectItem value={ALL}>All clips</SelectItem>
               {STATUSES.map((s) => (
                 <SelectItem key={s} value={s}>

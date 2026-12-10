@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "./client";
 import type { components, operations } from "./schema";
@@ -275,10 +275,14 @@ export function useUpload() {
 }
 
 /** Exports so far, and how many clips each scope would export now. */
-export function useExports() {
+/** Part of the project to export: one recording and/or one speaker (undefined = all). */
+export type ExportOnly = { source_id?: number | undefined; speaker_id?: number | undefined };
+
+export function useExports(only: ExportOnly = {}) {
   return useQuery({
-    queryKey: ["exports"],
-    queryFn: () => unwrap(api.GET("/api/v1/exports")),
+    queryKey: ["exports", only],
+    queryFn: () => unwrap(api.GET("/api/v1/exports", { params: { query: only } })),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -286,7 +290,8 @@ export function useExports() {
 export function useCreateExport() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (scope: ExportScope) => unwrap(api.POST("/api/v1/exports", { body: { scope } })),
+    mutationFn: ({ scope, ...only }: { scope: ExportScope } & ExportOnly) =>
+      unwrap(api.POST("/api/v1/exports", { body: { scope, ...only } })),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["exports"] }),
   });
 }

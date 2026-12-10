@@ -30,6 +30,7 @@ import { clipsFilter, clipsParams } from "./params";
 const STATUS_OPTIONS: { value: QueueStatus; label: string }[] = [
   { value: "approved", label: "Approved" },
   { value: "second_listen", label: "Waiting for a second listener" },
+  { value: "spot_check", label: "Machine-approved, picked for a spot check" },
   { value: "draft", label: labelName("draft") },
   { value: "needs_correction", label: labelName("needs_correction") },
   { value: "rejected", label: labelName("rejected") },

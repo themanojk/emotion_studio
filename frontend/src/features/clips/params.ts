@@ -6,6 +6,7 @@ const STATUSES: QueueStatus[] = [
   "approved",
   "rejected",
   "second_listen",
+  "spot_check",
 ];
 
 const num = (v: string | null) => (v && /^\d+$/.test(v) ? Number(v) : undefined);

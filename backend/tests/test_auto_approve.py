@@ -60,6 +60,20 @@ def test_owner_turns_on_automatic_approval(api, url, tmp_path):  # noqa: F811
     assert 'review.reviewer is "auto"' in read["collection-rules.txt"]
     assert "Approved automatically — nobody listened." in read["index.html"]
 
+    # a tenth of what the machine approved (at least one) waits for a person
+    spot = api.get("/api/v1/clips", params={"status": "spot_check"}).json()
+    assert spot["total"] == 1
+    assert api.get("/api/v1/project-settings").json()["spot_checks"] == {
+        "waiting": 1,
+        "confirmed": 0,
+        "rejected": 0,
+    }
+    with session_scope(url) as s:
+        mk = s.scalar(select(User).where(User.handle == "rev-mk"))
+        set_review(s, s.get(Clip, spot["items"][0]["id"]), mk, "rejected", reasons=["no_laughter"])
+    assert api.get("/api/v1/clips", params={"status": "spot_check"}).json()["total"] == 0
+    assert api.get("/api/v1/project-settings").json()["spot_checks"]["rejected"] == 1
+
     # turning it off approves nothing more and keeps what was approved
     r = api.put("/api/v1/project-settings", json={"auto_approve": False}, headers=MK)
     assert r.json()["auto_approve"] is False and r.json()["clips_approved"] == 0
@@ -94,3 +108,31 @@ def test_guessed_spans_follow_the_review_screen(url, tmp_path):
         assert guessed_spans(c)[0].label == "speaker_laughing_words"
         c.machine_suggestions = []
         assert [(x.label, x.start_s) for x in guessed_spans(c)] == [("neutral", 0.0)]
+
+
+def test_export_one_recording_or_speaker(api, url, tmp_path):  # noqa: F811
+    built(url, tmp_path)
+    _rights(url)
+    api.put("/api/v1/project-settings", json={"auto_approve": True}, headers=MK)
+    with session_scope(url) as s:
+        c = s.scalar(select(Clip).where(Clip.seq == 1))
+        source_id, speaker_id = c.source_id, c.speaker_id
+        same_speaker = len(
+            list(
+                s.scalars(select(Clip).where(Clip.speaker_id == speaker_id, Clip.review_status == "approved"))
+            )
+        )
+
+    counts = api.get("/api/v1/exports", params={"speaker_id": speaker_id}).json()["counts"]
+    assert counts["approved"] == same_speaker
+    ex = api.post("/api/v1/exports", json={"scope": "approved", "speaker_id": speaker_id}, headers=MK)
+    assert ex.status_code == 201, ex.text
+    assert ex.json()["clip_count"] == same_speaker and ex.json()["speaker_id"] == speaker_id
+    assert f"-spk{speaker_id}-" in ex.json()["name"]
+
+    ex = api.post("/api/v1/exports", json={"scope": "all", "source_id": source_id}, headers=MK)
+    assert ex.status_code == 201 and ex.json()["clip_count"] == 3 and "-rec1-" in ex.json()["name"]
+    listed = api.get("/api/v1/exports").json()["exports"][0]
+    assert listed["source_id"] == source_id
+
+    assert api.post("/api/v1/exports", json={"scope": "all", "source_id": 999}, headers=MK).status_code == 404

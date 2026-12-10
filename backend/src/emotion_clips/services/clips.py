@@ -55,6 +55,7 @@ class StaleRevisionError(UserError):
 # expressive span that still need the second listener the contract asks for
 TO_REVIEW = "to_review"
 SECOND_LISTEN = "second_listen"
+SPOT_CHECK = "spot_check"
 
 
 @dataclass(frozen=True)
@@ -135,6 +136,10 @@ def _queue_query(tenant: Tenant, f: QueueFilter) -> Select[Clip]:
             expressive.exists(),
             Project.require_second_listener.is_(True),
         )
+    elif f.status == SPOT_CHECK:
+        # approved by the machine and picked for a person; leaves once a person decides it
+        robots = select(User.id).where(User.handle == "auto")
+        q = q.where(Clip.spot_check.is_(True), Clip.review_status == "approved", Clip.reviewer_id.in_(robots))
     elif f.status:
         q = q.where(Clip.review_status == f.status)
     return q
