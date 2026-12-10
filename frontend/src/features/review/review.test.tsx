@@ -193,6 +193,7 @@ test("a save on a stale revision says the clip changed elsewhere", async () => {
 test("a draft has no decision preselected, and a clip without laughter can be marked neutral", async () => {
   const clip = clipDetail();
   clip.record.delivery.reviewed_spans = [];
+  clip.record.delivery.machine_suggestions = [];
   serve((c) => (c.url.pathname === "/api/v1/clips/7" ? json(clip) : undefined));
   renderAt("/review/7");
   const decision = await screen.findByRole("region", { name: "Decision" });
@@ -203,6 +204,44 @@ test("a draft has no decision preselected, and a clip without laughter can be ma
 
   await userEvent.click(screen.getByRole("button", { name: "Mark the whole clip neutral" }));
   expect(screen.getByLabelText("Label for span at 0.00 s")).toHaveValue("neutral");
+});
+
+test("a suggestion pre-fills a span, and A approves the whole review in one step", async () => {
+  const clip = clipDetail();
+  clip.record.delivery.reviewed_spans = [];
+  clip.next_id = 8;
+  serve((c) => {
+    if (c.method === "PUT" && c.url.pathname === "/api/v1/clips/7/approve")
+      return json({
+        ...clip,
+        record: { ...clip.record, review: { ...clip.record.review, status: "approved" } },
+      });
+    if (c.url.pathname === "/api/v1/users") return json([]);
+    if (c.url.pathname === "/api/v1/clips/7") return json(clip);
+    return undefined;
+  });
+  renderAt("/review/7");
+  // no recognised words inside 4.73-6.33 s: guessed as standalone laughter, not yet saved
+  expect(await screen.findByLabelText("Label for span at 4.73 s")).toHaveValue(
+    "standalone_laughter",
+  );
+  expect(screen.getByText(/Pre-filled from the laughter suggestion/)).toBeInTheDocument();
+
+  const quick = screen.getByRole("region", { name: "Quick review" });
+  expect(within(quick).getByRole("button", { name: /Approve as heard/ })).toBeEnabled();
+  await userEvent.keyboard("a");
+  await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
+  const put = calls.find((c) => c.method === "PUT");
+  expect(put?.url.pathname).toBe("/api/v1/clips/7/approve");
+  expect(put?.body).toMatchObject({
+    revision: 3,
+    spans: [{ label: "standalone_laughter", start_s: 4.73, end_s: 6.33 }],
+    speaker_id: 1,
+    split: "train",
+    languages: ["hi", "en"],
+  });
+  // and moves on to the next clip
+  await waitFor(() => expect(calls.some((c) => c.url.pathname === "/api/v1/clips/8")).toBe(true));
 });
 
 test("overlap check", () => {

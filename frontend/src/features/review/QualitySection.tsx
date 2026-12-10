@@ -1,38 +1,33 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useClipEdit, type ClipDetail } from "@/api/hooks";
 import { SaveButton } from "@/components/SaveButton";
 import { Segmented } from "@/components/Segmented";
 
+import { CHECKS, type Check, type CheckValue as Value, type QualityValues } from "./quality";
 import { SaveStatus } from "./SaveStatus";
 import { Section } from "./Section";
 
-type Props = { clip: ClipDetail; onReload: () => void };
+type Props = {
+  clip: ClipDetail;
+  onReload: () => void;
+  /** The answers as they stand on screen, saved or not (for "Approve as heard"). */
+  onDraft?: (values: QualityValues) => void;
+};
 
-const CHECKS = [
-  ["intelligible", "Every word is intelligible"],
-  ["complete_words", "No cut-off words at the edges"],
-  ["single_speaker", "Only one person speaks"],
-  ["own_laugh", "The laughter is the speaker's own"],
-  ["no_background_or_music", "No background laughter, voices or music"],
-  ["no_audible_artifacts", "No audible compression or editing artifacts"],
-  ["transcript_correct", "The verbatim transcript matches the audio"],
-  ["channel_mix_reviewed", "Both channels checked before the mono mix"],
-] as const;
-type Check = (typeof CHECKS)[number][0];
-type Value = boolean | null;
 type Choice = "unset" | "yes" | "no";
 
 const toChoice = (v: Value): Choice => (v === null ? "unset" : v ? "yes" : "no");
 const fromChoice = (c: Choice): Value => (c === "unset" ? null : c === "yes");
 
 /** Listening checks: each is not checked (null), yes or no. A clipping number is not approval. */
-export function QualitySection({ clip, onReload }: Props) {
+export function QualitySection({ clip, onReload, onDraft }: Props) {
   const q = clip.record.quality;
   const [values, setValues] = useState<Record<Check, Value>>(
     () => Object.fromEntries(CHECKS.map(([k]) => [k, q[k] ?? null])) as Record<Check, Value>,
   );
   const save = useClipEdit("quality", clip.id);
+  useEffect(() => onDraft?.(values), [values, onDraft]);
   const passed = CHECKS.filter(([k]) => values[k] === true).length;
 
   return (

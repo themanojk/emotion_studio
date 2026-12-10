@@ -117,9 +117,15 @@ def test_each_edit(client, ids, url):
         and rec["split"] == "train"
         and rec["review"]["reviewer"] == "rev-mk"
     )
-    # an approved clip leaves the "to review" queue
+    # an approved clip with its spans, text and speaker leaves the "to review" queue
     todo = client.get("/api/v1/clips", params={"status": "to_review"}).json()["items"]
     assert "1-1" not in [c["display_number"] for c in todo]
+
+    # one approved with only the decision saved stays in it
+    r = client.put(f"/api/v1/clips/{ids['1-2']}/review", json={"revision": 1, "status": "approved"})
+    assert r.status_code == 200
+    todo = client.get("/api/v1/clips", params={"status": "to_review"}).json()["items"]
+    assert "1-2" in [c["display_number"] for c in todo]
 
 
 def test_stale_revision_is_409(client, ids):
@@ -222,6 +228,8 @@ def test_approve_as_heard_rights_per_recording_and_second_listener(client, ids):
     queue = client.get("/api/v1/clips", params={"status": "second_listen"}).json()["items"]
     assert [c["display_number"] for c in queue] == ["1-1"]
     second = {"revision": 3, "status": "approved", "second": True, "split": "train"}
+    same = client.put(f"{base}/review", json=second, headers=MK)
+    assert same.status_code == 422 and "different person" in same.json()["detail"]
     d = client.put(f"{base}/review", json=second, headers=A1).json()
     assert d["eligibility_problems"] == [] and d["record"]["review"]["second_reviewer"] == "rev-a1"
     assert client.get("/api/v1/clips", params={"status": "second_listen"}).json()["total"] == 0

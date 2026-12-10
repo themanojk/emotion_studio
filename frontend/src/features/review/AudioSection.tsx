@@ -30,6 +30,7 @@ import {
   covered,
   findOverlap,
   fromRecord,
+  initialSpans,
   INTENSITIES,
   type Intensity,
   type Label,
@@ -48,17 +49,21 @@ type Props = {
   clip: ClipDetail;
   onPlayer: (controls: PlayerControls | null) => void;
   onReload: () => void;
+  /** The spans as they stand on screen, saved or not (for "Approve as heard"). */
+  onDraft?: (spans: DraftSpan[]) => void;
 };
 
 const MIN_SPAN_S = 0.05;
 
 /** Listen, see the machine's suggestions, and draw the reviewed delivery spans. */
-export function AudioSection({ clip, onPlayer, onReload }: Props) {
+export function AudioSection({ clip, onPlayer, onReload, onDraft }: Props) {
   const rec = clip.record;
   const duration = rec.audio.duration_seconds;
   const [kind, setKind] = useState<"wav" | "archive">("wav");
   const [saved, setSaved] = useState(() => fromRecord(rec));
-  const [spans, setSpans] = useState<DraftSpan[]>(saved);
+  const [start] = useState(() => initialSpans(rec));
+  const [spans, setSpans] = useState<DraftSpan[]>(start.spans);
+  useEffect(() => onDraft?.(spans), [spans, onDraft]);
   const [selected, setSelected] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [redraw, setRedraw] = useState(0);
@@ -244,6 +249,13 @@ export function AudioSection({ clip, onPlayer, onReload }: Props) {
           <Kbd>Del</Kbd> removes the selected span
         </li>
       </ul>
+      {start.fromSuggestion && !sameSpans(spans, saved) && saved.length === 0 && (
+        <p className="rounded-lg bg-accent px-3 py-2 text-xs text-accent-foreground">
+          Pre-filled from the laughter suggestion, with the label guessed from the words inside it.
+          Listen, then adjust the edges or the label if needed; nothing is saved until you approve
+          or click Save spans.
+        </p>
+      )}
       {message && (
         <Alert variant="destructive">
           <AlertDescription>{message}</AlertDescription>

@@ -67,6 +67,7 @@ export function ReviewQueuePage() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="to_review">To review</SelectItem>
+              <SelectItem value="second_listen">Second listener</SelectItem>
               <SelectItem value={ALL}>All clips</SelectItem>
               {STATUSES.map((s) => (
                 <SelectItem key={s} value={s}>

@@ -1,7 +1,7 @@
 import type { ClipFilter, QueueStatus, ReviewStatus } from "@/api/hooks";
 
 export const STATUSES: ReviewStatus[] = ["draft", "needs_correction", "approved", "rejected"];
-const QUEUE_STATUSES: QueueStatus[] = ["to_review", ...STATUSES];
+const QUEUE_STATUSES: QueueStatus[] = ["to_review", "second_listen", ...STATUSES];
 
 /** The queue filter lives in the URL (?status=&suggestion=), so the clip page and reloads keep it.
  * Without a status the queue shows what still needs a listener; ?status=all shows every clip. */

@@ -200,6 +200,8 @@ def set_review(
         raise ReviewError(f"split must be one of {', '.join(SPLITS)}")
     if status == "rejected" and not reasons:
         raise ReviewError("a rejection needs at least one reason")
+    if second and user is not None and clip.reviewer_id == user.id:
+        raise ReviewError("the second listener must be a different person from the first")
 
     def change() -> None:
         clip.review_status = status

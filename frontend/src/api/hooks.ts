@@ -99,6 +99,7 @@ type Bodies = {
   quality: Schemas["QualityEdit"];
   rights: Schemas["RightsEdit"];
   review: Schemas["ReviewEdit"];
+  approve: Schemas["ApproveEdit"];
 };
 
 function put<K extends keyof Bodies>(part: K, clipId: number, body: Bodies[K]) {
@@ -123,6 +124,11 @@ function put<K extends keyof Bodies>(part: K, clipId: number, body: Bodies[K]) {
       });
     case "rights":
       return api.PUT("/api/v1/clips/{clip_id}/rights", { ...path, body: body as Bodies["rights"] });
+    case "approve":
+      return api.PUT("/api/v1/clips/{clip_id}/approve", {
+        ...path,
+        body: body as Bodies["approve"],
+      });
     default:
       return api.PUT("/api/v1/clips/{clip_id}/review", { ...path, body: body as Bodies["review"] });
   }
@@ -138,6 +144,29 @@ export function useClipEdit<K extends keyof Bodies>(part: K, clipId: number) {
       qc.setQueriesData<ClipDetail>({ queryKey: ["clip", clipId] }, (old) =>
         old ? { ...clip, prev_id: old.prev_id, next_id: old.next_id } : clip,
       );
+      void qc.invalidateQueries({ queryKey: ["clips"] });
+      void qc.invalidateQueries({ queryKey: ["stats"] });
+    },
+  });
+}
+
+/** Rights for the whole recording: every clip cut from the clip's recording gets them. */
+export function useRecordingRights(clipId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Schemas["RecordingRightsEdit"]) =>
+      unwrap(
+        api.PUT("/api/v1/clips/{clip_id}/recording-rights", {
+          params: { path: { clip_id: clipId } },
+          body,
+        }),
+      ),
+    onSuccess: (result) => {
+      qc.setQueriesData<ClipDetail>({ queryKey: ["clip", clipId] }, (old) =>
+        old ? { ...result.clip, prev_id: old.prev_id, next_id: old.next_id } : result.clip,
+      );
+      // the other clips of the recording changed too
+      void qc.invalidateQueries({ queryKey: ["clip"] });
       void qc.invalidateQueries({ queryKey: ["clips"] });
       void qc.invalidateQueries({ queryKey: ["stats"] });
     },

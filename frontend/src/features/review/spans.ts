@@ -80,3 +80,36 @@ export function sameSpans(a: DraftSpan[], b: DraftSpan[]): boolean {
 export function labelInfo(label: Label | null) {
   return LABELS.find((l) => l.label === label);
 }
+
+/** Unsaved spans to start a review from: the saved reviewed spans, else one span per laughter
+ * suggestion. A suggestion with recognised words inside it is guessed as "speaker laughing
+ * words", one without as "standalone laughter". Nothing here is saved until a person saves it. */
+export function initialSpans(rec: ClipRecord): { spans: DraftSpan[]; fromSuggestion: boolean } {
+  if (rec.delivery.reviewed_spans.length > 0)
+    return { spans: fromRecord(rec), fromSuggestion: false };
+  const words = rec.transcript.words;
+  const spans = rec.delivery.machine_suggestions.map((m) => {
+    const spoken = words.some((w) => {
+      const mid = (w.start_seconds + w.end_seconds) / 2;
+      return mid > m.start_seconds && mid < m.end_seconds;
+    });
+    return {
+      key: newKey(),
+      label: (spoken ? "speaker_laughing_words" : "standalone_laughter") as Label,
+      start_s: Math.max(0, m.start_seconds),
+      end_s: Math.min(rec.audio.duration_seconds, m.end_seconds),
+      intensity: null,
+    };
+  });
+  // overlapping suggestions would be refused on save: keep the first of any overlapping pair
+  const kept: DraftSpan[] = [];
+  for (const s of sorted(spans)) if (!findOverlap([...kept, s])) kept.push(s);
+  return { spans: kept, fromSuggestion: kept.length > 0 };
+}
+
+/** The spans "Approve as heard" saves: the ones on screen, else the whole clip as neutral. */
+export function spansForApproval(spans: DraftSpan[], duration: number): DraftSpan[] {
+  return spans.length > 0
+    ? spans
+    : [{ key: "whole", label: "neutral", start_s: 0, end_s: duration, intensity: null }];
+}

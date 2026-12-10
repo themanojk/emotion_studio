@@ -4,20 +4,11 @@ import { useNavigate, useParams, useSearchParams } from "react-router";
 import { useClip } from "@/api/hooks";
 import { QueryState } from "@/components/QueryState";
 
-import { AudioSection } from "./AudioSection";
-import { ClipHeader } from "./ClipHeader";
 import { ClipSkeleton } from "./ClipSkeleton";
-import { DecisionSection } from "./DecisionSection";
-import { EligibilityCard } from "./EligibilityCard";
+import { ClipWorkspace } from "./ClipWorkspace";
 import { filterFromParams, filterToParams } from "./filter";
-import { HistoryCard } from "./HistoryCard";
 import { isTyping } from "./isTyping";
-import { QualitySection } from "./QualitySection";
-import { RightsSection } from "./RightsSection";
-import { SpeakerSection } from "./SpeakerSection";
-import { TranscriptSection } from "./TranscriptSection";
 import type { PlayerControls } from "./Waveform";
-import { WordsSection } from "./WordsSection";
 
 /** Review one clip: listen, label delivery spans, correct the text, confirm speaker and checks,
  * then decide. Each part saves on its own, against the revision it was loaded at. */
@@ -53,37 +44,14 @@ export function ClipReviewPage() {
   return (
     <QueryState isPending={isPending} error={error} skeleton={<ClipSkeleton />}>
       {clip && (
-        // sections keep their unsaved input until another clip is opened
-        <div key={clip.id} className="space-y-6">
-          <ClipHeader clip={clip} query={query} />
-          <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
-            <div className="min-w-0 space-y-6">
-              <AudioSection
-                clip={clip}
-                onPlayer={(c) => {
-                  player.current = c;
-                }}
-                onReload={reload}
-              />
-              <WordsSection
-                words={clip.record.transcript.words}
-                onSeek={(t) => player.current?.seek(t)}
-              />
-              <TranscriptSection clip={clip} onReload={reload} />
-              {clip.revisions.length > 0 && <HistoryCard revisions={clip.revisions} />}
-            </div>
-            <aside
-              aria-label="Review panel"
-              className="space-y-6 xl:sticky xl:top-20 xl:max-h-[calc(100svh-6rem)] xl:overflow-y-auto xl:pr-1"
-            >
-              <EligibilityCard problems={clip.eligibility_problems} />
-              <SpeakerSection clip={clip} onReload={reload} />
-              <QualitySection clip={clip} onReload={reload} />
-              <RightsSection clip={clip} onReload={reload} />
-              <DecisionSection clip={clip} onReload={reload} />
-            </aside>
-          </div>
-        </div>
+        <ClipWorkspace
+          key={clip.id}
+          clip={clip}
+          query={query}
+          playerRef={player}
+          onReload={reload}
+          onNext={() => void navigate(next != null ? `/review/${next}${query}` : `/review${query}`)}
+        />
       )}
     </QueryState>
   );

@@ -1,6 +1,8 @@
 import { useState } from "react";
 
-import { useClipEdit, type ClipDetail } from "@/api/hooks";
+import { toast } from "sonner";
+
+import { useRecordingRights, type ClipDetail } from "@/api/hooks";
 import { SaveButton } from "@/components/SaveButton";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,18 +14,23 @@ import { Section } from "./Section";
 type Props = { clip: ClipDetail; onReload: () => void };
 type RightsStatus = ClipDetail["record"]["rights"]["status"];
 
-/** Permission to use this audio: status, where the evidence is, the permitted use and expiry. */
+/** Permission to use this audio: status, where the evidence is, the permitted use and expiry.
+ * Rights belong to the recording, so saving applies them to every clip cut from it. */
 export function RightsSection({ clip, onReload }: Props) {
   const r = clip.record.rights;
   const [status, setStatus] = useState<RightsStatus>(r.status);
   const [evidence, setEvidence] = useState(r.evidence_ref ?? "");
   const [scope, setScope] = useState(r.permitted_scope ?? "");
   const [expiry, setExpiry] = useState(r.expiry ?? "");
-  const save = useClipEdit("rights", clip.id);
+  const save = useRecordingRights(clip.id);
   const id = (name: string) => `rights-${name}-${clip.id}`;
 
   return (
-    <Section title="Rights" id="rights-title" description="Permission to use this audio.">
+    <Section
+      title="Rights"
+      id="rights-title"
+      description={`Permission for the whole recording: saving applies it to every clip of ${clip.record.source.file_name ?? "this recording"}.`}
+    >
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="grid gap-1.5">
           <Label htmlFor={id("status")}>Status</Label>
@@ -65,21 +72,31 @@ export function RightsSection({ clip, onReload }: Props) {
         <SaveButton
           saving={save.isPending}
           onClick={() =>
-            save.mutate({
-              revision: clip.record.review.revision,
-              status,
-              evidence_ref: evidence.trim() || null,
-              permitted_scope: scope.trim() || null,
-              expiry: expiry || null,
-            })
+            save.mutate(
+              {
+                revision: clip.record.review.revision,
+                status,
+                evidence_ref: evidence.trim() || null,
+                permitted_scope: scope.trim() || null,
+                expiry: expiry || null,
+              },
+              {
+                onSuccess: (r) =>
+                  toast.success(
+                    r.clips_changed === 1
+                      ? "Rights saved on 1 clip of this recording"
+                      : `Rights saved on ${r.clips_changed} clips of this recording`,
+                  ),
+              },
+            )
           }
         >
-          Save rights
+          Save for the recording
         </SaveButton>
         <SaveStatus
           what="Rights"
           error={save.error}
-          isSuccess={save.isSuccess}
+          isSuccess={false}
           submittedAt={save.submittedAt}
           onReload={onReload}
         />

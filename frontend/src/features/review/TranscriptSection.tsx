@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useClipEdit, type ClipDetail } from "@/api/hooks";
 import { SaveButton } from "@/components/SaveButton";
@@ -10,7 +10,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { SaveStatus } from "./SaveStatus";
 import { Section } from "./Section";
 
-type Props = { clip: ClipDetail; onReload: () => void };
+type Props = {
+  clip: ClipDetail;
+  onReload: () => void;
+  /** The text and languages as they stand on screen, saved or not (for "Approve as heard"). */
+  onDraft?: (text: string, languages: string[]) => void;
+};
 type Lang = "hi" | "en";
 const LANGS: { code: Lang; name: string }[] = [
   { code: "hi", name: "Hindi (hi)" },
@@ -18,12 +23,13 @@ const LANGS: { code: Lang; name: string }[] = [
 ];
 
 /** Correct the draft into the exact spoken words, and confirm the languages heard. */
-export function TranscriptSection({ clip, onReload }: Props) {
+export function TranscriptSection({ clip, onReload, onDraft }: Props) {
   const t = clip.record.transcript;
   const lang = clip.record.language;
   const [text, setText] = useState(t.verbatim_text ?? t.draft_text);
   const [langs, setLangs] = useState<string[]>(lang.verified ?? lang.requested);
   const save = useClipEdit("transcript", clip.id);
+  useEffect(() => onDraft?.(text, langs), [text, langs, onDraft]);
 
   function toggle(code: Lang) {
     setLangs((l) => (l.includes(code) ? l.filter((x) => x !== code) : [...l, code]));

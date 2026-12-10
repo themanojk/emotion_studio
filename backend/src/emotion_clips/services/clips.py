@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..core.errors import UserError
@@ -49,7 +49,8 @@ class StaleRevisionError(UserError):
     """The clip changed since the client loaded it."""
 
 
-# the queue's pseudo-statuses: clips that still need a (first) listener, and approved clips with an
+# the queue's pseudo-statuses: clips that still need a (first) listener (undecided, or approved with
+# only the decision saved), and approved clips with an
 # expressive span that still need the second listener the contract asks for
 TO_REVIEW = "to_review"
 SECOND_LISTEN = "second_listen"
@@ -95,7 +96,18 @@ def _queue_query(tenant: Tenant, f: QueueFilter) -> Select[Clip]:
     if f.project:
         q = q.where(Project.name == f.project)
     if f.status == TO_REVIEW:
-        q = q.where(Clip.review_status.in_(("draft", "needs_correction")))
+        # undecided, or approved with only the decision saved (the first listener's spans, text or
+        # speaker still missing): both still need a listener
+        any_span = select(DeliverySpan.id).where(DeliverySpan.clip_id == Clip.id)
+        unfinished = and_(
+            Clip.review_status == "approved",
+            or_(
+                ~any_span.exists(),
+                Clip.speaker_status != "confirmed",
+                Clip.verbatim_text.is_(None),
+            ),
+        )
+        q = q.where(or_(Clip.review_status.in_(("draft", "needs_correction")), unfinished))
     elif f.status == SECOND_LISTEN:
         # approved by one listener, with an expressive span, waiting for a different second listener
         expressive = select(DeliverySpan.id).where(
