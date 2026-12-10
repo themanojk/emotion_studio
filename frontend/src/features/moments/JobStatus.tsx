@@ -11,6 +11,7 @@ type Props = { run: Run };
 const NAME = {
   find: "Finding laughs",
   build: "Building clips",
+  split: "Splitting by speaker",
   export: "Export",
   import: "Import",
 };

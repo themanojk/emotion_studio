@@ -1,0 +1,115 @@
+"""Speaker split: solo stretches cut at pauses into clips of one voice, laughs and smiles suggested,
+and (with automatic approval) the suggestions become the clip's delivery spans."""
+
+import numpy as np
+from sqlalchemy import func, select
+
+from emotion_clips.dataset.auto import auto_approve_clips
+from emotion_clips.db import Clip, session_scope
+from emotion_clips.db.ingest import record_build
+from emotion_clips.db.models import Moment, Speaker
+from emotion_clips.db.repo import start_run
+from emotion_clips.pipeline.detect import SED_FPS
+from emotion_clips.pipeline.split import SplitOptions, clip_rows, cut_at_pauses, solo_pieces
+from test_ingest import make_source, write_build
+
+
+def _words(spec):
+    """[(start, end), ...] -> word dicts."""
+    return [{"start": a, "end": b, "word": f"w{i}", "probability": 0.9} for i, (a, b) in enumerate(spec)]
+
+
+def test_solo_pieces_leave_out_overlapping_speech():
+    turns = [
+        {"start": 0.0, "end": 10.0, "speaker": "A"},
+        {"start": 10.2, "end": 14.0, "speaker": "A"},  # joined with the first
+        {"start": 6.0, "end": 7.0, "speaker": "B"},  # B talks over A
+        {"start": 15.0, "end": 20.0, "speaker": "B"},
+    ]
+    got = [(p["speaker"], round(p["start"], 2), round(p["end"], 2)) for p in solo_pieces(turns, 0.1)]
+    # both voices at once is nobody's clean clip: B's interjection goes, and A's speech around it
+    assert got == [("A", 0.0, 5.9), ("A", 7.1, 14.0), ("B", 15.0, 20.0)]
+
+
+def test_cut_at_pauses():
+    o = SplitOptions(target_s=4.0, max_s=8.0, min_s=1.0, min_words=2)
+    words = _words([(0.0, 0.5), (0.6, 1.5), (1.6, 4.2), (4.6, 5.0), (5.1, 5.5), (7.0, 7.4), (7.5, 8.0)])
+    clips = [(round(a, 2), round(b, 2), len(g)) for a, b, g in cut_at_pauses(words, 0.0, 9.0, o)]
+    # past 4 s, the 0.4 s pause ends the first clip; the 1.5 s gap ends the second
+    assert clips == [(0.0, 4.45, 3), (4.45, 5.75, 2), (6.85, 8.25, 2)]
+    assert cut_at_pauses(_words([(0.0, 0.3)]), 0.0, 9.0, o) == [] and o.stats["too_short"] == 1
+
+
+def _probs(seconds, laugh_at=(), smile_at=()):
+    n = int(seconds * SED_FPS)
+    laugh = np.zeros(n, dtype=np.float32)
+    for a, b in laugh_at:
+        laugh[int(a * SED_FPS) : int(b * SED_FPS)] = 0.5
+    for a, b in smile_at:
+        laugh[int(a * SED_FPS) : int(b * SED_FPS)] = 0.05  # under the 0.07 threshold, over 40% of it
+    return {"laugh": laugh, "music": np.zeros(n), "crowd": np.zeros(n)}
+
+
+def test_clip_rows_tag_laughing_and_smiling():
+    o = SplitOptions(target_s=4.0, min_s=1.0)
+    piece = {"start": 0.0, "end": 12.0, "speaker": "A"}
+    words = _words([(0.2, 1.0), (1.1, 2.0), (2.1, 4.3), (5.0, 6.0), (6.1, 8.0), (9.5, 10.0), (10.1, 11.0)])
+    probs = _probs(12, laugh_at=[(1.2, 1.8)], smile_at=[(6.2, 7.2)])
+    rows = clip_rows(piece, words, probs, {}, o)
+    assert [(r["source_start"], r["source_end"]) for r in rows] == [(0.05, 4.55), (4.85, 8.25), (9.35, 11.25)]
+    first, second, third = rows
+    assert first["laughs"] == [{"start": 1.15, "end": 1.75, "peak": 0.5, "type": "speech_laugh"}]
+    assert first["smiles"] == []
+    assert second["laughs"] == [] and second["smiles"] == [{"start": 1.35, "end": 2.35}]
+    assert third["laughs"] == third["smiles"] == []
+    assert o.stats == {"clips": 3, "laughing": 1, "smiling": 1, "neutral": 1}
+
+    # someone else laughing in the stretch: not a clean single-speaker clip
+    other = {"B": [{"start": 9.6, "end": 10.5, "owner": "B"}]}
+    assert len(clip_rows(piece, words, probs, other, SplitOptions(target_s=4.0, min_s=1.0))) == 2
+
+
+def test_split_rows_become_tagged_clips(url, tmp_path):
+    rows = [
+        {
+            "kind": "split",
+            "id": f"split1_{i}",
+            "speaker": "src1-voice1",
+            "speaker_name": "Voice 1 of #1 (Zakir Khan or Neelesh Mishra?)",
+            "transcript": "हाँ ठीक है चलो",
+            "source_start": a,
+            "source_end": a + 4.0,
+            "words": [
+                {"start": 0.2, "end": 0.6, "word": "हाँ", "probability": 0.9},
+                {"start": 0.7, "end": 1.2, "word": "ठीक", "probability": 0.9},
+                {"start": 1.3, "end": 2.0, "word": "है", "probability": 0.9},
+            ],
+            "laughs": laughs,
+            "smiles": smiles,
+        }
+        for i, (a, laughs, smiles) in enumerate(
+            [
+                (2.0, [{"start": 0.5, "end": 1.0, "peak": 0.4, "type": "speech_laugh"}], []),
+                (10.0, [], [{"start": 1.0, "end": 2.0}]),
+                (20.0, [], []),
+            ]
+        )
+    ]
+    write_build(tmp_path / "split", "talk.wav", rows)
+    with session_scope(url) as s:
+        src = make_source(s, tmp_path)
+        run = start_run(s, "split", src)
+        counts = record_build(s, src, tmp_path / "split", "talk.wav", run.id)
+        assert counts["new"] == 3
+        assert s.scalar(select(func.count()).select_from(Moment)) == 0  # tags, not moments to answer
+        clips = list(s.scalars(select(Clip).order_by(Clip.start_s)))
+        assert [m["label"] for m in clips[1].machine_suggestions] == ["smile_candidate"]
+        voice = s.scalar(select(Speaker).where(Speaker.key == "src1-voice1"))
+        assert voice.name.startswith("Voice 1") and {c.speaker_id for c in clips} == {voice.id}
+        approved, left = auto_approve_clips(s, clips, src.project.tenant_id)
+        assert approved == 3 and not left
+        assert [[sp.label for sp in c.spans] for c in clips] == [
+            ["speaker_laughing_words"],
+            ["speaker_smiling"],
+            ["neutral"],
+        ]

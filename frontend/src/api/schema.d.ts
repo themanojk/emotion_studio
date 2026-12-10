@@ -410,6 +410,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources/{source_id}/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Split
+         * @description Queue a speaker split: every solo stretch of speech becomes a clip of one voice, with its
+         *     laughing and smiling suggested (approved automatically if the project says so).
+         */
+        post: operations["start_split_api_v1_sources__source_id__split_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sources/youtube": {
         parameters: {
             query?: never;
@@ -1304,7 +1325,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "find" | "build" | "export" | "import";
+            kind: "find" | "build" | "split" | "export" | "import";
             /**
              * Status
              * @enum {string}
@@ -1330,7 +1351,7 @@ export interface components {
             found?: number | null;
             /**
              * Added
-             * @description scan: new candidates (not already known)
+             * @description scan: new candidates; split: new clips
              */
             added?: number | null;
         };
@@ -2353,6 +2374,41 @@ export interface operations {
         };
     };
     start_build_api_v1_sources__source_id__build_post: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path: {
+                source_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_split_api_v1_sources__source_id__split_post: {
         parameters: {
             query?: {
                 tenant?: string | null;

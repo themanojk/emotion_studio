@@ -82,13 +82,21 @@ export function labelInfo(label: Label | null) {
 }
 
 /** Unsaved spans to start a review from: the saved reviewed spans, else one span per laughter
- * suggestion. A suggestion with recognised words inside it is guessed as "speaker laughing
- * words", one without as "standalone laughter". Nothing here is saved until a person saves it. */
+ * suggestion. A laughter suggestion with recognised words inside it is guessed as "speaker
+ * laughing words", one without as "standalone laughter"; a smile suggestion as "speaker smiling". Nothing here is saved until a person saves it. */
 export function initialSpans(rec: ClipRecord): { spans: DraftSpan[]; fromSuggestion: boolean } {
   if (rec.delivery.reviewed_spans.length > 0)
     return { spans: fromRecord(rec), fromSuggestion: false };
   const words = rec.transcript.words;
   const spans = rec.delivery.machine_suggestions.map((m) => {
+    if (m.label === "smile_candidate")
+      return {
+        key: newKey(),
+        label: "speaker_smiling" as Label,
+        start_s: Math.max(0, m.start_seconds),
+        end_s: Math.min(rec.audio.duration_seconds, m.end_seconds),
+        intensity: null,
+      };
     const spoken = words.some((w) => {
       const mid = (w.start_seconds + w.end_seconds) / 2;
       return mid > m.start_seconds && mid < m.end_seconds;

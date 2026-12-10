@@ -134,3 +134,16 @@ def start_build(
     t = get_tenant(s, tenant)
     user = clip_svc.resolve_user(s, t, x_user)
     return run_out(svc.start_build(s, t, source_id, user, enqueue))
+
+
+@router.post("/sources/{source_id}/split", response_model=RunOut, status_code=202)
+def start_split(
+    source_id: int, s: SessionDep, enqueue: EnqueueDep, x_user: UserHandle = None, tenant: str | None = None
+) -> RunOut:
+    """Queue a speaker split: every solo stretch of speech becomes a clip of one voice, with its
+    laughing and smiling suggested (approved automatically if the project says so)."""
+    from ..services.split import start_split as queue_split
+
+    t = get_tenant(s, tenant)
+    user = clip_svc.resolve_user(s, t, x_user)
+    return run_out(queue_split(s, t, source_id, user, enqueue))

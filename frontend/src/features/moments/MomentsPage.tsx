@@ -1,4 +1,4 @@
-import { HammerIcon, RadarIcon, SparklesIcon } from "lucide-react";
+import { HammerIcon, RadarIcon, SparklesIcon, UsersIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { toast } from "sonner";
@@ -26,6 +26,7 @@ export function MomentsPage() {
   const decide = useDecide(sourceId);
   const scan = useStartJob(sourceId, "scan");
   const build = useStartJob(sourceId, "build");
+  const split = useStartJob(sourceId, "split");
   const [chosen, setChosen] = useState<number | null>(null);
   const [autoplay, setAutoplay] = useState(false);
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -48,7 +49,9 @@ export function MomentsPage() {
       toast.success(
         lastRun.kind === "find"
           ? `Scan done: ${lastRun.added ?? 0} new moments to listen to`
-          : "Clips built: they are in Review",
+          : lastRun.kind === "split"
+            ? `Split done: ${lastRun.added ?? 0} new speaker clips`
+            : "Clips built: they are in Review",
       );
     seen.current = key;
   }, [lastRun]);
@@ -118,6 +121,17 @@ export function MomentsPage() {
       <RadarIcon aria-hidden /> {list.length ? "Scan again" : "Find laughs"}
     </SaveButton>
   );
+  const splitButton = (
+    <SaveButton
+      variant="outline"
+      saving={split.isPending}
+      disabled={running != null}
+      title="Every stretch where one person speaks becomes a clip of that voice, tagged natural, smiling or laughing"
+      onClick={() => split.mutate(undefined, { onError: (e) => toast.error(e.message) })}
+    >
+      <UsersIcon aria-hidden /> Split by speaker
+    </SaveButton>
+  );
   const buildButton = (
     <SaveButton
       saving={build.isPending}
@@ -153,6 +167,7 @@ export function MomentsPage() {
         actions={
           <>
             {scanButton}
+            {splitButton}
             {buildButton}
           </>
         }
@@ -171,6 +186,20 @@ export function MomentsPage() {
         <JobStatus run={running} />
       ) : (
         lastRun?.status === "failed" && <JobStatus run={lastRun} />
+      )}
+      {lastRun?.kind === "split" && lastRun.status === "done" && !running && (
+        <p className="text-sm">
+          Split into {lastRun.found ?? 0} speaker clips ({lastRun.added ?? 0} new). Each voice is a
+          speaker named “Voice 1 of …”: on{" "}
+          <Link to="/speakers" className="text-primary underline">
+            Speakers
+          </Link>
+          , play it and merge it into the right person. Then{" "}
+          <Link to={`/clips?recording=${sourceId}`} className="text-primary underline">
+            see the clips
+          </Link>
+          .
+        </p>
       )}
       {lastRun?.kind === "build" && lastRun.status === "done" && !running && (
         <p className="text-sm">

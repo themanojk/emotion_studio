@@ -72,6 +72,8 @@ beforeEach(() => {
         data = page(data.moments.map((x) => (x.id === Number(put[1]) ? { ...x, ...answer } : x)));
         return json(data.moments.find((x) => x.id === Number(put[1])));
       }
+      if (path === "/api/v1/sources/1/split")
+        return json({ id: 10, kind: "split", status: "queued", step: "waiting", pct: 0 }, 202);
       if (path === "/api/v1/sources/1/build")
         return json({ id: 9, kind: "build", status: "queued", step: "waiting", pct: 0 }, 202);
       return json({ detail: "not found" }, 404);
@@ -143,6 +145,17 @@ test("a recording never scanned offers the scan", async () => {
   renderPage();
   expect(await screen.findByText("No moments yet")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Find laughs/ })).toBeEnabled();
+});
+
+test("Split by speaker queues a split", async () => {
+  data = page([]);
+  renderPage();
+  await userEvent.click(await screen.findByRole("button", { name: /Split by speaker/ }));
+  await waitFor(() =>
+    expect(calls.some((c) => c.method === "POST" && c.path === "/api/v1/sources/1/split")).toBe(
+      true,
+    ),
+  );
 });
 
 test("a disabled Build says why", async () => {

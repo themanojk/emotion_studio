@@ -38,7 +38,15 @@ def build(run_id: int) -> None:
     run_build(run_id)
 
 
+@dramatiq.actor(max_retries=0, time_limit=6 * HOURS)
+def split(run_id: int) -> None:
+    """Split a recording into single-speaker clips with their delivery tagged."""
+    from ..services.split import run_split
+
+    run_split(run_id)
+
+
 def enqueue(kind: str, run_id: int) -> None:
     """Send a queued run to the worker."""
-    actor = scan if kind == "find" else build
+    actor = {"find": scan, "split": split}.get(kind, build)
     actor.send(run_id)

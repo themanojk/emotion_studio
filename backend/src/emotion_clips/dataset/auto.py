@@ -45,13 +45,16 @@ def auto_reviewer(s: Session, tenant_id: int) -> User:
 
 def guessed_spans(clip: Clip) -> list[Span]:
     """What the review screen pre-marks: one span per laughter suggestion ("speaker laughing words"
-    when recognised words fall inside it, else "standalone laughter"), overlapping ones dropped;
-    no suggestion means the whole clip as neutral."""
+    when recognised words fall inside it, else "standalone laughter"), "speaker smiling" for a
+    smile suggestion, overlapping ones dropped; no suggestion means the whole clip as neutral."""
     spans: list[Span] = []
     for m in sorted(clip.machine_suggestions or [], key=lambda x: x["start_seconds"]):
         start = max(0.0, float(m["start_seconds"]))
         end = min(clip.duration_s, float(m["end_seconds"]))
         if end <= start or (spans and start < spans[-1].end_s):
+            continue
+        if m.get("label") == "smile_candidate":
+            spans.append(Span("speaker_smiling", start, end))
             continue
         spoken = any(start < (w["start_seconds"] + w["end_seconds"]) / 2 < end for w in clip.words or [])
         spans.append(Span("speaker_laughing_words" if spoken else "standalone_laughter", start, end))

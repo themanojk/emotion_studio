@@ -233,7 +233,7 @@ class MomentOut(BaseModel):
 
 class RunOut(BaseModel):
     id: int
-    kind: Literal["find", "build", "export", "import"]
+    kind: Literal["find", "build", "split", "export", "import"]
     status: Literal["queued", "running", "done", "failed"]
     step: str | None
     pct: int | None
@@ -241,7 +241,7 @@ class RunOut(BaseModel):
     started_at: datetime
     finished_at: datetime | None
     found: int | None = Field(None, description="scan: candidates found")
-    added: int | None = Field(None, description="scan: new candidates (not already known)")
+    added: int | None = Field(None, description="scan: new candidates; split: new clips")
 
 
 class MomentsPage(BaseModel):

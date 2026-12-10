@@ -40,7 +40,8 @@ from .clips import ClipNotFoundError, require_writer
 
 logger = logging.getLogger(__name__)
 
-SCAN, BUILD = "find", "build"
+SCAN, BUILD, SPLIT = "find", "build", "split"
+_JOB_NAMES = {SCAN: "scan", BUILD: "build", SPLIT: "speaker split"}
 QUEUED, RUNNING = "queued", "running"
 SNIPPET_SR = 16000
 SNIPPET_PAD_S = 4.0  # context before and after a moment, so the listener hears what led up to it
@@ -210,7 +211,7 @@ def _busy(s: Session, src: Source) -> Run | None:
         .where(
             Run.source_id == src.id,
             Run.status.in_((QUEUED, RUNNING)),
-            Run.kind.in_((SCAN, BUILD)),
+            Run.kind.in_((SCAN, BUILD, SPLIT)),
             Run.progress.is_not(None),  # queued by the app (a terminal run reports no progress)
         )
         .order_by(Run.id.desc())
@@ -226,9 +227,9 @@ def _busy(s: Session, src: Source) -> Run | None:
 
 
 def latest_runs(s: Session, src: Source) -> list[Run]:
-    """The last scan and the last build of a recording, newest first."""
+    """The last scan, build and speaker split of a recording, newest first."""
     out = []
-    for kind in (SCAN, BUILD):
+    for kind in (SCAN, BUILD, SPLIT):
         r = s.scalar(
             select(Run)
             .where(Run.source_id == src.id, Run.kind == kind, Run.progress.is_not(None))
@@ -244,7 +245,7 @@ def _queue(s: Session, src: Source, kind: str, params: dict[str, Any], enqueue: 
     running = _busy(s, src)
     if running is not None:
         raise JobAlreadyRunningError(
-            f"a {'scan' if running.kind == SCAN else 'build'} of {src.file_name} is already "
+            f"a {_JOB_NAMES.get(running.kind, 'build')} of {src.file_name} is already "
             f"{running.status} (run {running.id})"
         )
     run = start_run(s, kind, src, params)

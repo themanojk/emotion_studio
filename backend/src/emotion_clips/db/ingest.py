@@ -40,6 +40,8 @@ from .repo import lock_project
 
 logger = logging.getLogger(__name__)
 DETECTOR_ORIGIN = {"laugh": "PANNs CNN14"}
+SMILE_SUGGESTION_LABEL = "smile_candidate"
+SMILE_ORIGIN = "PANNs CNN14 laughter score just under the laugh threshold (a guess)"
 
 MATCH_MS = 60  # a mark and a detected region within this many ms are the same moment
 TAG_RE = re.compile(r"</?[a-z_]+>")
@@ -189,6 +191,15 @@ def _suggestions(r: dict, category: str) -> list[dict[str, Any]]:
             "reviewed": False,
         }
         for lg in r.get("laughs") or []
+    ] + [
+        {
+            "start_seconds": round(float(sm["start"]), 3),
+            "end_seconds": round(float(sm["end"]), 3),
+            "label": SMILE_SUGGESTION_LABEL,
+            "origin": SMILE_ORIGIN,
+            "reviewed": False,
+        }
+        for sm in r.get("smiles") or []
     ]
 
 
@@ -276,7 +287,8 @@ def record_build(
             selected.key if selected else r.get("speaker"),
             selected.name if selected else r.get("speaker_name"),
         )
-        moments = _link_moments(s, source, r, category, run_id, speaker)
+        # a speaker split covers all speech: its laughs are tags on clips, not moments to answer
+        moments = [] if r.get("kind") == "split" else _link_moments(s, source, r, category, run_id, speaker)
         c = s.scalar(
             select(Clip)
             .where(
