@@ -8,8 +8,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import pairwise
+from typing import Any
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..core.errors import UserError
 from ..db.models import (
@@ -21,6 +22,7 @@ from ..db.models import (
     Clip,
     ClipRevision,
     DeliverySpan,
+    Source,
     Speaker,
     User,
 )
@@ -58,6 +60,19 @@ def recheck(clips: list[Clip]) -> int:
         flipped += ok != c.training_eligible
         c.training_eligible = ok
     return flipped
+
+
+def record_loads() -> tuple[Any, ...]:
+    """Loader options for everything a clip's record reads: revising many clips in a batch
+    (`revise(..., batch=True)`) loads them with these, so no clip costs a round trip of its own."""
+    return (
+        selectinload(Clip.spans).selectinload(DeliverySpan.reviewer),
+        selectinload(Clip.source).selectinload(Source.project),
+        selectinload(Clip.speaker),
+        selectinload(Clip.reviewer),
+        selectinload(Clip.second_reviewer),
+        selectinload(Clip.speaker_reviewer),
+    )
 
 
 def revise(

@@ -154,7 +154,7 @@ def rename(s: Session, tenant: Tenant, user: User | None, speaker: Speaker, name
 
 def _set_speaker(c: Clip, sp: Speaker) -> Callable[[], None]:
     def change() -> None:
-        c.speaker_id = sp.id
+        c.speaker = sp  # the object, not the id: a batch revision reloads nothing
 
     return change
 
@@ -169,8 +169,15 @@ def merge(s: Session, tenant: Tenant, user: User | None, speaker: Speaker, into:
     if speaker.merged_into_id is not None or into.merged_into_id is not None:
         raise SpeakerError("one of these speakers was already merged into another")
     moved = 0
-    for c in s.scalars(select(Clip).where(Clip.speaker_id == speaker.id).order_by(Clip.id)).all():
-        rv.revise(s, c, user, f"speaker {speaker.key} merged into {into.key}", _set_speaker(c, into))
+    # all the clips loaded at once and written in one flush: one at a time was ~7 round trips a
+    # clip, over 15 minutes to merge a voice of 1134 clips on a hosted database
+    clips = s.scalars(
+        select(Clip).where(Clip.speaker_id == speaker.id).options(*rv.record_loads()).order_by(Clip.id)
+    ).all()
+    for c in clips:
+        rv.revise(
+            s, c, user, f"speaker {speaker.key} merged into {into.key}", _set_speaker(c, into), batch=True
+        )
         moved += 1
     if speaker.name and not into.name:
         into.name, speaker.name = speaker.name, None

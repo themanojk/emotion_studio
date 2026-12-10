@@ -9,10 +9,10 @@ import math
 import random
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session
 
-from ..db.models import ANNOTATOR, QUALITY_CHECKS, Clip, DeliverySpan, Source, User
-from .review import Approval, ReviewError, Span, approve_as_heard
+from ..db.models import ANNOTATOR, QUALITY_CHECKS, Clip, Source, User
+from .review import Approval, ReviewError, Span, approve_as_heard, record_loads
 
 logger = logging.getLogger(__name__)
 
@@ -117,7 +117,6 @@ def pick_spot_checks(clips: list[Clip], share: float = SPOT_CHECK_SHARE) -> list
 
 def spot_check_tally(s: Session, project_id: int) -> dict[str, int]:
     """Spot checks of a project: waiting for a person, confirmed by one, rejected by one."""
-    from ..db.models import Source
 
     picked = s.scalars(
         select(Clip).join(Source).where(Source.project_id == project_id, Clip.is_current, Clip.spot_check)
@@ -142,21 +141,7 @@ def auto_approve_clips(s: Session, clips: list[Clip], tenant_id: int) -> tuple[i
     # clip at a time was ~7 round trips each (20 min for 1311 clips on a hosted database)
     drafts = [c.id for c in clips if c.review_status == "draft"]
     clips = (
-        list(
-            s.scalars(
-                select(Clip)
-                .where(Clip.id.in_(drafts))
-                .options(
-                    selectinload(Clip.spans).selectinload(DeliverySpan.reviewer),
-                    selectinload(Clip.source).selectinload(Source.project),
-                    selectinload(Clip.speaker),
-                    selectinload(Clip.reviewer),
-                    selectinload(Clip.second_reviewer),
-                    selectinload(Clip.speaker_reviewer),
-                )
-                .order_by(Clip.id)
-            )
-        )
+        list(s.scalars(select(Clip).where(Clip.id.in_(drafts)).options(*record_loads()).order_by(Clip.id)))
         if drafts
         else []
     )
