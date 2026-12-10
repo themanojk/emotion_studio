@@ -162,8 +162,9 @@ class Record(_Strict):
     review: ReviewBlock
 
 
-def eligibility_problems(rec: dict[str, Any]) -> list[str]:
-    """Why a record may not be used for training yet (empty list = every gate passes)."""
+def eligibility_problems(rec: dict[str, Any], second_listener: bool = True) -> list[str]:
+    """Why a record may not be used for training yet (empty list = every gate passes).
+    `second_listener=False`: the project waived the second listener for expressive clips."""
     out = []
     if rec["review"]["status"] != "approved":
         out.append("review not approved")
@@ -197,7 +198,7 @@ def eligibility_problems(rec: dict[str, Any]) -> list[str]:
     if rec["split"] == "unassigned":
         out.append("no split assigned")
     # collection rules section 7: expressive examples need a second, different listener
-    if labels - {"neutral"}:
+    if labels - {"neutral"} and second_listener:
         rv = rec["review"]
         if not rv["second_reviewer"]:
             out.append("expressive span needs a second listener")
@@ -206,7 +207,7 @@ def eligibility_problems(rec: dict[str, Any]) -> list[str]:
     return out
 
 
-def rule_problems(rec: dict[str, Any]) -> list[str]:
+def rule_problems(rec: dict[str, Any], second_listener: bool = True) -> list[str]:
     """Contract rules beyond field types."""
     out = []
     dur = rec["audio"]["duration_seconds"]
@@ -224,14 +225,21 @@ def rule_problems(rec: dict[str, Any]) -> list[str]:
         if w["end_seconds"] < w["start_seconds"]:
             out.append(f"word '{w['text']}' ends before it starts")
     if rec["review"]["training_eligible"]:
-        out += [f"marked training_eligible but {p}" for p in eligibility_problems(rec)]
+        out += [f"marked training_eligible but {p}" for p in eligibility_problems(rec, second_listener)]
     return out
 
 
-def validate(rec: dict[str, Any]) -> list[str]:
+def validate(rec: dict[str, Any], second_listener: bool = True) -> list[str]:
     """All problems with a record: schema errors first, then rule problems."""
     try:
         Record.model_validate(rec)
     except ValidationError as e:
         return [f"{'.'.join(str(x) for x in err['loc'])}: {err['msg']}" for err in e.errors()]
-    return rule_problems(rec)
+    return rule_problems(rec, second_listener)
+
+
+SECOND_LISTENER_WAIVED = (
+    "\n\nThis project: the second listener for expressive examples was waived by the project owner. "
+    "Training-eligible records were checked by one listener; review.second_reviewer is null where "
+    "no second listener checked a record.\n"
+)

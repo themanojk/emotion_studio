@@ -20,6 +20,9 @@ from .schemas import (
     ExportCreate,
     ExportOut,
     ExportsPage,
+    ProjectSettings,
+    ProjectSettingsEdit,
+    ProjectSettingsResult,
     SourceOut,
     SourceRightsEdit,
     SourceRightsResult,
@@ -117,3 +120,29 @@ def set_source_rights(
         s, t, src, user, body.status, body.evidence_ref, body.permitted_scope, expiry
     )
     return SourceRightsResult(source=SourceOut.model_validate(src), clips_changed=n)
+
+
+@router.get("/project-settings", response_model=ProjectSettings, tags=["projects"])
+def get_project_settings(
+    s: SessionDep, tenant: str | None = None, project: str | None = None
+) -> ProjectSettings:
+    """The project's review rules."""
+    p = svc.project_settings(s, get_tenant(s, tenant), project)
+    return ProjectSettings(project=p.name, require_second_listener=p.require_second_listener)
+
+
+@router.put("/project-settings", response_model=ProjectSettingsResult, tags=["projects"])
+def set_project_settings(
+    body: ProjectSettingsEdit,
+    s: SessionDep,
+    x_user: UserHandle = None,
+    tenant: str | None = None,
+    project: str | None = None,
+) -> ProjectSettingsResult:
+    """Change the project's review rules (owner or admin); every clip's readiness is rechecked."""
+    t = get_tenant(s, tenant)
+    user = clip_svc.resolve_user(s, t, x_user)
+    p, n = svc.set_second_listener(s, t, user, body.require_second_listener, project)
+    return ProjectSettingsResult(
+        project=p.name, require_second_listener=p.require_second_listener, clips_changed=n
+    )

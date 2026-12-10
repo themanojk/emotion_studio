@@ -348,3 +348,23 @@ export function useMergeSpeaker() {
     onSuccess: () => invalidateSpeakers(qc),
   });
 }
+
+export function useProjectSettings() {
+  return useQuery({
+    queryKey: ["project-settings"],
+    queryFn: () => unwrap(api.GET("/api/v1/project-settings")),
+  });
+}
+
+/** Change the project's review rules; every clip's readiness is rechecked on the server. */
+export function useSetProjectSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Schemas["ProjectSettingsEdit"]) =>
+      unwrap(api.PUT("/api/v1/project-settings", { body })),
+    onSuccess: () => {
+      for (const key of ["project-settings", "clips", "clip", "stats", "exports", "speakers"])
+        void qc.invalidateQueries({ queryKey: [key] });
+    },
+  });
+}

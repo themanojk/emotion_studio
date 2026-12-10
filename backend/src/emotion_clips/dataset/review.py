@@ -43,6 +43,21 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+def problems(clip: Clip) -> list[str]:
+    """Why this clip is not training-ready yet, under its project's rules."""
+    return eligibility_problems(to_record(clip), clip.source.project.require_second_listener)
+
+
+def recheck(clips: list[Clip]) -> int:
+    """Recompute training_eligible after a project rule changed. Returns how many flipped."""
+    flipped = 0
+    for c in clips:
+        ok = not problems(c)
+        flipped += ok != c.training_eligible
+        c.training_eligible = ok
+    return flipped
+
+
 def revise(s: Session, clip: Clip, user: User | None, note: str, change: Callable[[], None]) -> Clip:
     """Snapshot the record, apply `change`, bump the revision and re-check eligibility."""
     s.add(
@@ -58,7 +73,7 @@ def revise(s: Session, clip: Clip, user: User | None, note: str, change: Callabl
     clip.revision += 1
     s.flush()
     s.refresh(clip)
-    clip.training_eligible = not eligibility_problems(to_record(clip))
+    clip.training_eligible = not problems(clip)
     s.flush()
     return clip
 

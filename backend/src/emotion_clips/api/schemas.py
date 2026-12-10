@@ -316,3 +316,18 @@ class SpeakerMerge(BaseModel):
 class MergeResult(BaseModel):
     into: SpeakerOut
     clips_moved: int
+
+
+class ProjectSettings(BaseModel):
+    project: str
+    require_second_listener: bool = Field(
+        description="expressive clips need a second, different listener before they are training-ready"
+    )
+
+
+class ProjectSettingsEdit(BaseModel):
+    require_second_listener: bool
+
+
+class ProjectSettingsResult(ProjectSettings):
+    clips_changed: int = Field(description="clips whose training-ready state changed")

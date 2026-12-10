@@ -24,11 +24,14 @@ import {
 
 import { Blocking } from "@/components/Blocking";
 
+import { SecondListenerSetting } from "./SecondListenerSetting";
+
 const SCOPES: { value: ExportScope; name: string; about: string }[] = [
   {
     value: "eligible",
     name: "Training-ready",
-    about: "fully reviewed: approved, rights approved, checks passed, second listener done",
+    about:
+      "fully reviewed: approved, rights approved, checks passed (and the second listener, if required)",
   },
   { value: "approved", name: "Approved", about: "every approved clip, even with steps still open" },
   { value: "all", name: "All clips", about: "every current clip, reviewed or not (for checking)" },
@@ -88,6 +91,9 @@ export function ExportsPage() {
             {chosen?.name}: {chosen?.about}.
           </p>
           {data && <Blocking blocking={data.blocking} />}
+          <div className="basis-full">
+            <SecondListenerSetting />
+          </div>
         </CardContent>
       </Card>
       <Card className="py-0">

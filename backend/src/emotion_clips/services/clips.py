@@ -15,7 +15,6 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..core.errors import UserError
 from ..dataset import review as rv
-from ..dataset.contract import eligibility_problems
 from ..dataset.package import data_abs
 from ..dataset.records import to_record
 from ..dataset.review import ReviewError
@@ -130,7 +129,12 @@ def _queue_query(tenant: Tenant, f: QueueFilter) -> Select[Clip]:
         expressive = select(DeliverySpan.id).where(
             DeliverySpan.clip_id == Clip.id, DeliverySpan.label != "neutral"
         )
-        q = q.where(Clip.review_status == "approved", Clip.second_reviewer_id.is_(None), expressive.exists())
+        q = q.where(
+            Clip.review_status == "approved",
+            Clip.second_reviewer_id.is_(None),
+            expressive.exists(),
+            Project.require_second_listener.is_(True),
+        )
     elif f.status:
         q = q.where(Clip.review_status == f.status)
     return q
@@ -189,7 +193,7 @@ def detail(s: Session, tenant: Tenant, clip: Clip, f: QueueFilter) -> dict[str, 
         "record": rec,
         "proposed_speaker": clip.speaker,
         "speakers": speakers,
-        "eligibility_problems": eligibility_problems(rec),
+        "eligibility_problems": rv.problems(clip),
         "revisions": [
             {
                 "revision": r.revision,

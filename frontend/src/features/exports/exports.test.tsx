@@ -49,6 +49,10 @@ beforeEach(() => {
           },
           201,
         );
+      if (path === "/api/v1/project-settings" && request.method === "GET")
+        return json({ project: "default", require_second_listener: true });
+      if (path === "/api/v1/project-settings")
+        return json({ project: "default", require_second_listener: false, clips_changed: 8 });
       if (path === "/api/v1/sources" && request.method === "GET") return json([]);
       if (path === "/api/v1/sources")
         return json(
@@ -113,4 +117,20 @@ test("upload sends the file and opens the recording's page", async () => {
   const sent = calls.find((c) => c.method === "POST")?.body as FormData;
   // (jsdom drops the file name when it re-reads a form; the bytes are what it keeps)
   expect(await (sent.get("file") as Blob).text()).toBe("RIFF");
+});
+
+test("the second listener can be waived for the project", async () => {
+  renderAt("/exports");
+  const box = await screen.findByRole("checkbox", {
+    name: "Laughing clips need a second listener",
+  });
+  expect(box).toBeChecked();
+  await userEvent.click(box);
+  await waitFor(() =>
+    expect(
+      calls.find((c) => c.path === "/api/v1/project-settings" && c.method === "PUT")?.body,
+    ).toEqual({
+      require_second_listener: false,
+    }),
+  );
 });

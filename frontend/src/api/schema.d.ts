@@ -474,6 +474,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/project-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Project Settings
+         * @description The project's review rules.
+         */
+        get: operations["get_project_settings_api_v1_project_settings_get"];
+        /**
+         * Set Project Settings
+         * @description Change the project's review rules (owner or admin); every clip's readiness is rechecked.
+         */
+        put: operations["set_project_settings_api_v1_project_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/speakers": {
         parameters: {
             query?: never;
@@ -892,6 +916,36 @@ export interface components {
              * @description the last scan and the last build, newest first
              */
             runs: components["schemas"]["RunOut"][];
+        };
+        /** ProjectSettings */
+        ProjectSettings: {
+            /** Project */
+            project: string;
+            /**
+             * Require Second Listener
+             * @description expressive clips need a second, different listener before they are training-ready
+             */
+            require_second_listener: boolean;
+        };
+        /** ProjectSettingsEdit */
+        ProjectSettingsEdit: {
+            /** Require Second Listener */
+            require_second_listener: boolean;
+        };
+        /** ProjectSettingsResult */
+        ProjectSettingsResult: {
+            /** Project */
+            project: string;
+            /**
+             * Require Second Listener
+             * @description expressive clips need a second, different listener before they are training-ready
+             */
+            require_second_listener: boolean;
+            /**
+             * Clips Changed
+             * @description clips whose training-ready state changed
+             */
+            clips_changed: number;
         };
         /** QualityBlock */
         QualityBlock: {
@@ -2280,6 +2334,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourceRightsResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_project_settings_api_v1_project_settings_get: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+                project?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSettings"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_project_settings_api_v1_project_settings_put: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+                project?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectSettingsEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSettingsResult"];
                 };
             };
             /** @description Validation Error */

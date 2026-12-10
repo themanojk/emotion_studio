@@ -31,7 +31,7 @@ from ..db.models import Clip, Export, Project, Source
 from ..db.repo import get_project, next_source_seq
 from . import page
 from .audio import sha256_file
-from .contract import validate
+from .contract import SECOND_LISTENER_WAIVED, validate
 from .records import apply_record, package_paths, to_record
 from .report import summary
 
@@ -107,7 +107,7 @@ def export_package(
     records, problems = [], {}
     for c in clips:
         rec = to_record(c)
-        errs = validate(rec)
+        errs = validate(rec, proj.require_second_listener)
         for path, want in ((c.wav_path, c.wav_sha256), (c.archive_path, c.archive_sha256)):
             if path is None:
                 continue
@@ -138,8 +138,11 @@ def export_package(
             if c.archive_path and rec["audio"]["archive"]:
                 shutil.copyfile(data_abs(c.archive_path), out / rec["audio"]["archive"]["path"])
     contract = get_settings().contract_dir
-    for name in ("field-contract.json", "collection-rules.txt"):
-        shutil.copyfile(contract / name, out / name)
+    shutil.copyfile(contract / "field-contract.json", out / "field-contract.json")
+    rules = (contract / "collection-rules.txt").read_text(encoding="utf-8")
+    if not proj.require_second_listener:
+        rules = rules.rstrip("\n") + SECOND_LISTENER_WAIVED
+    (out / "collection-rules.txt").write_text(rules, encoding="utf-8")
     stats = summary(s, proj.name, proj.tenant.slug)
     zip_name = f"{out.name}.zip" if make_zip else None
     headline = {
@@ -157,7 +160,7 @@ def export_package(
             title or f"{proj.tenant.name} · {proj.name} dataset",
             [r for _, r in records],
             headline,
-            (contract / "collection-rules.txt").read_text(encoding="utf-8"),
+            rules,
             zip_name,
         ),
         encoding="utf-8",
@@ -206,7 +209,7 @@ def import_package(
         if not line.strip():
             continue
         rec = json.loads(line)
-        errs = validate(rec)
+        errs = validate(rec, proj.require_second_listener)
         if errs:
             raise PackageError(f"manifest line {n} ({rec.get('display_number')}): {'; '.join(errs)}")
         for p, want in [(rec["audio"]["path"], rec["audio"]["sha256"])] + (

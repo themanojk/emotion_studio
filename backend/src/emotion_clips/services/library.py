@@ -19,7 +19,7 @@ from ..dataset.package import SCOPES, export_package, project_clips
 from ..db.models import Export, Project, Source, Tenant, User
 from ..db.repo import add_source, file_sha256, get_project
 from ..pipeline.audio import AUDIO_EXTS
-from .clips import ClipNotFoundError, apply_source_rights, require_writer
+from .clips import ClipNotFoundError, ForbiddenError, apply_source_rights, require_writer
 
 logger = logging.getLogger(__name__)
 
@@ -84,14 +84,13 @@ def blocking(s: Session, tenant: Tenant, project: str | None = None) -> dict[str
     """Why approved clips are not training-ready yet: {open gate: how many clips it holds back}."""
     from collections import Counter
 
-    from ..dataset.contract import eligibility_problems
-    from ..dataset.records import to_record
+    from ..dataset.review import problems
 
     proj = get_project(s, project or "default", tenant.slug)
     held = Counter[str]()
     for c in project_clips(s, proj, "approved"):
         if not c.training_eligible:
-            held.update(eligibility_problems(to_record(c)))
+            held.update(problems(c))
     return dict(held.most_common())
 
 
@@ -141,3 +140,34 @@ def zip_path(s: Session, tenant: Tenant, export_id: int) -> Path:
     if not z.is_file():
         raise ClipNotFoundError(f"the ZIP of export {export_id} is no longer on this machine")
     return z
+
+
+def project_settings(s: Session, tenant: Tenant, project: str | None = None) -> Project:
+    return get_project(s, project or "default", tenant.slug)
+
+
+def set_second_listener(
+    s: Session, tenant: Tenant, user: User | None, required: bool, project: str | None = None
+) -> tuple[Project, int]:
+    """Require (or waive) a second listener for expressive clips, and recheck every clip of the
+    project. Only the owner or an admin decides it. Returns the project and clips that flipped."""
+    from ..dataset.review import recheck
+    from ..db.models import ADMIN, OWNER
+
+    require_writer(user)
+    if user is not None and user.role not in (OWNER, ADMIN):
+        raise ForbiddenError(f"'{user.handle}' has the {user.role} role; only an owner or admin changes this")
+    proj = get_project(s, project or "default", tenant.slug)
+    proj.require_second_listener = required
+    s.flush()
+    clips = list(project_clips(s, proj, "all"))
+    flipped = recheck(clips)
+    s.flush()
+    logger.info(
+        "%s: second listener %s by %s; %d clips changed readiness",
+        proj.name,
+        "required" if required else "waived",
+        user.handle if user else "-",
+        flipped,
+    )
+    return proj, flipped
