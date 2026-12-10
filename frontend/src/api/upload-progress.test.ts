@@ -23,14 +23,9 @@ test("reports measured transfer, preserves reviewer header, and returns HTTP err
     status: 409,
     statusText: "Conflict",
   };
-  vi.stubGlobal(
-    "XMLHttpRequest",
-    class {
-      constructor() {
-        return xhr;
-      }
-    },
-  );
+  vi.stubGlobal("XMLHttpRequest", function MockXMLHttpRequest() {
+    return xhr;
+  });
   const body = new FormData();
   const promise = uploadWithProgress(
     new Request("http://localhost/api/v1/sources", {
