@@ -23,8 +23,14 @@ class SplitOptions:
     min_s: float = 2.0  # never shorter
     min_words: int = 2
     pause_s: float = 0.2  # a gap between words this long is a place to cut
-    break_s: float = 1.0  # a gap this long always ends a clip
+    # a gap this long always ends a clip: at 1.0 s, a third of a 3 h interview's stretches made
+    # clips under 2 s (dropped); at 1.5 s the median clip is ~5.5 s and ~15% more speech is kept
+    break_s: float = 1.5
     overlap_margin_s: float = 0.1  # kept away from other speakers' turns
+    # one speaker's turns this close are one stretch: the diarizer ends a turn at most pauses
+    # (median turn 1.7 s, median gap 0.5 s in a 3 h interview), which made clips of 2-4 s
+    join_gap_s: float = 1.5
+    laugh_reach_s: float = 0.6  # a laugh starting this close to a clip's edge is taken in
     laugh_threshold: float = 0.07  # the laugh category threshold
     smile_band: float = 0.4  # smile guess: laughter score >= this share of the threshold
     min_smile_s: float = 0.5
@@ -60,12 +66,41 @@ def solo_pieces(turns: list[dict], margin: float, merge_gap: float = 0.5) -> lis
     return sorted(out, key=lambda x: x["start"])
 
 
+def reach_laughs(
+    pieces: list[dict], turns: list[dict], laughs_by_owner: dict[str, list[dict]], o: SplitOptions
+) -> list[dict]:
+    """Stretch pieces over their speaker's laughs at their edges. The diarizer often leaves
+    laughter out of speech turns (it isn't speech), so a laugh right after a sentence fell
+    outside its clip; it is taken in unless another speaker is talking there."""
+    out = []
+    for p in pieces:
+        a, b = p["start"], p["end"]
+        for lg in laughs_by_owner.get(p["speaker"], []):
+            if p["end"] - o.laugh_reach_s <= lg["start"] <= p["end"] + o.laugh_reach_s and lg["end"] > b:
+                b = max(b, lg["end"] + 0.1)
+            if p["start"] - o.laugh_reach_s <= lg["end"] <= p["start"] + o.laugh_reach_s and lg["start"] < a:
+                a = min(a, lg["start"] - 0.1)
+        busy = [
+            (t["start"] - o.overlap_margin_s, t["end"] + o.overlap_margin_s)
+            for t in turns
+            if t["speaker"] != p["speaker"] and t["end"] > a and t["start"] < b
+        ]
+        for x0, x1 in busy:  # never into someone else's turn
+            if x1 <= p["start"] + 1e-6:
+                a = max(a, x1)
+            if x0 >= p["end"] - 1e-6:
+                b = min(b, x0)
+        out.append({**p, "start": min(a, p["start"]), "end": max(b, p["end"])})
+    return out
+
+
 def cut_at_pauses(
-    words: list[dict], lo: float, hi: float, o: SplitOptions
+    words: list[dict], lo: float, hi: float, o: SplitOptions, laughs: list[dict] | None = None
 ) -> list[tuple[float, float, list[dict]]]:
     """Group a piece's words (absolute times) into clips: start at a word, end at the first pause
     after `target_s`, always at a long gap or before `max_s`. Bounds pad the words a little but
-    stay inside [lo, hi]."""
+    stay inside [lo, hi], and take in the speaker's `laughs` at the clip's edges (without
+    reaching into the next clip's words)."""
     clips: list[tuple[float, float, list[dict]]] = []
     i = 0
     while i < len(words):
@@ -79,8 +114,15 @@ def cut_at_pauses(
                 break
             j += 1
         group = words[i : j + 1]
-        a = max(lo, group[0]["start"] - 0.15, words[i - 1]["end"] if i else lo)
-        b = min(hi, group[-1]["end"] + 0.25, words[j + 1]["start"] if j + 1 < len(words) else hi)
+        floor = words[i - 1]["end"] if i else lo
+        ceil = words[j + 1]["start"] if j + 1 < len(words) else hi
+        a = max(lo, group[0]["start"] - 0.15, floor)
+        b = min(hi, group[-1]["end"] + 0.25, ceil)
+        for lg in laughs or []:
+            if b - o.laugh_reach_s <= lg["start"] < ceil and lg["end"] > b:
+                b = min(hi, ceil, max(b, lg["end"] + 0.1))
+            if floor < lg["end"] <= a + o.laugh_reach_s and lg["start"] < a:
+                a = max(lo, floor, min(a, lg["start"] - 0.1))
         if b - a < o.min_s:
             o.count("too_short")
         elif len(group) < o.min_words:
@@ -132,7 +174,8 @@ def clip_rows(
     """The clips of one single-speaker piece, as build-style rows (times relative to the clip,
     except source_start/source_end)."""
     rows = []
-    for a, b, group in cut_at_pauses(words, piece["start"], piece["end"], o):
+    mine = laughs_by_owner.get(piece["speaker"], [])
+    for a, b, group in cut_at_pauses(words, piece["start"], piece["end"], o, mine):
         f0, f1 = int(a * SED_FPS), int(b * SED_FPS)
         music = float(probs["music"][f0:f1].mean()) if f1 > f0 else 0.0
         crowd = float(probs["crowd"][f0:f1].mean()) if f1 > f0 else 0.0

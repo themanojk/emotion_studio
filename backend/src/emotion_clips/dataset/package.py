@@ -18,6 +18,7 @@ import json
 import logging
 import shutil
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -61,6 +62,17 @@ def data_abs(rel: str) -> Path:
     from ..core.media import local_media
 
     return local_media(rel)
+
+
+def _fetch_media(clips: list[Clip]) -> None:
+    """Bring clips' audio from the bucket into the local cache side by side: one by one, a
+    thousand clips is two thousand downloads in a row."""
+    from ..core.media import local_media
+
+    remote = [p for c in clips for p in (c.wav_path, c.archive_path) if p and p.startswith("gs://")]
+    if remote:
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            list(pool.map(local_media, remote))
 
 
 def _dump(rec: dict[str, Any], indent: int | None = None) -> str:
@@ -122,6 +134,7 @@ def export_package(
         raise PackageError(f"scope must be one of {SCOPES}")
     proj = get_project(s, project, tenant)
     clips = project_clips(s, proj, scope, only)
+    _fetch_media(clips)
     records, problems = [], {}
     for c in clips:
         rec = to_record(c)

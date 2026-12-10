@@ -29,6 +29,7 @@ from ..db.models import (
     PENDING,
     REJECTED,
     Clip,
+    ClipMoment,
     Moment,
     Project,
     Run,
@@ -126,9 +127,15 @@ def list_moments(s: Session, tenant: Tenant, source_id: int, category: str | Non
         select(Moment).where(Moment.source_id == src.id, Moment.category == cat).order_by(Moment.anchor_ms)
     ).all()
     clips: dict[int, list[int]] = {}
-    for c in s.scalars(select(Clip).where(Clip.source_id == src.id, Clip.is_current)):
-        for m in c.moments:
-            clips.setdefault(m.id, []).append(c.id)
+    # the links alone, in one query: loading each clip (or its moments, lazily, one round trip of
+    # ~140 ms to a hosted Postgres each) took minutes for a recording split into a thousand clips
+    links = s.execute(
+        select(ClipMoment.moment_id, ClipMoment.clip_id)
+        .join(Clip, Clip.id == ClipMoment.clip_id)
+        .where(Clip.source_id == src.id, Clip.is_current)
+    )
+    for moment_id, clip_id in links:
+        clips.setdefault(moment_id, []).append(clip_id)
     out = [MomentRow(m, sorted(clips.get(m.id, []))) for m in rows]
     return _merge_near(out)
 

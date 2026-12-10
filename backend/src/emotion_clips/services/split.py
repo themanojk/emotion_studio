@@ -24,7 +24,7 @@ from ..core.media import local_media
 from ..core.settings import get_settings
 from ..db import session_scope
 from ..db.models import Clip, Project, Run, Source, Tenant, User
-from ..pipeline.split import SplitOptions, clip_rows, solo_pieces
+from ..pipeline.split import SplitOptions, clip_rows, reach_laughs, solo_pieces
 from .clips import ClipNotFoundError, require_writer
 from .moments import (
     SPLIT,
@@ -130,7 +130,8 @@ def run_split(run_id: int) -> None:
         by_owner: dict[str, list[dict[str, Any]]] = {}
         for lg in laughs:
             by_owner.setdefault(lg.get("owner") or "", []).append(lg)
-        pieces = [p for p in solo_pieces(turns, o.overlap_margin_s) if p["end"] - p["start"] >= o.min_s]
+        pieces = reach_laughs(solo_pieces(turns, o.overlap_margin_s, o.join_gap_s), turns, by_owner, o)
+        pieces = [p for p in pieces if p["end"] - p["start"] >= o.min_s]
         report("loading the speech recogniser", 40)
         asr = VoskASR(args.vosk_model)
         rows = []

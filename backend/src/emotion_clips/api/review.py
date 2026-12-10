@@ -105,8 +105,8 @@ def list_clips(
         eligible=eligible,
         text=text,
     )
-    clips = svc.queue(s, get_tenant(s, tenant), f)
-    return ClipPage(total=len(clips), items=[_summary(c) for c in clips[offset : offset + limit]])
+    total, clips = svc.queue_page(s, get_tenant(s, tenant), f, offset, limit)
+    return ClipPage(total=total, items=[_summary(c) for c in clips])
 
 
 def _detail(s: SessionDep, tenant: str | None, clip: Clip, f: svc.QueueFilter | None = None) -> ClipDetail:

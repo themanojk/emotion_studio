@@ -10,8 +10,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Select, and_, or_, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import Select, and_, func, or_, select
+from sqlalchemy.orm import Session, defer, selectinload
 
 from ..core.errors import UserError
 from ..dataset import review as rv
@@ -145,12 +145,30 @@ def _queue_query(tenant: Tenant, f: QueueFilter) -> Select[Clip]:
     return q
 
 
-def queue(s: Session, tenant: Tenant, f: QueueFilter) -> list[Clip]:
+LIST_DEFERRED = (Clip.words, Clip.metrics, Clip.transformations)
+
+
+def queue_page(s: Session, tenant: Tenant, f: QueueFilter, offset: int, limit: int) -> tuple[int, list[Clip]]:
+    """One page of the queue and the total: counted and sliced by the database, so a recording of
+    a thousand clips doesn't cross the network whole for a page of fifty."""
+    if f.has_suggestion is not None:  # filtered in Python (see queue)
+        clips = queue(s, tenant, f)
+        return len(clips), clips[offset : offset + limit]
+    q = _queue_query(tenant, f)
+    total = s.scalar(select(func.count()).select_from(q.with_only_columns(Clip.id).order_by(None).subquery()))
+    return int(total or 0), queue(s, tenant, f, q.offset(offset).limit(limit))
+
+
+def queue(s: Session, tenant: Tenant, f: QueueFilter, q: Select[Clip] | None = None) -> list[Clip]:
     """Every clip matching the filter, in review order (project, recording, clip number).
     The suggestion filter runs in Python: JSON array length differs between SQLite and Postgres."""
     clips = s.scalars(
-        _queue_query(tenant, f).options(
-            selectinload(Clip.spans), selectinload(Clip.source), selectinload(Clip.speaker)
+        (_queue_query(tenant, f) if q is None else q).options(
+            selectinload(Clip.spans),
+            selectinload(Clip.source),
+            selectinload(Clip.speaker),
+            # the list shows none of these, and over a hosted database they are most of the bytes
+            *(defer(col) for col in LIST_DEFERRED),
         )
     ).all()
     if f.has_suggestion is not None:
@@ -173,7 +191,10 @@ def get_clip(s: Session, tenant: Tenant, clip_id: int) -> Clip:
 
 def neighbours(s: Session, tenant: Tenant, clip: Clip, f: QueueFilter) -> tuple[int | None, int | None]:
     """Previous and next clip ids in the queue order, under the same filter."""
-    ids = [c.id for c in queue(s, tenant, f)]
+    rows = s.execute(_queue_query(tenant, f).with_only_columns(Clip.id, Clip.machine_suggestions)).all()
+    if f.has_suggestion is not None:
+        rows = [r for r in rows if bool(r.machine_suggestions) == f.has_suggestion]
+    ids = [r.id for r in rows]
     if clip.id not in ids:
         return None, ids[0] if ids else None
     i = ids.index(clip.id)

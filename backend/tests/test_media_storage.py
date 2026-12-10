@@ -42,6 +42,8 @@ def gcs(monkeypatch):
         def upload(filename, **kwargs):
             assert kwargs["if_generation_match"] == 0
             assert blob.cache_control == "private, max-age=0, no-store"
+            if key in objects:  # what GCS does with if_generation_match=0
+                raise PreconditionFailed("exists")
             objects[key] = Path(filename).read_bytes()
 
         def download(filename, **kwargs):
@@ -67,7 +69,10 @@ def test_upload_reuse_and_atomic_cache_integrity(gcs, tmp_path):
     assert uri.startswith("gs://voice-emotion/system_upload/tenants/1/raw/")
     assert media.store_file(path, "tenants/1/raw") == uri
     blob = next(iter(gcs.blobs.values()))
-    assert blob.upload_from_filename.call_count == 1
+    assert blob.download_to_filename.call_count == 0  # the stored file is cached as it is sent
+    cached = media.local_media(uri)
+    assert cached.read_bytes() == path.read_bytes() and blob.download_to_filename.call_count == 0
+    cached.unlink()  # as on another machine
     cached = media.local_media(uri)
     assert cached.read_bytes() == path.read_bytes()
     assert media.local_media(uri) == cached and blob.download_to_filename.call_count == 1
@@ -86,7 +91,7 @@ def test_simultaneous_object_creation_is_verified(gcs, tmp_path):
     blob = gcs.client.bucket().blob(key)
 
     def race(filename, **kwargs):
-        gcs.objects[key] = Path(filename).read_bytes()
+        gcs.objects.setdefault(key, Path(filename).read_bytes())
         raise PreconditionFailed("another writer won")
 
     blob.upload_from_filename.side_effect = race
@@ -102,6 +107,7 @@ def test_cache_rejects_corrupted_download_and_other_buckets(gcs, tmp_path):
     uri = media.store_file(path, "raw")
     key = next(iter(gcs.objects))
     gcs.objects[key] = b"wrong"
+    media.local_media(uri).unlink()  # not cached here: it must come from the bucket
     with pytest.raises(media.MediaStorageError, match="SHA-256"):
         media.local_media(uri)
     with pytest.raises(media.MediaStorageError, match="outside"):

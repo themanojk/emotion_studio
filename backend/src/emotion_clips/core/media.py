@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import mimetypes
+import os
 import re
+import shutil
+import threading
 from datetime import timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -19,18 +23,33 @@ class MediaStorageError(UserError):
     """Storage configuration or remote storage is unavailable."""
 
 
+logger = logging.getLogger(__name__)
+
+
 def digest_file(path: Path) -> str:
     """SHA-256 of file bytes, streamed without loading the recording into memory."""
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+_clients = threading.local()
+
+
 def _client() -> Any:
+    """One client per thread, kept: a new client fetches a new access token, a network round
+    trip (or several) before every single upload or download."""
     from google.auth.exceptions import DefaultCredentialsError
     from google.cloud import storage
 
+    project = get_settings().gcs_project
+    kept = getattr(_clients, "by_project", None)
+    if kept is None:
+        kept = _clients.by_project = {}
+    if project in kept:
+        return kept[project]
     try:
-        return storage.Client(project=get_settings().gcs_project)
+        kept[project] = storage.Client(project=project)
+        return kept[project]
     except DefaultCredentialsError as exc:
         raise MediaStorageError(
             "Application Default Credentials are missing; see docs/media-storage.md"
@@ -46,7 +65,7 @@ def _blob(uri: str) -> Any:
 
 def store_file(path: Path, prefix: str, original_name: str | None = None) -> str:
     """Store once using a content-addressed key; never overwrite or make objects public."""
-    from google.api_core.exceptions import NotFound, PreconditionFailed
+    from google.api_core.exceptions import PreconditionFailed
 
     settings = get_settings()
     if settings.media_storage == "local":
@@ -59,26 +78,70 @@ def store_file(path: Path, prefix: str, original_name: str | None = None) -> str
     filename = f"{stem}-{digest}" if stem else digest
     uri = f"gs://{settings.gcs_bucket}/{root}/{prefix}/{filename}{path.suffix.lower()}"
     blob = _blob(uri)
+    if path.stat().st_size > SMALL_UPLOAD and _exists(blob):
+        _verify(blob, digest, path)  # don't send a large file only to have it refused
+        _remember(uri, path)
+        return uri
+    blob.metadata = {"sha256": digest}
+    blob.cache_control = "private, max-age=0, no-store"
+    try:
+        # create-only: one round trip for a new object; an existing key is verified instead
+        blob.upload_from_filename(
+            str(path),
+            content_type=mimetypes.guess_type(path.name)[0] or "application/octet-stream",
+            if_generation_match=0,
+            timeout=300,
+            checksum="auto",
+        )
+    except PreconditionFailed:
+        # The exact immutable key exists already (stored before, or by another transaction).
+        if not _exists(blob):
+            raise MediaStorageError("GCS object vanished while being stored") from None
+        _verify(blob, digest, path)
+    _remember(uri, path)
+    return uri
+
+
+SMALL_UPLOAD = 5 * 1024 * 1024  # bytes: clips go straight to a create-only upload
+
+
+def _exists(blob: Any) -> bool:
+    from google.api_core.exceptions import NotFound
+
     try:
         blob.reload(timeout=60)
     except NotFound:
-        blob.metadata = {"sha256": digest}
-        blob.cache_control = "private, max-age=0, no-store"
-        try:
-            blob.upload_from_filename(
-                str(path),
-                content_type=mimetypes.guess_type(path.name)[0] or "application/octet-stream",
-                if_generation_match=0,
-                timeout=300,
-                checksum="auto",
-            )
-            return uri
-        except PreconditionFailed:
-            # Another transaction wrote this exact immutable key. Verify before reusing it.
-            blob.reload(timeout=60)
+        return False
+    return True
+
+
+def _verify(blob: Any, digest: str, path: Path) -> None:
     if (blob.metadata or {}).get("sha256") != digest or blob.size != path.stat().st_size:
         raise MediaStorageError("Existing GCS object does not match its content-addressed key")
-    return uri
+
+
+def _cache_path(uri: str) -> Path:
+    return (
+        get_settings().data / "media-cache" / f"{hashlib.sha256(uri.encode()).hexdigest()}{Path(uri).suffix}"
+    )
+
+
+def _remember(uri: str, path: Path) -> None:
+    """Keep the file just stored in the media cache, so using it here never downloads it again."""
+    dest = _cache_path(uri)
+    if dest.is_file():
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(dest.name + f".{os.getpid()}.{threading.get_ident()}.part")
+    try:
+        try:
+            os.link(path, tmp)
+        except OSError:
+            shutil.copyfile(path, tmp)
+        tmp.replace(dest)
+    except OSError:
+        logger.warning("could not cache %s", path, exc_info=True)
+        tmp.unlink(missing_ok=True)
 
 
 def signed_url(uri: str) -> str:
@@ -110,8 +173,7 @@ def local_media(value: str) -> Path:
     if not value.startswith("gs://"):
         path = Path(value)
         return path if path.is_absolute() else get_settings().data / path
-    key = hashlib.sha256(value.encode()).hexdigest()
-    dest = get_settings().data / "media-cache" / f"{key}{Path(value).suffix}"
+    dest = _cache_path(value)
     expected = Path(value).stem.rsplit("-", 1)[-1]
     if len(expected) != 64 or any(c not in "0123456789abcdef" for c in expected):
         raise MediaStorageError("GCS media key is not content-addressed")

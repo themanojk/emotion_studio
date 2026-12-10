@@ -163,3 +163,21 @@ def test_saved_transcripts_survive_a_cut_off_line(tmp_path):
     f = tmp_path / "split-asr-vosk.jsonl"
     f.write_text('{"key": "v1@1.00-4.00", "words": [{"word": "हाँ"}]}\n{"key": "v1@5.00-9', encoding="utf-8")
     assert _read_transcripts(f) == {"v1@1.00-4.00": [{"word": "हाँ"}]}
+
+
+def test_a_laugh_just_after_the_words_stays_in_the_clip():
+    """The diarizer leaves laughter out of speech turns: a laugh right after a sentence must be
+    taken into the speaker's clip, but never into another speaker's turn."""
+    from emotion_clips.pipeline.split import reach_laughs
+
+    o = SplitOptions(min_s=1.0)
+    turns = [{"start": 0.0, "end": 4.0, "speaker": "A"}, {"start": 6.0, "end": 9.0, "speaker": "B"}]
+    laugh = {"start": 4.2, "end": 6.5, "owner": "A"}  # runs on into B's turn
+    pieces = reach_laughs(solo_pieces(turns, o.overlap_margin_s), turns, {"A": [laugh]}, o)
+    assert [(p["speaker"], round(p["start"], 2), round(p["end"], 2)) for p in pieces] == [
+        ("A", 0.0, 5.9),
+        ("B", 6.0, 9.0),
+    ]
+    words = _words([(0.3, 1.0), (1.1, 2.0), (2.1, 3.8)])
+    ((a, b, _),) = cut_at_pauses(words, 0.0, 5.9, o, [laugh])
+    assert (round(a, 2), round(b, 2)) == (0.15, 5.9)  # the laugh, up to B's turn

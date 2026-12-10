@@ -58,7 +58,8 @@ def list_moments(source_id: int, s: SessionDep, tenant: str | None = None) -> Mo
     src = svc.get_source(s, t, source_id)
     cat = svc.default_category()
     rows = svc.list_moments(s, t, source_id, cat.name)
-    clips = {c.id: c for c in s.scalars(select(Clip).where(Clip.source_id == src.id))}
+    linked = {i for r in rows for i in r.clip_ids}
+    clips = {c.id: c for c in s.scalars(select(Clip).where(Clip.id.in_(linked)))} if linked else {}
     moments = [
         MomentOut(
             id=m.id,

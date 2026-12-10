@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from uuid import uuid4
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, load_only, selectinload
 
 from ..core.errors import UserError
 from ..dataset import review as rv
@@ -66,7 +66,21 @@ def list_speakers(s: Session, tenant: Tenant, project: str | None = None) -> lis
     clips = s.scalars(
         select(Clip)
         .where(Clip.speaker_id.in_(stats))
-        .options(selectinload(Clip.spans), selectinload(Clip.source))
+        .options(
+            selectinload(Clip.spans),
+            selectinload(Clip.source),
+            # only what the totals need: whole clips are megabytes over a hosted database
+            load_only(
+                Clip.id,
+                Clip.speaker_id,
+                Clip.source_id,
+                Clip.speaker_status,
+                Clip.training_eligible,
+                Clip.machine_suggestions,
+                Clip.review_status,
+                Clip.duration_s,
+            ),
+        )
         .join(Source, Clip.source_id == Source.id)
         .order_by(Source.seq, Clip.seq)
     ).all()
