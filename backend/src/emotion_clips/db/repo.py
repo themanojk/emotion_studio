@@ -111,9 +111,13 @@ def categories_hash() -> str:
 
 def probe(path: Path) -> dict:
     """Duration and sample rate without decoding the whole file, where the format allows."""
+    from ..pipeline.audio import foreign_container
+
     try:
         import soundfile as sf
 
+        if foreign_container(path):
+            raise ValueError("MP4/WebM audio: ask ffprobe")
         info = sf.info(str(path))
         return {"duration_s": round(info.frames / info.samplerate, 2), "sample_rate": int(info.samplerate)}
     except Exception:

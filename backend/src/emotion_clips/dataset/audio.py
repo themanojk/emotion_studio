@@ -53,6 +53,11 @@ LOSSLESS_EXTS = {".wav", ".flac", ".aif", ".aiff"}
 
 def load_native(path: Path) -> NativeAudio:
     """Decode at the file's own rate and channel count (nothing mixed or resampled)."""
+    from ..pipeline.audio import ffmpeg_decode, foreign_container
+
+    if foreign_container(path):
+        decoded, rate = ffmpeg_decode(path)
+        return NativeAudio(np.ascontiguousarray(decoded, dtype=np.float32), rate, True)
     try:
         import soundfile as sf
 

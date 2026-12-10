@@ -113,3 +113,26 @@ def test_split_rows_become_tagged_clips(url, tmp_path):
             ["speaker_smiling"],
             ["neutral"],
         ]
+
+
+def test_aac_named_mp3_is_decoded_by_what_it_is(tmp_path):
+    """YouTube audio is often AAC in an MP4 container; saved as .mp3, libsndfile "reads" a few
+    garbage frames without an error. It must be decoded in full by ffmpeg."""
+    import subprocess
+
+    from emotion_clips.dataset.audio import load_native
+    from emotion_clips.db.repo import probe
+    from emotion_clips.pipeline.audio import foreign_container, load_audio
+
+    m4a = tmp_path / "talk.mp3"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=220:duration=3", "-ac", "2",
+         "-c:a", "aac", "-f", "mp4", str(m4a)],
+        check=True,
+    )  # fmt: skip
+    assert foreign_container(m4a)
+    y, sr = load_audio(m4a)
+    assert abs(len(y) / sr - 3.0) < 0.1
+    native = load_native(m4a)
+    assert native.samples.shape[1] == 2 and abs(len(native.samples) / native.sample_rate - 3.0) < 0.1
+    assert abs(probe(m4a)["duration_s"] - 3.0) < 0.1

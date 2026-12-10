@@ -51,15 +51,54 @@ AUDIO_EXTS = {
 }
 
 
-def load_audio(path: Path) -> tuple[np.ndarray, int]:
+def foreign_container(path: Path) -> bool:
+    """An MP4/M4A (e.g. AAC from YouTube) or Matroska/WebM file, whatever its name says. libsndfile
+    does not raise on these when they are named .mp3: it "decodes" a few frames of garbage, so
+    they must go to ffmpeg by what they are, not by their suffix."""
     try:
-        import soundfile as sf
+        with path.open("rb") as f:
+            head = f.read(12)
+    except OSError:
+        return False
+    return head[4:8] == b"ftyp" or head[:4] == b"\x1a\x45\xdf\xa3"
 
-        y, sr = sf.read(str(path), dtype="float32", always_2d=False)
-    except Exception:
-        import librosa  # mp3 / m4a / mp4 / webm via ffmpeg
 
-        y, sr = librosa.load(str(path), sr=None, mono=True)
+def ffmpeg_decode(path: Path) -> tuple[np.ndarray, int]:
+    """Decode the first audio stream at its own rate and channel count: (frames x channels, rate)."""
+    import json
+    import subprocess
+
+    from ..core.settings import get_settings
+
+    st = get_settings()
+    info = json.loads(
+        subprocess.run(
+            [st.ffprobe_binary, "-v", "error", "-select_streams", "a:0", "-show_entries",
+             "stream=sample_rate,channels", "-of", "json", str(path)],
+            check=True, capture_output=True, timeout=120,
+        ).stdout
+    )["streams"][0]  # fmt: skip
+    sr, ch = int(info["sample_rate"]), int(info["channels"])
+    raw = subprocess.run(
+        [st.ffmpeg_binary, "-nostdin", "-v", "error", "-i", str(path), "-map", "0:a:0", "-vn",
+         "-c:a", "pcm_f32le", "-f", "f32le", "pipe:1"],
+        check=True, capture_output=True, timeout=st.media_timeout_seconds,
+    ).stdout  # fmt: skip
+    return np.frombuffer(raw, dtype="<f4").reshape(-1, ch), sr
+
+
+def load_audio(path: Path) -> tuple[np.ndarray, int]:
+    if foreign_container(path):
+        y, sr = ffmpeg_decode(path)
+    else:
+        try:
+            import soundfile as sf
+
+            y, sr = sf.read(str(path), dtype="float32", always_2d=False)
+        except Exception:
+            import librosa  # mp3 / m4a / mp4 / webm via ffmpeg
+
+            y, sr = librosa.load(str(path), sr=None, mono=True)
     y = np.asarray(y, dtype=np.float32)
     if y.ndim > 1:
         y = y.mean(axis=1)
