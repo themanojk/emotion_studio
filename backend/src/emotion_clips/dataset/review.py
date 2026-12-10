@@ -21,6 +21,7 @@ from ..db.models import (
     Clip,
     ClipRevision,
     DeliverySpan,
+    Speaker,
     User,
 )
 from .contract import eligibility_problems
@@ -59,8 +60,12 @@ def recheck(clips: list[Clip]) -> int:
     return flipped
 
 
-def revise(s: Session, clip: Clip, user: User | None, note: str, change: Callable[[], None]) -> Clip:
-    """Snapshot the record, apply `change`, bump the revision and re-check eligibility."""
+def revise(
+    s: Session, clip: Clip, user: User | None, note: str, change: Callable[[], None], batch: bool = False
+) -> Clip:
+    """Snapshot the record, apply `change`, bump the revision and re-check eligibility.
+    With `batch`, nothing is written yet (the caller flushes once for many clips): `change` must
+    then set relationships as objects, since nothing is reloaded from the database."""
     s.add(
         ClipRevision(
             clip_id=clip.id,
@@ -72,6 +77,9 @@ def revise(s: Session, clip: Clip, user: User | None, note: str, change: Callabl
     )
     change()
     clip.revision += 1
+    if batch:
+        clip.training_eligible = not problems(clip)
+        return clip
     s.flush()
     s.refresh(clip)
     clip.training_eligible = not problems(clip)
@@ -103,7 +111,7 @@ def _replace_spans(clip: Clip, ordered: list[Span], user: User | None) -> None:
             end_s=round(sp.end_s, 3),
             intensity=sp.intensity,
             notes=sp.notes,
-            reviewer_id=user.id if user else None,
+            reviewer=user,
             reviewed_at=_now(),
         )
         for sp in ordered
@@ -129,7 +137,12 @@ class Approval:
 
 
 def approve_as_heard(
-    s: Session, clip: Clip, user: User | None, a: Approval, note: str = "review: approved as heard"
+    s: Session,
+    clip: Clip,
+    user: User | None,
+    a: Approval,
+    note: str = "review: approved as heard",
+    batch: bool = False,
 ) -> Clip:
     """The first listener's whole review in one revision: the delivery spans, the verbatim text and
     languages, the speaker, the listening checks, the split, and the decision "approved".
@@ -155,18 +168,19 @@ def approve_as_heard(
         clip.verbatim_text = a.verbatim.strip()
         clip.transcript_status = "corrected"
         clip.language_verified = list(a.languages)
-        clip.speaker_id = a.speaker_id
+        if clip.speaker_id != a.speaker_id:
+            clip.speaker = s.get_one(Speaker, a.speaker_id)
         clip.speaker_status = "confirmed"
-        clip.speaker_reviewer_id = user.id if user else None
+        clip.speaker_reviewer = user
         for k, v in a.quality.items():
             setattr(clip, k, v)
         clip.split = a.split
         clip.review_status = "approved"
         clip.rejection_reasons = []
         clip.reviewed_at = _now()
-        clip.reviewer_id = user.id if user else None
+        clip.reviewer = user
 
-    return revise(s, clip, user, note, change)
+    return revise(s, clip, user, note, change, batch)
 
 
 def set_quality(s: Session, clip: Clip, user: User | None, **checks: bool | None) -> Clip:

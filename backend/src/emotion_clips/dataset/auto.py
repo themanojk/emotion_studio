@@ -9,9 +9,9 @@ import math
 import random
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
-from ..db.models import ANNOTATOR, QUALITY_CHECKS, Clip, User
+from ..db.models import ANNOTATOR, QUALITY_CHECKS, Clip, DeliverySpan, Source, User
 from .review import Approval, ReviewError, Span, approve_as_heard
 
 logger = logging.getLogger(__name__)
@@ -61,7 +61,7 @@ def guessed_spans(clip: Clip) -> list[Span]:
     return spans or [Span("neutral", 0.0, clip.duration_s)]
 
 
-def auto_approve(s: Session, clip: Clip, robot: User) -> str | None:
+def auto_approve(s: Session, clip: Clip, robot: User, batch: bool = False) -> str | None:
     """Approve one untouched draft as the machine. Returns why it was left for a person, or None."""
     from ..db.ingest import untouched  # ingest -> package -> this module
 
@@ -93,6 +93,7 @@ def auto_approve(s: Session, clip: Clip, robot: User) -> str | None:
                 quality=quality,
             ),
             note="automatic approval: nobody listened",
+            batch=batch,
         )
     except ReviewError as e:
         return str(e)
@@ -137,14 +138,37 @@ def auto_approve_clips(s: Session, clips: list[Clip], tenant_id: int) -> tuple[i
     robot = auto_reviewer(s, tenant_id)
     done: list[Clip] = []
     left = dict[str, int]()
+    # load what the records need for all the clips at once, then write them in one flush: one
+    # clip at a time was ~7 round trips each (20 min for 1311 clips on a hosted database)
+    drafts = [c.id for c in clips if c.review_status == "draft"]
+    clips = (
+        list(
+            s.scalars(
+                select(Clip)
+                .where(Clip.id.in_(drafts))
+                .options(
+                    selectinload(Clip.spans).selectinload(DeliverySpan.reviewer),
+                    selectinload(Clip.source).selectinload(Source.project),
+                    selectinload(Clip.speaker),
+                    selectinload(Clip.reviewer),
+                    selectinload(Clip.second_reviewer),
+                    selectinload(Clip.speaker_reviewer),
+                )
+                .order_by(Clip.id)
+            )
+        )
+        if drafts
+        else []
+    )
     for c in clips:
         if c.review_status != "draft":
             continue
-        why = auto_approve(s, c, robot)
+        why = auto_approve(s, c, robot, batch=True)
         if why is None:
             done.append(c)
         else:
             left[why] = left.get(why, 0) + 1
+    s.flush()
     pick_spot_checks(done)
     approved = len(done)
     logger.info(

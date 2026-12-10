@@ -18,8 +18,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
 
 from ..core.media import local_media, store_file
 from ..core.settings import get_settings
@@ -274,6 +274,16 @@ def record_build(
     next_seq = (s.scalar(select(func.max(Clip.seq)).where(Clip.source_id == source.id)) or 0) + 1
     claimed: list[Clip] = []  # clips this build has already produced or kept
     uploads: list[tuple[Clip, Path, Path, str]] = []  # to the bucket together, after the loop
+    speakers: dict[tuple[Any, Any], Speaker | None] = {}
+    # the recording's clips so far, read once: a query per row is a round trip per clip
+    existing: dict[Any, Clip] = {}
+    for old in s.scalars(
+        select(Clip)
+        .where(Clip.source_id == source.id)
+        .options(selectinload(Clip.spans))
+        .order_by(Clip.id.desc())
+    ):
+        existing[old.uid] = existing[(old.start_s, old.end_s)] = old  # the oldest wins, as before
     for r in rows:
         start_ms, end_ms = round(float(r["source_start"]) * 1000), round(float(r["source_end"]) * 1000)
         start, end = start_ms / 1000, end_ms / 1000
@@ -287,22 +297,16 @@ def record_build(
             else clip_uid(source.sha256, start, end)
         )
         selected = s.get(Speaker, source.upload_speaker_id) if source.upload_speaker_id else None
-        speaker = get_speaker(
-            s,
-            source.project_id,
+        who = (
             selected.key if selected else r.get("speaker"),
             selected.name if selected else r.get("speaker_name"),
         )
+        if who not in speakers:  # one lookup per voice, not per clip
+            speakers[who] = get_speaker(s, source.project_id, *who)
+        speaker = speakers[who]
         # a speaker split covers all speech: its laughs are tags on clips, not moments to answer
         moments = [] if r.get("kind") == "split" else _link_moments(s, source, r, category, run_id, speaker)
-        c = s.scalar(
-            select(Clip)
-            .where(
-                Clip.source_id == source.id,
-                or_(Clip.uid == uid, and_(Clip.start_s == start, Clip.end_s == end)),
-            )
-            .order_by(Clip.id)
-        )
+        c = existing.get(uid) or existing.get((start, end))
         if c is not None:
             counts["kept_reviewed" if not untouched(c) else "duplicates"] += 1
             claimed.append(c)

@@ -108,6 +108,15 @@ def test_split_rows_become_tagged_clips(url, tmp_path):
         assert voice.name.startswith("Voice 1") and {c.speaker_id for c in clips} == {voice.id}
         approved, left = auto_approve_clips(s, clips, src.project.tenant_id)
         assert approved == 3 and not left
+        # approved in one batch: what was worked out in memory matches the database
+        eligible = {c.id: c.training_eligible for c in clips}
+        s.expire_all()
+        from emotion_clips.dataset.review import problems
+
+        for c in clips:
+            assert c.reviewer.handle == c.speaker_reviewer.handle == "auto" and c.revision == 2
+            assert all(sp.reviewer.handle == "auto" for sp in c.spans)
+            assert eligible[c.id] == (not problems(c))
         assert [[sp.label for sp in c.spans] for c in clips] == [
             ["speaker_laughing_words"],
             ["speaker_smiling"],
