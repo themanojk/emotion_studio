@@ -382,3 +382,66 @@ class ProjectSettingsResult(ProjectSettings):
     clips_left: dict[str, int] = Field(
         default_factory=dict, description="drafts left for a person, by reason"
     )
+
+
+class EmotionCount(BaseModel):
+    clips: int
+    seconds: float
+
+
+class DashboardRecording(BaseModel):
+    id: int
+    seq: int
+    file_name: str
+    hours: float
+    clips: int
+    approved: int
+    rejected: int
+    eligible: int
+    clip_hours: float
+    emotion: dict[str, EmotionCount] = Field(description="per emotional delivery label")
+
+
+class DashboardSpeaker(BaseModel):
+    id: int
+    name: str
+    clips: int
+    approved: int
+    emotion: dict[str, EmotionCount]
+
+
+class DashboardReviewer(BaseModel):
+    handle: str
+    name: str
+    machine: bool = Field(description="the automatic reviewer")
+    approved: int = Field(description="clips whose approval is theirs")
+    labels: int = Field(description="delivery spans they set")
+    changes: int = Field(description="clip revisions they made")
+    last_active: datetime | None
+
+
+class DashboardDay(BaseModel):
+    day: str
+    people: int
+    machine: int
+
+
+class DashboardRun(BaseModel):
+    id: int
+    kind: str
+    status: str
+    recording: str | None
+    source_id: int | None
+    started_at: datetime
+    minutes: float | None
+    error: str | None
+
+
+class Dashboard(BaseModel):
+    recordings: list[DashboardRecording]
+    speakers: list[DashboardSpeaker]
+    reviewers: list[DashboardReviewer]
+    activity: list[DashboardDay] = Field(description="clip changes per day, the last two weeks")
+    runs: list[DashboardRun] = Field(description="the latest jobs")
+    spot_checks: dict[str, int]
+    emotion: dict[str, EmotionCount] = Field(description="the whole project, per emotional label")

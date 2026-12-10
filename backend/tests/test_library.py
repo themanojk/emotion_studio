@@ -215,3 +215,16 @@ def test_edit_recording_speakers_preserves_clip_reviews_and_checks_access(api, u
             (clip.id, clip.speaker_id, clip.speaker_status, clip.revision) for clip in s.scalars(select(Clip))
         ] == before
     assert not api.sent
+
+
+def test_dashboard_shows_progress_per_recording_speaker_and_reviewer(api, url, tmp_path):  # noqa: F811
+    built(url, tmp_path)
+    with session_scope(url) as s:
+        approve_fully(s, s.scalar(select(Clip).where(Clip.seq == 1)))
+    d = api.get("/api/v1/dashboard").json()
+    (rec,) = d["recordings"]
+    assert rec["clips"] == 3 and rec["approved"] == 1 and rec["eligible"] == 1
+    assert sum(sp["clips"] for sp in d["speakers"]) <= 3
+    assert any(r["approved"] == 1 for r in d["reviewers"])
+    assert len(d["activity"]) == 14 and sum(x["people"] + x["machine"] for x in d["activity"]) >= 1
+    assert d["spot_checks"] == {"waiting": 0, "confirmed": 0, "rejected": 0}

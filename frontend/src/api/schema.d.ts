@@ -44,6 +44,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dashboard
+         * @description Progress per recording and speaker, emotion found, reviewers, daily activity, recent jobs.
+         */
+        get: operations["dashboard_api_v1_dashboard_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sources": {
         parameters: {
             query?: never;
@@ -846,6 +866,139 @@ export interface components {
              */
             verbatim_text: string | null;
         };
+        /** Dashboard */
+        Dashboard: {
+            /** Recordings */
+            recordings: components["schemas"]["DashboardRecording"][];
+            /** Speakers */
+            speakers: components["schemas"]["DashboardSpeaker"][];
+            /** Reviewers */
+            reviewers: components["schemas"]["DashboardReviewer"][];
+            /**
+             * Activity
+             * @description clip changes per day, the last two weeks
+             */
+            activity: components["schemas"]["DashboardDay"][];
+            /**
+             * Runs
+             * @description the latest jobs
+             */
+            runs: components["schemas"]["DashboardRun"][];
+            /** Spot Checks */
+            spot_checks: {
+                [key: string]: number;
+            };
+            /**
+             * Emotion
+             * @description the whole project, per emotional label
+             */
+            emotion: {
+                [key: string]: components["schemas"]["EmotionCount"];
+            };
+        };
+        /** DashboardDay */
+        DashboardDay: {
+            /** Day */
+            day: string;
+            /** People */
+            people: number;
+            /** Machine */
+            machine: number;
+        };
+        /** DashboardRecording */
+        DashboardRecording: {
+            /** Id */
+            id: number;
+            /** Seq */
+            seq: number;
+            /** File Name */
+            file_name: string;
+            /** Hours */
+            hours: number;
+            /** Clips */
+            clips: number;
+            /** Approved */
+            approved: number;
+            /** Rejected */
+            rejected: number;
+            /** Eligible */
+            eligible: number;
+            /** Clip Hours */
+            clip_hours: number;
+            /**
+             * Emotion
+             * @description per emotional delivery label
+             */
+            emotion: {
+                [key: string]: components["schemas"]["EmotionCount"];
+            };
+        };
+        /** DashboardReviewer */
+        DashboardReviewer: {
+            /** Handle */
+            handle: string;
+            /** Name */
+            name: string;
+            /**
+             * Machine
+             * @description the automatic reviewer
+             */
+            machine: boolean;
+            /**
+             * Approved
+             * @description clips whose approval is theirs
+             */
+            approved: number;
+            /**
+             * Labels
+             * @description delivery spans they set
+             */
+            labels: number;
+            /**
+             * Changes
+             * @description clip revisions they made
+             */
+            changes: number;
+            /** Last Active */
+            last_active: string | null;
+        };
+        /** DashboardRun */
+        DashboardRun: {
+            /** Id */
+            id: number;
+            /** Kind */
+            kind: string;
+            /** Status */
+            status: string;
+            /** Recording */
+            recording: string | null;
+            /** Source Id */
+            source_id: number | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Minutes */
+            minutes: number | null;
+            /** Error */
+            error: string | null;
+        };
+        /** DashboardSpeaker */
+        DashboardSpeaker: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Clips */
+            clips: number;
+            /** Approved */
+            approved: number;
+            /** Emotion */
+            emotion: {
+                [key: string]: components["schemas"]["EmotionCount"];
+            };
+        };
         /**
          * DatasetStats
          * @description Hours as the collection rules count them: unions of intervals, unknown is not neutral.
@@ -908,6 +1061,13 @@ export interface components {
             machine_suggestions: components["schemas"]["Suggestion"][];
             /** Reviewed Spans */
             reviewed_spans: components["schemas"]["ReviewedSpan"][];
+        };
+        /** EmotionCount */
+        EmotionCount: {
+            /** Clips */
+            clips: number;
+            /** Seconds */
+            seconds: number;
         };
         /** ExportCreate */
         ExportCreate: {
@@ -1771,6 +1931,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DatasetStats"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dashboard_api_v1_dashboard_get: {
+        parameters: {
+            query?: {
+                project?: string | null;
+                tenant?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dashboard"];
                 };
             };
             /** @description Validation Error */

@@ -48,6 +48,14 @@ export function useStats(project?: string) {
   });
 }
 
+/** The dashboard's working view: recordings, speakers, reviewers, activity, jobs. */
+export function useDashboard(project?: string) {
+  return useQuery({
+    queryKey: ["dashboard", project],
+    queryFn: () => unwrap(api.GET("/api/v1/dashboard", { params: { query: { project } } })),
+  });
+}
+
 export function useSources() {
   return useQuery({
     queryKey: ["sources"],

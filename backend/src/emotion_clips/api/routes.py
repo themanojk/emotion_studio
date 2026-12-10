@@ -11,7 +11,7 @@ from .. import __version__
 from ..db import Project, Source
 from ..db.repo import dataset_summary, get_tenant
 from .deps import SessionDep
-from .schemas import DatasetStats, Health, SourceOut
+from .schemas import Dashboard, DatasetStats, Health, SourceOut
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1")
@@ -33,6 +33,14 @@ def health(s: SessionDep) -> Health:
 def stats(s: SessionDep, project: str | None = None, tenant: str | None = None) -> DatasetStats:
     """Raw, candidate, approved and unreviewed hours; reviewed hours per delivery label, speaker, language."""
     return DatasetStats.model_validate(dataset_summary(s, project, tenant))
+
+
+@router.get("/dashboard", response_model=Dashboard, tags=["dataset"])
+def dashboard(s: SessionDep, project: str | None = None, tenant: str | None = None) -> Dashboard:
+    """Progress per recording and speaker, emotion found, reviewers, daily activity, recent jobs."""
+    from ..services.dashboard import overview
+
+    return Dashboard.model_validate(overview(s, get_tenant(s, tenant), project))
 
 
 @router.get("/sources", response_model=list[SourceOut], tags=["sources"])
