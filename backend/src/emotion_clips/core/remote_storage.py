@@ -102,6 +102,24 @@ class RemoteStorage:
             if blob.name.endswith("/record.json")
         }
 
+    def recordings(self) -> list[dict[str, Any]]:
+        """List media in the explicitly configured input folder, excluding output artifacts."""
+        settings = get_settings()
+        prefix = settings.remote_recording_prefix.strip("/") + "/"
+        if prefix == "/" or prefix.startswith(settings.remote_output_prefix.strip("/") + "/"):
+            raise ValueError("Recording input folder must be separate from generated outputs")
+        extensions = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".mp4", ".webm"}
+        return [
+            {
+                "uri": f"gs://{settings.gcs_bucket}/{blob.name}",
+                "file_name": Path(blob.name).name,
+                "size_bytes": int(blob.size),
+                "generation": int(blob.generation),
+            }
+            for blob in self.client.list_blobs(settings.gcs_bucket, prefix=prefix, max_results=500)
+            if Path(blob.name).suffix.lower() in extensions
+        ]
+
     def verify(self, artifact: Artifact) -> None:
         self.check_output(artifact.uri)
         blob = self.blob(artifact.uri, artifact.generation)

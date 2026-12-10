@@ -203,3 +203,187 @@ def test_numpy_progress_counters_are_json_safe_and_steps_are_timed(monkeypatch):
     progress = store.read_json(reporter.root + "/progress.json")
     assert progress["steps"][-1]["status"] == "failed"
     assert progress["steps"][-1]["elapsed_seconds"] == 8
+
+
+def test_cutters_use_independent_readers_and_preserve_exact_samples(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    pcm = tmp_path / "pcm.wav"
+    samples = np.arange(64000, dtype=np.int16)
+    sf.write(pcm, samples, 16000, subtype="PCM_16")
+    spans = [Interval(start_ms=i * 500, end_ms=i * 500 + 1000) for i in range(6)]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [
+            pool.submit(stages._cut_clip, pcm, span, tmp_path / f"{i}.wav") for i, span in enumerate(spans)
+        ]
+        for future in futures:
+            future.result()
+    for i, span in enumerate(spans):
+        actual, rate = sf.read(tmp_path / f"{i}.wav", dtype="int16")
+        assert rate == 16000
+        np.testing.assert_array_equal(actual, samples[span.start_ms * 16 : span.end_ms * 16])
+    with pytest.raises(ValueError, match="exceeds"):
+        stages._cut_clip(pcm, Interval(start_ms=3900, end_ms=4100), tmp_path / "invalid.wav")
+
+
+def test_transcription_overlaps_eight_bounded_uploads(stage_fixture, tmp_path, monkeypatch):
+    import threading
+    import time
+
+    spec, store, source = stage_fixture
+    spec.options.min_clip_ms = 100
+    spec.options.cpu_workers = 4
+    monkeypatch.setattr(get_settings(), "remote_upload_workers", 8)
+    spans = [Interval(start_ms=i * 200, end_ms=i * 200 + 100, speaker="A") for i in range(20)]
+    analysis = Analysis(
+        job_id=spec.job_id,
+        source=spec.source,
+        source_sha256=source.sha256,
+        duration_ms=4000,
+        turns=[],
+        single_speaker=spans,
+        events=[],
+        versions={},
+    )
+    artifact = store.put_json(spec.output_uri + "/gpu/analysis.json", analysis.model_dump())
+    uri = spec.output_uri + "/gpu/done.json"
+    store.put_json(
+        uri,
+        {"job_id": spec.job_id, "stage": "gpu", "artifacts": [artifact.model_dump()], "elapsed_seconds": 1},
+    )
+    monkeypatch.setattr(stages, "ProcessPoolExecutor", lambda **kw: ThreadPoolExecutor(max_workers=4))
+    monkeypatch.setattr(stages, "_transcribe_clip", lambda path: {"text": "test", "words": []})
+    original = stages._persist_clip
+    lock = threading.Lock()
+    barrier = threading.Barrier(8)
+    active = peak = calls = 0
+
+    def delayed(*args):
+        nonlocal active, peak, calls
+        with lock:
+            active += 1
+            calls += 1
+            number = calls
+            peak = max(peak, active)
+        try:
+            if number <= 8:
+                barrier.wait(timeout=5)
+            time.sleep(0.01)
+            return original(*args)
+        finally:
+            with lock:
+                active -= 1
+
+    monkeypatch.setattr(stages, "_persist_clip", delayed)
+    reporter = stages.Reporter(store, spec.output_uri + "/cpu")
+    stages.transcribe(spec, store, tmp_path, reporter, uri)
+    assert peak == 8
+    assert calls == 20
+    progress = store.read_json(reporter.root + "/progress.json")
+    assert progress["completed_clips"] == 20
+    assert progress["active_uploads"] == 0
+
+
+def test_failed_upload_retains_local_audio_and_no_checkpoint(stage_fixture, tmp_path, monkeypatch):
+    spec, store, source = stage_fixture
+    analysis = Analysis(
+        job_id=spec.job_id,
+        source=spec.source,
+        source_sha256=source.sha256,
+        duration_ms=4000,
+        turns=[],
+        single_speaker=[],
+        events=[],
+        versions={},
+    )
+    path = tmp_path / "clip.wav"
+    path.write_bytes(b"synthetic")
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("upload failed")
+
+    monkeypatch.setattr(store, "put_json", fail)
+    with pytest.raises(RuntimeError, match="upload failed"):
+        stages._persist_clip(
+            store, spec, analysis, (Interval(start_ms=0, end_ms=1000), "test", path), {"text": "x"}
+        )
+    assert path.exists()
+    assert not any(uri.endswith("record.json") for uri in store.objects)
+
+
+def test_shared_batch_runs_recordings_sequentially_and_reuses_completed_attempts(stage_fixture, monkeypatch):
+    from emotion_clips.core.remote_contract import RecordingSpec
+
+    spec, store, _ = stage_fixture
+    first = spec.model_copy(deep=True)
+    second = spec.model_copy(deep=True)
+    second.job_id = "b" * 32
+    second.output_uri += "-second"
+    parent = spec.model_copy(deep=True)
+    parent.job_id = "c" * 32
+    parent.output_uri += "-batch"
+    parent.recordings = [
+        RecordingSpec.model_validate(child.model_dump(exclude={"recordings"})) for child in [first, second]
+    ]
+    for child in [first, second]:
+        store.put_json(child.output_uri + "/spec.json", child.model_dump())
+    store.put_json(parent.output_uri + "/spec.json", parent.model_dump())
+    monkeypatch.setattr(stages, "RemoteStorage", lambda: store)
+    # The production type check must still recognize only the real storage implementation.
+    # Patch validation to its ordinary single-store semantics for this in-memory adapter.
+    original_validate = stages.validate_result
+    real_storage = __import__("emotion_clips.core.remote_storage", fromlist=["RemoteStorage"]).RemoteStorage
+
+    def validate(*args):
+        factory = stages.RemoteStorage
+        stages.RemoteStorage = real_storage
+        try:
+            return original_validate(*args)
+        finally:
+            stages.RemoteStorage = factory
+
+    monkeypatch.setattr(stages, "validate_result", validate)
+    calls = []
+
+    def analyze(child, storage, folder, reporter):
+        calls.append(("gpu", child.job_id))
+        reporter.report("Analyzing recording", 1, 1, "recordings", force=True)
+        return [storage.put_json(reporter.root + "/analysis.json", {"job_id": child.job_id})]
+
+    def transcribe(child, storage, folder, reporter, gpu_uri):
+        assert storage.read_json(gpu_uri)["job_id"] == child.job_id
+        calls.append(("cpu", child.job_id))
+        return [storage.put_json(reporter.root + "/clips.json", {"clips": []})]
+
+    monkeypatch.setattr(stages, "analyze", analyze)
+    monkeypatch.setattr(stages, "transcribe", transcribe)
+    stages.run_stage(parent.output_uri + "/spec.json", "gpu", 1)
+    stages.run_stage(parent.output_uri + "/spec.json", "gpu", 2)
+    assert calls == [("gpu", first.job_id), ("gpu", second.job_id)]
+    stages.run_stage(
+        parent.output_uri + "/spec.json", "cpu", 1, parent.output_uri + "/gpu/attempt-2/done.json"
+    )
+    assert calls[-2:] == [("cpu", first.job_id), ("cpu", second.job_id)]
+    assert store.read_json(parent.output_uri + "/cpu/attempt-1/done.json")
+
+
+def test_batch_failure_never_publishes_completion(stage_fixture, monkeypatch):
+    from emotion_clips.core.remote_contract import RecordingSpec
+
+    spec, store, _ = stage_fixture
+    parent = spec.model_copy(deep=True)
+    parent.job_id = "c" * 32
+    parent.output_uri += "-batch"
+    parent.recordings = [RecordingSpec.model_validate(spec.model_dump(exclude={"recordings"}))]
+    store.put_json(spec.output_uri + "/spec.json", spec.model_dump())
+    store.put_json(parent.output_uri + "/spec.json", parent.model_dump())
+    monkeypatch.setattr(stages, "RemoteStorage", lambda: store)
+
+    def broken(*args):
+        raise ValueError("test failure")
+
+    monkeypatch.setattr(stages, "analyze", broken)
+    with pytest.raises(ValueError, match="test failure"):
+        stages.run_stage(parent.output_uri + "/spec.json", "gpu", 1)
+    assert store.read_json(parent.output_uri + "/gpu/attempt-1/error.json")["error_type"] == "ValueError"
+    assert store.read_json(parent.output_uri + "/gpu/attempt-1/done.json") is None

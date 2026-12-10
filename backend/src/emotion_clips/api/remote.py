@@ -26,6 +26,10 @@ class RemoteJobCreate(BaseModel):
     authorized_media: bool = True
 
 
+class RemoteBatchCreate(BaseModel):
+    job_ids: list[str] = Field(min_length=1, max_length=50)
+
+
 class RemoteProgress(BaseModel):
     step: str = "Waiting"
     completed: float | None = None
@@ -41,7 +45,23 @@ class RemoteProgress(BaseModel):
     analyzed_audio_ms: int | None = None
     step_elapsed_seconds: float = 0
     active_workers: int = 0
+    active_uploads: int = 0
+    upload_worker_limit: int = 0
     worker_limit: int = 0
+    cpu_cores_used: float | None = None
+    cpu_capacity_cores: float | None = None
+    cpu_utilization_percent: float | None = None
+    cpu_average_cores_used: float | None = None
+    cpu_peak_cores_used: float | None = None
+    memory_bytes: int | None = None
+    memory_limit_bytes: int | None = None
+    memory_peak_bytes: int | None = None
+    memory_working_set_bytes: int | None = None
+    memory_peak_working_set_bytes: int | None = None
+    metrics_source: str | None = None
+    current_recording: str | None = None
+    batch_completed: int | None = None
+    batch_total: int | None = None
 
 
 class RemoteStep(BaseModel):
@@ -79,11 +99,24 @@ class RemoteJobOut(BaseModel):
     allocated_cpu_cores: int = 0
     configured_cpu_workers: int = 0
     auto_stop_at: str | None = None
+    recording_count: int = 1
+    batch_parent: str | None = None
 
 
 class RemoteProjectOption(BaseModel):
     id: int
     name: str
+
+
+class RemoteRecording(BaseModel):
+    uri: str
+    file_name: str
+    size_bytes: int
+    generation: int
+    status: str
+    job_id: str | None = None
+    output_uri: str | None = None
+    batch_parent: str | None = None
 
 
 class RemoteConfiguration(BaseModel):
@@ -183,6 +216,8 @@ def job_out(job: RemoteMediaJob) -> RemoteJobOut:
         allocated_cpu_cores=job.state.get("cpu", {}).get("allocated_cores", 0),
         configured_cpu_workers=job.spec["options"]["cpu_workers"],
         auto_stop_at=job.state.get(stage, {}).get("stop_at"),
+        recording_count=len(job.spec.get("recordings", [])) or 1,
+        batch_parent=job.state.get("batch_parent"),
     )
 
 
@@ -201,6 +236,32 @@ def configuration(s: SessionDep, tenant: str | None = None) -> RemoteConfigurati
         cpu_max_hourly_usd=settings.runpod_max_cpu_hourly_usd,
         stage_timeout_seconds=settings.remote_stage_timeout_seconds,
     )
+
+
+@router.get("/recordings", response_model=list[RemoteRecording])
+def recordings(s: SessionDep, project_id: int, tenant: str | None = None) -> list[RemoteRecording]:
+    organization = get_tenant(s, tenant)
+    return [
+        RemoteRecording.model_validate(item) for item in svc.recording_catalog(s, organization, project_id)
+    ]
+
+
+@router.post("/batches", response_model=RemoteJobOut, status_code=201)
+def create_batch(
+    body: RemoteBatchCreate, s: SessionDep, x_user: UserHandle = None, tenant: str | None = None
+) -> RemoteJobOut:
+    organization = get_tenant(s, tenant)
+    require_writer(resolve_user(s, organization, x_user))
+    return job_out(svc.create_batch(s, organization, body.job_ids))
+
+
+@router.post("/{job_id}/reprocess", response_model=RemoteJobOut, status_code=201)
+def reprocess_job(
+    job_id: str, s: SessionDep, x_user: UserHandle = None, tenant: str | None = None
+) -> RemoteJobOut:
+    organization = get_tenant(s, tenant)
+    require_writer(resolve_user(s, organization, x_user))
+    return job_out(svc.reprocess_job(s, organization, job_id))
 
 
 @router.get("", response_model=list[RemoteJobOut])

@@ -10,7 +10,7 @@ import multiprocessing
 import threading
 import time
 import traceback
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Literal
@@ -19,6 +19,8 @@ import soundfile as sf
 
 from ..core.media import digest_file
 from ..core.remote_contract import Analysis, Artifact, Interval, JobSpec, StageResult, clip_id
+from ..core.remote_metrics import ResourceSampler
+from ..core.remote_model_cache import cached_model
 from ..core.remote_progress import Timeline
 from ..core.remote_storage import RemoteStorage
 from ..core.settings import get_settings
@@ -30,21 +32,29 @@ logger = logging.getLogger(__name__)
 class Reporter:
     """Publish real units, not an invented overall percentage."""
 
-    def __init__(self, store: RemoteStorage, root: str) -> None:
+    def __init__(self, store: RemoteStorage, root: str, parent: Reporter | None = None) -> None:
         self.store, self.root = store, root
+        self.parent = parent
         self.started = time.monotonic()
         self.last_write = 0.0
         self.details: dict[str, Any] = {}
         self.timeline = Timeline()
         self.stopped = threading.Event()
         self.heartbeat: threading.Thread | None = None
+        self.sampler = ResourceSampler()
 
     def start(self) -> None:
         """Keep model loading visible even when the model provides no progress callbacks."""
 
         def beat() -> None:
-            while not self.stopped.wait(10):
-                self.publish()
+            ticks = 0
+            while not self.stopped.wait(2):
+                with self.timeline.lock:
+                    step = self.timeline.steps[-1]["name"] if self.timeline.steps else "Starting worker"
+                    self.timeline.details.update(self.sampler.sample(step))
+                ticks += 1
+                if ticks % 5 == 0:
+                    self.publish()
 
         self.heartbeat = threading.Thread(target=beat, daemon=True)
         self.heartbeat.start()
@@ -56,12 +66,38 @@ class Reporter:
                 self.store.put_json(f"{self.root}/progress.json", self.timeline.snapshot(), mutable=True)
             except Exception as exc:
                 logger.warning("Progress checkpoint unavailable (%s)", type(exc).__name__)
+            if self.parent:
+                snapshot = self.timeline.snapshot()
+                self.parent.report(
+                    snapshot["step"],
+                    snapshot.get("completed"),
+                    snapshot.get("total"),
+                    snapshot.get("unit", ""),
+                    **{
+                        key: value
+                        for key, value in snapshot.items()
+                        if key
+                        not in {
+                            "step",
+                            "completed",
+                            "total",
+                            "unit",
+                            "steps",
+                            "updated_at",
+                            "elapsed_seconds",
+                            "step_elapsed_seconds",
+                        }
+                    },
+                )
 
     def close(self, status: str) -> None:
         """Stop heartbeats and persist the final step status."""
         self.stopped.set()
         if self.heartbeat:
             self.heartbeat.join(timeout=65)
+        with self.timeline.lock:
+            step = self.timeline.steps[-1]["name"] if self.timeline.steps else "Starting worker"
+            self.timeline.details.update(self.sampler.sample(step))
         self.timeline.finish(status)
         self.publish()
 
@@ -101,7 +137,37 @@ def validate_result(
     for artifact in result.artifacts:
         if not artifact.uri.startswith(spec.output_uri + "/"):
             raise ValueError("Artifact escaped its job output folder")
-        store.verify(artifact)
+    if isinstance(store, RemoteStorage):
+        context = threading.local()
+
+        def verify(artifact: Artifact) -> None:
+            if not hasattr(context, "store"):
+                context.store = RemoteStorage()
+            context.store.verify(artifact)
+
+        with ThreadPoolExecutor(max_workers=8) as checks:
+            list(checks.map(verify, result.artifacts))
+    else:
+        for artifact in result.artifacts:
+            store.verify(artifact)
+    if spec.recordings:
+        indexes = [a for a in result.artifacts if a.uri.endswith("/batch-index.json")]
+        if len(indexes) != 1:
+            raise ValueError("Batch completion requires one verified recording index")
+        with TemporaryDirectory() as directory:
+            index = read_artifact_json(store, indexes[0], Path(directory))
+        expected = {child.job_id: child for child in spec.recordings}
+        entries = index.get("recordings", [])
+        if len(entries) != len(expected) or {entry["job_id"] for entry in entries} != set(expected):
+            raise ValueError("Batch index does not match selected recordings")
+        for entry in entries:
+            child = JobSpec.model_validate(expected[entry["job_id"]].model_dump())
+            if not entry["result_uri"].startswith(child.output_uri + f"/{stage}/"):
+                raise ValueError("Recording result escaped its stage folder")
+            child_result = store.read_json(entry["result_uri"])
+            if child_result is None:
+                raise ValueError("Recording completion is missing")
+            validate_result(store, child_result, child, stage)
     return result
 
 
@@ -260,6 +326,11 @@ def _init_vosk(model_name: str) -> None:
     )
 
 
+def _vosk_ready() -> bool:
+    """A completed pool task proves at least one initializer has loaded the model."""
+    return True
+
+
 def _transcribe_clip(path: str) -> dict[str, Any]:
     """Each task owns a recognizer; the loaded language model is reused per process."""
     from vosk import KaldiRecognizer
@@ -279,12 +350,49 @@ def _transcribe_clip(path: str) -> dict[str, Any]:
     }
 
 
+def _cut_clip(pcm: Path, span: Interval, target: Path) -> None:
+    """Independent file handles let bounded cutters share decoded PCM without sharing seeks."""
+    with sf.SoundFile(pcm) as stream:
+        stream.seek(span.start_ms * 16)
+        audio = stream.read((span.end_ms - span.start_ms) * 16, dtype="int16")
+    if len(audio) != (span.end_ms - span.start_ms) * 16:
+        raise ValueError("Clip interval exceeds decoded audio")
+    sf.write(target, audio, 16000, subtype="PCM_16")
+
+
+def _persist_clip(
+    store: RemoteStorage,
+    spec: JobSpec,
+    analysis: Analysis,
+    item: tuple[Interval, str, Path],
+    transcript: dict[str, Any],
+) -> tuple[dict[str, Any], Artifact]:
+    """Publish audio before its checkpoint; only fully saved clips count as completed."""
+    span, identity, path = item
+    audio = store.put_file(f"{spec.output_uri}/clips/{identity}/{identity}.wav", path, "audio/wav")
+    record = {
+        "clip_id": identity,
+        **span.model_dump(),
+        "audio": audio.model_dump(),
+        "source": spec.source.model_dump(),
+        "transcript": transcript,
+        "review_status": "draft",
+        "speaker_status": "unreviewed",
+        "events": [
+            event.model_dump()
+            for event in analysis.events
+            if event.start_ms < span.end_ms and event.end_ms > span.start_ms
+        ],
+    }
+    checkpoint = store.put_json(f"{spec.output_uri}/clips/{identity}/record.json", record)
+    path.unlink()
+    return record, checkpoint
+
+
 def transcribe(
     spec: JobSpec, store: RemoteStorage, folder: Path, reporter: Reporter, analysis_result_uri: str
 ) -> list[Artifact]:
     """Download/decode once, cut first, then run bounded Vosk processes with durable clip checkpoints."""
-    from vosk import Model
-
     value = store.read_json(analysis_result_uri)
     if value is None:
         raise ValueError("Verified GPU result is missing")
@@ -320,7 +428,7 @@ def transcribe(
     records = []
     reporter.report("Checking saved clips", force=True)
     existing = store.record_uris(f"{spec.output_uri}/clips/")
-    for index, span in enumerate(planned):
+    for span in planned:
         identity = clip_id(analysis.source_sha256, span.start_ms, span.end_ms)
         record_uri = f"{spec.output_uri}/clips/{identity}/record.json"
         checkpoint = store.read_json(record_uri) if record_uri in existing else None
@@ -329,24 +437,50 @@ def transcribe(
             records.append(checkpoint)
             continue
         path = folder / f"{identity}.wav"
-        with sf.SoundFile(pcm) as stream:
-            stream.seek(span.start_ms * 16)
-            sf.write(
-                path, stream.read((span.end_ms - span.start_ms) * 16, dtype="int16"), 16000, subtype="PCM_16"
-            )
         ready.append((span, identity, path))
-        reporter.report("Cutting clips", index + 1, len(planned), "clips")
-    reporter.report("Cutting clips", len(planned), len(planned), "clips", force=True)
-    # Resolve/download the model once before spawning to avoid concurrent cache downloads.
+    cut_workers = min(get_settings().remote_cut_workers, max(1, len(ready)))
+    reporter.report(
+        "Cutting clips",
+        len(records),
+        len(planned),
+        "clips",
+        force=True,
+        worker_limit=cut_workers,
+        active_workers=0,
+    )
+    with ThreadPoolExecutor(max_workers=cut_workers) as cutters:
+        pending_cuts: dict[Any, tuple[Interval, str, Path]] = {}
+        remaining = iter(ready)
+        cut_count = len(records)
+        while True:
+            while len(pending_cuts) < cut_workers:
+                item = next(remaining, None)
+                if item is None:
+                    break
+                pending_cuts[cutters.submit(_cut_clip, pcm, item[0], item[2])] = item
+            if not pending_cuts:
+                break
+            future = next(as_completed(pending_cuts))
+            future.result()
+            pending_cuts.pop(future)
+            cut_count += 1
+            reporter.report(
+                "Cutting clips", cut_count, len(planned), "clips", active_workers=len(pending_cuts)
+            )
+    reporter.report("Cutting clips", len(planned), len(planned), "clips", force=True, active_workers=0)
     model_path = spec.options.vosk_model
-    if ready and not Path(model_path).is_dir():
-        reporter.report("Loading transcription model", force=True)
-        warm_model = Model(model_name=model_path)
-        del warm_model
+    if ready:
+        model_path = str(cached_model(model_path, reporter.report))
+        reporter.report(
+            "Loading transcription workers",
+            force=True,
+            worker_limit=spec.options.cpu_workers,
+            active_workers=0,
+        )
     total_audio_ms = sum(span.end_ms - span.start_ms for span in planned)
     completed_ms = sum(record["end_ms"] - record["start_ms"] for record in records)
     reporter.report(
-        "Transcribing clips",
+        "Loading transcription workers" if ready else "Transcribing clips",
         len(records),
         len(planned),
         "clips",
@@ -358,67 +492,116 @@ def transcribe(
         duration_ms=analysis.duration_ms,
         active_workers=0,
     )
+    record_artifacts: dict[str, Artifact] = {}
     if ready:
-        with ProcessPoolExecutor(
-            max_workers=spec.options.cpu_workers,
-            mp_context=multiprocessing.get_context("spawn"),
-            initializer=_init_vosk,
-            initargs=(model_path,),
-        ) as pool:
-            # Bound outstanding futures to worker count; no full-audio arrays cross process boundaries.
+        upload_workers = get_settings().remote_upload_workers
+        upload_context = threading.local()
+
+        def persist(
+            item: tuple[Interval, str, Path], transcript: dict[str, Any]
+        ) -> tuple[dict[str, Any], Artifact]:
+            # Each upload thread owns its HTTP session; test stores remain shared in memory.
+            if not hasattr(upload_context, "store"):
+                upload_context.store = RemoteStorage() if isinstance(store, RemoteStorage) else store
+            return _persist_clip(upload_context.store, spec, analysis, item, transcript)
+
+        with (
+            ProcessPoolExecutor(
+                max_workers=spec.options.cpu_workers,
+                mp_context=multiprocessing.get_context("spawn"),
+                initializer=_init_vosk,
+                initargs=(model_path,),
+            ) as pool,
+            ThreadPoolExecutor(max_workers=upload_workers) as uploads,
+        ):
+            pool.submit(_vosk_ready).result()
             pending: dict[Any, tuple[Interval, str, Path]] = {}
+            saving: dict[Any, tuple[Interval, str, Path]] = {}
             iterator = iter(ready)
             while True:
-                while len(pending) < spec.options.cpu_workers:
+                while (
+                    len(pending) < spec.options.cpu_workers
+                    and len(pending) + len(saving) < spec.options.cpu_workers + upload_workers
+                ):
                     item = next(iterator, None)
                     if item is None:
                         break
                     pending[pool.submit(_transcribe_clip, str(item[2]))] = item
-                if not pending:
+                if not pending and not saving:
                     break
                 reporter.report(
-                    "Transcribing clips", len(records), len(planned), "clips", active_workers=len(pending)
-                )
-                future = next(as_completed(pending))
-                span, identity, path = pending.pop(future)
-                transcript = future.result()
-                audio = store.put_file(
-                    f"{spec.output_uri}/clips/{identity}/{identity}.wav", path, "audio/wav"
-                )
-                record = {
-                    "clip_id": identity,
-                    **span.model_dump(),
-                    "audio": audio.model_dump(),
-                    "source": spec.source.model_dump(),
-                    "transcript": transcript,
-                    "review_status": "draft",
-                    "speaker_status": "unreviewed",
-                    "events": [
-                        e.model_dump()
-                        for e in analysis.events
-                        if e.start_ms < span.end_ms and e.end_ms > span.start_ms
-                    ],
-                }
-                store.put_json(f"{spec.output_uri}/clips/{identity}/record.json", record)
-                records.append(record)
-                path.unlink()
-                completed_ms += span.end_ms - span.start_ms
-                reporter.report(
-                    "Transcribing clips",
+                    "Transcribing and uploading clips",
                     len(records),
                     len(planned),
                     "clips",
-                    processed_audio_ms=completed_ms,
+                    active_workers=len(pending),
+                    active_uploads=len(saving),
+                    upload_worker_limit=upload_workers,
                     completed_clips=len(records),
                     total_clips=len(planned),
-                    selected_audio_ms=total_audio_ms,
-                    duration_ms=analysis.duration_ms,
-                    active_workers=len(pending),
+                    processed_audio_ms=completed_ms,
                 )
-    reporter.report("Saving clip manifest", force=True, active_workers=0)
+                # When uploads are full, wait for their completion instead of growing a queue.
+                available = list(saving) + (list(pending) if len(saving) < upload_workers else [])
+                future = next(as_completed(available))
+                if future in pending:
+                    item = pending.pop(future)
+                    saving[uploads.submit(persist, item, future.result())] = item
+                else:
+                    saving.pop(future)
+                    record, checkpoint = future.result()
+                    record_artifacts[record["clip_id"]] = checkpoint
+                    records.append(record)
+                    completed_ms += record["end_ms"] - record["start_ms"]
+            reporter.report(
+                "Transcribing and uploading clips",
+                len(records),
+                len(planned),
+                "clips",
+                force=True,
+                completed_clips=len(records),
+                total_clips=len(planned),
+                processed_audio_ms=completed_ms,
+                active_workers=0,
+                active_uploads=0,
+            )
+    reporter.report("Saving clip manifest", force=True, active_workers=0, active_uploads=0)
+    records.sort(key=lambda record: (record["start_ms"], record["end_ms"], record["clip_id"]))
     artifacts = [Artifact.model_validate(record["audio"]) for record in records]
     for record in records:
-        artifacts.append(store.put_json(f"{spec.output_uri}/clips/{record['clip_id']}/record.json", record))
+        record_artifact = record_artifacts.get(record["clip_id"])
+        artifacts.append(
+            record_artifact
+            if record_artifact is not None
+            else store.put_json(f"{spec.output_uri}/clips/{record['clip_id']}/record.json", record)
+        )
+    from .remote_annotations import annotation_record
+
+    reporter.report("Exporting annotation records", 0, len(records), "annotations", force=True)
+    annotations = [
+        annotation_record(spec, analysis, record, number) for number, record in enumerate(records, 1)
+    ]
+    context = threading.local()
+
+    def save_annotation(annotation: dict[str, Any]) -> Artifact:
+        if not hasattr(context, "store"):
+            context.store = RemoteStorage() if isinstance(store, RemoteStorage) else store
+        saved: Artifact = context.store.put_json(
+            f"{spec.output_uri}/annotations/{annotation['clip_id']}.json", annotation
+        )
+        return saved
+
+    with ThreadPoolExecutor(max_workers=get_settings().remote_upload_workers) as uploads:
+        for artifact in uploads.map(save_annotation, annotations):
+            artifacts.append(artifact)
+    export_manifest = folder / "manifest.jsonl"
+    export_manifest.write_text(
+        "".join(json.dumps(record, ensure_ascii=False) + "\n" for record in annotations), encoding="utf-8"
+    )
+    artifacts.append(
+        store.put_file(spec.output_uri + "/manifest.jsonl", export_manifest, "application/x-ndjson")
+    )
+    reporter.report("Exporting annotation records", len(records), len(records), "annotations", force=True)
     return [
         *artifacts,
         store.put_json(
@@ -434,13 +617,22 @@ def transcribe(
 
 
 def run_stage(
-    spec_uri: str, stage: Literal["gpu", "cpu"], attempt: int, analysis_result_uri: str = ""
+    spec_uri: str,
+    stage: Literal["gpu", "cpu"],
+    attempt: int,
+    analysis_result_uri: str = "",
+    *,
+    root_suffix: str = "",
+    parent_reporter: Reporter | None = None,
 ) -> None:
     """Write completion last; failure never masquerades as a successful handoff."""
     store = RemoteStorage()
     spec = JobSpec.model_validate(store.read_json(spec_uri))
-    root = f"{spec.output_uri}/{stage}/attempt-{attempt}"
-    reporter = Reporter(store, root)
+    if spec.recordings:
+        run_batch_stage(spec, stage, attempt, analysis_result_uri, store)
+        return
+    root = f"{spec.output_uri}/{stage}/{root_suffix or f'attempt-{attempt}'}"
+    reporter = Reporter(store, root, parent_reporter)
     done = store.read_json(f"{root}/done.json")
     if done:
         validate_result(store, done, spec, stage)
@@ -454,6 +646,21 @@ def run_stage(
                 if stage == "gpu"
                 else transcribe(spec, store, folder, reporter, analysis_result_uri)
             )
+        reporter.report("Saving resource measurements", force=True)
+        reporter.close("completed")
+        artifacts.append(
+            store.put_json(
+                f"{root}/resources.json",
+                {
+                    "samples": reporter.sampler.samples,
+                    "summary": {
+                        k: v
+                        for k, v in reporter.timeline.details.items()
+                        if k.startswith(("cpu_", "memory_", "metrics_"))
+                    },
+                },
+            )
+        )
         result = StageResult(
             job_id=spec.job_id,
             stage=stage,
@@ -462,7 +669,6 @@ def run_stage(
         )
         store.put_json(f"{root}/done.json", result.model_dump(mode="json"))
         reporter.report("Complete", 1, 1, "stage", force=True)
-        reporter.close("completed")
     except Exception as exc:
         reporter.close("failed")
         logger.exception("Remote stage failed")
@@ -477,4 +683,92 @@ def run_stage(
                 "message": "Stage failed; inspect private pod logs. Completed artifacts are retained.",
             },
         )
+        raise
+
+
+def run_batch_stage(
+    spec: JobSpec,
+    stage: Literal["gpu", "cpu"],
+    attempt: int,
+    analysis_result_uri: str,
+    store: RemoteStorage,
+) -> None:
+    """Reuse one installed pod for all recordings; publish batch completion only after every result."""
+    root = f"{spec.output_uri}/{stage}/attempt-{attempt}"
+    reporter = Reporter(store, root)
+    reporter.start()
+    try:
+        gpu_results: dict[str, str] = {}
+        if stage == "cpu":
+            gpu_done = store.read_json(analysis_result_uri)
+            if gpu_done is None:
+                raise ValueError("GPU batch handoff is missing")
+            result = validate_result(store, gpu_done, spec, "gpu")
+            artifact = next(a for a in result.artifacts if a.uri.endswith("/batch-index.json"))
+            with TemporaryDirectory() as folder:
+                index = read_artifact_json(store, artifact, Path(folder))
+            gpu_results = {entry["job_id"]: entry["result_uri"] for entry in index["recordings"]}
+        entries = []
+        for number, recording in enumerate(spec.recordings):
+            child = JobSpec.model_validate(recording.model_dump())
+            reporter.report(
+                f"{stage.upper()}: recording {number + 1} of {len(spec.recordings)}",
+                number,
+                len(spec.recordings),
+                "recordings",
+                force=True,
+                current_recording=child.source.uri.rsplit("/", 1)[-1],
+                current_job_id=child.job_id,
+                batch_completed=number,
+                batch_total=len(spec.recordings),
+            )
+            suffix = f"batch-{spec.job_id}-{attempt}"
+            result_uri = f"{child.output_uri}/{stage}/{suffix}/done.json"
+            for previous_attempt in range(attempt - 1, 0, -1):
+                previous_uri = f"{child.output_uri}/{stage}/batch-{spec.job_id}-{previous_attempt}/done.json"
+                previous_done = store.read_json(previous_uri)
+                if previous_done:
+                    validate_result(store, previous_done, child, stage)
+                    result_uri = previous_uri
+                    break
+            if result_uri != f"{child.output_uri}/{stage}/{suffix}/done.json":
+                pass  # Reuse this recording's verified completion from an earlier batch attempt.
+            elif stage == "gpu" and child.analysis_result_uri:
+                result_uri = child.analysis_result_uri
+            else:
+                run_stage(
+                    child.output_uri + "/spec.json",
+                    stage,
+                    attempt,
+                    gpu_results.get(child.job_id, ""),
+                    root_suffix=suffix,
+                    parent_reporter=reporter,
+                )
+            done = store.read_json(result_uri)
+            if done is None:
+                raise ValueError("Recording finished without a persisted result")
+            validate_result(store, done, child, stage)
+            entries.append({"job_id": child.job_id, "source_uri": child.source.uri, "result_uri": result_uri})
+            reporter.report(
+                f"{stage.upper()}: recording {number + 1} of {len(spec.recordings)}",
+                number + 1,
+                len(spec.recordings),
+                "recordings",
+                force=True,
+                batch_completed=number + 1,
+            )
+        artifact = store.put_json(root + "/batch-index.json", {"recordings": entries})
+        reporter.close("completed")
+        store.put_json(
+            root + "/done.json",
+            StageResult(
+                job_id=spec.job_id,
+                stage=stage,
+                artifacts=[artifact],
+                elapsed_seconds=time.monotonic() - reporter.started,
+            ).model_dump(mode="json"),
+        )
+    except Exception as exc:
+        reporter.close("failed")
+        store.put_json(root + "/error.json", {"error_type": type(exc).__name__})
         raise

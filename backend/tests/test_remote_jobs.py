@@ -40,6 +40,9 @@ class MemoryStore:
     def read_json(self, uri):
         return copy.deepcopy(self.values.get(uri))
 
+    def download(self, artifact, path):
+        path.write_text(json.dumps(self.values[artifact.uri]))
+
     def verify(self, artifact):
         self.checked.append(artifact.uri)
         if self.files.get(artifact.uri) != artifact:
@@ -391,3 +394,175 @@ def test_dashboard_retains_bootstrap_and_worker_timings(url, configured):
     again = job_out(tick(url, identity, store, pods))
     assert again.progress.step == analyzing["name"]
     assert again.timeline[-1].name == analyzing["name"]
+
+
+def test_batch_preparation_is_free_idempotent_and_blocks_member_launch(url, configured):
+    store = MemoryStore()
+    first = prepare(url, store)
+    with session_scope(url) as s:
+        tenant = get_tenant(s)
+        second = jobs.create_job(s, tenant, "gs://voice-emotion/audio/second.mp3", 1, True, store)
+        batch = jobs.create_batch(s, tenant, [first, second.id], store)
+        assert batch.status == "draft"
+        assert len(batch.spec["recordings"]) == 2
+        assert jobs.create_batch(s, tenant, [first, second.id], store).id == batch.id
+        assert s.get(RemoteMediaJob, first).status == "batched"
+        with pytest.raises(UserError, match="shared batch"):
+            jobs.start_job(s.get(RemoteMediaJob, first))
+        with pytest.raises(UserError, match="shared batch"):
+            jobs.cancel_job(s.get(RemoteMediaJob, first))
+        jobs.start_job(batch)
+        assert batch.status == "queued"
+
+
+def test_batch_rejects_completed_duplicates_and_cross_tenant(url, configured):
+    store = MemoryStore()
+    identity = prepare(url, store)
+    with session_scope(url) as s:
+        tenant = get_tenant(s)
+        with pytest.raises(UserError, match="distinct"):
+            jobs.create_batch(s, tenant, [identity, identity], store)
+        s.get(RemoteMediaJob, identity).status = "completed"
+        with pytest.raises(UserError, match="unprocessed"):
+            jobs.create_batch(s, tenant, [identity], store)
+        outsider = Tenant(slug="batch-outsider", name="Other")
+        s.add(outsider)
+        s.flush()
+        with pytest.raises(UserError, match="tenant"):
+            jobs.create_batch(s, outsider, [identity], store)
+
+
+def test_reprocessing_preserves_original_results_and_catalog_prefers_new_draft(url, monkeypatch):
+    store = MemoryStore()
+    identity = prepare(url, store)
+    store.recordings = lambda: [
+        {
+            "uri": "gs://voice-emotion/audio/a #1.mp3",
+            "generation": 99,
+            "size_bytes": 42,
+            "file_name": "a #1.mp3",
+        }
+    ]
+    monkeypatch.setattr(jobs, "RemoteStorage", lambda: store)
+    with session_scope(url) as s:
+        tenant = get_tenant(s)
+        original = s.get(RemoteMediaJob, identity)
+        original.status = "completed"
+        again = jobs.reprocess_job(s, tenant, identity)
+        assert original.status == "completed" and again.status == "draft"
+        assert original.spec["output_uri"] != again.spec["output_uri"]
+        assert jobs.recording_catalog(s, tenant, 1)[0]["job_id"] == again.id
+
+
+def test_only_one_paid_parent_can_allocate(url, configured):
+    store, pods = MemoryStore(), Pods()
+    first = prepare(url, store)
+    with session_scope(url) as s:
+        other = jobs.create_job(s, get_tenant(s), "gs://voice-emotion/audio/other.mp3", 1, True, store)
+        other_id = other.id
+    start(url, first)
+    start(url, other_id)
+    tick(url, first, store, pods)
+    queued = tick(url, other_id, store, pods)
+    assert queued.status == "queued"
+    assert len(pods.created) == 1
+
+
+def test_batch_uses_two_pods_and_updates_every_recording(url, configured):
+    store, pods = MemoryStore(), Pods()
+    first = prepare(url, store)
+    with session_scope(url) as s:
+        tenant = get_tenant(s)
+        second = jobs.create_job(s, tenant, "gs://voice-emotion/audio/second.mp3", 1, True, store)
+        batch = jobs.create_batch(s, tenant, [first, second.id], store)
+        identity, members = batch.id, [first, second.id]
+    start(url, identity)
+    for stage in ["gpu", "cpu"]:
+        batch = tick(url, identity, store, pods)
+        assert batch.status == "running"
+        entries = []
+        for child in batch.spec["recordings"]:
+            root = f"{child['output_uri']}/{stage}/batch-{identity}-1"
+            artifact = store.put_json(root + "/data.json", {"persisted": True})
+            store.put_json(
+                root + "/done.json",
+                {
+                    "job_id": child["job_id"],
+                    "stage": stage,
+                    "artifacts": [artifact.model_dump()],
+                    "elapsed_seconds": 1,
+                },
+            )
+            entries.append({"job_id": child["job_id"], "result_uri": root + "/done.json"})
+        root = jobs.stage_root(JobSpec.model_validate(batch.spec), stage, batch.state[stage])
+        artifact = store.put_json(root + "/batch-index.json", {"recordings": entries})
+        store.put_json(
+            root + "/done.json",
+            {"job_id": identity, "stage": stage, "artifacts": [artifact.model_dump()], "elapsed_seconds": 3},
+        )
+        assert tick(url, identity, store, pods).status == "cleaning_up"
+        finished = tick(url, identity, store, pods)
+        assert finished.status == ("queued" if stage == "gpu" else "completed")
+    assert len(pods.created) == 2 and not pods.pods
+    with session_scope(url) as s:
+        for member in members:
+            child = s.get(RemoteMediaJob, member)
+            assert child.status == "completed"
+            assert child.state["gpu"]["verified"] and child.state["cpu"]["verified"]
+
+
+def test_batch_with_saved_gpu_results_starts_on_cpu_without_gpu_charge(url, configured):
+    store = MemoryStore()
+    identity = prepare(url, store)
+    with session_scope(url) as s:
+        child = s.get(RemoteMediaJob, identity)
+        child.state = {
+            "stage": "cpu",
+            "gpu": {
+                "attempt": 1,
+                "verified": True,
+                "result_uri": child.spec["output_uri"] + "/gpu/attempt-1/done.json",
+            },
+        }
+        complete(store, child, "gpu")
+        child.status = "failed"
+        batch = jobs.create_batch(s, get_tenant(s), [identity], store)
+        assert batch.state["stage"] == "cpu"
+        assert batch.state["gpu"]["verified"]
+        assert jobs.elapsed_seconds(batch.state["gpu"]) == 0
+
+
+def test_batch_cancel_propagates_to_members(url, configured):
+    store, pods = MemoryStore(), Pods()
+    identity = prepare(url, store)
+    with session_scope(url) as s:
+        batch = jobs.create_batch(s, get_tenant(s), [identity], store)
+        parent_id = batch.id
+    start(url, parent_id)
+    tick(url, parent_id, store, pods)
+    with session_scope(url) as s:
+        jobs.cancel_job(jobs.get_job(s, get_tenant(s), parent_id, lock=True))
+    tick(url, parent_id, store, pods)
+    assert tick(url, parent_id, store, pods).status == "cancelled"
+    with session_scope(url) as s:
+        assert s.get(RemoteMediaJob, identity).status == "cancelled"
+    assert not pods.pods and len(pods.created) == 1
+
+
+def test_batch_api_only_prepares_until_explicit_start(client, configured, monkeypatch):
+    store = MemoryStore()
+    monkeypatch.setattr(jobs, "RemoteStorage", lambda: store)
+    ids = []
+    for name in ["first", "second"]:
+        response = client.post(
+            "/api/v1/remote-jobs",
+            json={"source_uri": f"gs://voice-emotion/audio/{name}.wav", "project_id": 1},
+        )
+        ids.append(response.json()["id"])
+    created = client.post("/api/v1/remote-jobs/batches", json={"job_ids": ids})
+    assert created.status_code == 201
+    parent = created.json()
+    assert parent["status"] == "draft" and parent["recording_count"] == 2
+    assert parent["gpu_seconds"] == 0 and parent["cpu_seconds"] == 0
+    assert client.post(f"/api/v1/remote-jobs/{ids[0]}/start").status_code == 422
+    assert client.post(f"/api/v1/remote-jobs/{parent['id']}/start").json()["status"] == "queued"

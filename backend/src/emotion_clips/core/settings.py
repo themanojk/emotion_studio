@@ -51,6 +51,7 @@ class Settings(BaseSettings):
         default=None, validation_alias=AliasChoices("EMOTION_CLIPS_HF_TOKEN", "HF_TOKEN")
     )
     remote_output_prefix: str = "GPU_POC"
+    remote_recording_prefix: str = "audio/"
     runpod_api_key: SecretStr | None = None
     runpod_api_url: str = "https://api.runpod.io/v2"
     runpod_gpu_template: str | None = None
@@ -74,6 +75,12 @@ class Settings(BaseSettings):
     remote_diarization_model: str = "pyannote/speaker-diarization-community-1"
     remote_vosk_model: str = "vosk-model-hi-0.22"
     remote_cpu_workers: int = Field(default=4, ge=1, le=32)
+    runpod_cpu_global_volume: str | None = None
+    remote_model_cache: Path | None = None
+    remote_vosk_cache_manifest: str | None = None
+    remote_cut_workers: int = Field(default=4, ge=1, le=16)
+    remote_upload_workers: int = Field(default=8, ge=1, le=16)
+    remote_vosk_download_base: str = "https://alphacephei.com/vosk/models"
     remote_adc_json: SecretStr | None = None
 
     @property

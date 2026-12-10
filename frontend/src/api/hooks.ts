@@ -32,6 +32,32 @@ export function useRemoteConfiguration() {
   });
 }
 
+export function useRemoteRecordings(projectId: number) {
+  return useQuery({
+    queryKey: ["remote-recordings", projectId],
+    enabled: projectId > 0,
+    refetchInterval: 15000,
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/remote-jobs/recordings", { params: { query: { project_id: projectId } } }),
+      ),
+  });
+}
+
+export function useReprocessRemoteJob() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      unwrap(
+        api.POST("/api/v1/remote-jobs/{job_id}/reprocess", { params: { path: { job_id: id } } }),
+      ),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ["remote-jobs"] });
+      await client.invalidateQueries({ queryKey: ["remote-recordings"] });
+    },
+  });
+}
+
 export function useCreateRemoteJob() {
   const client = useQueryClient();
   return useMutation({
@@ -468,6 +494,18 @@ export function useSetProjectSettings() {
     onSuccess: () => {
       for (const key of ["project-settings", "clips", "clip", "stats", "exports", "speakers"])
         void qc.invalidateQueries({ queryKey: [key] });
+    },
+  });
+}
+
+export function useCreateRemoteBatch() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (job_ids: string[]) =>
+      unwrap(api.POST("/api/v1/remote-jobs/batches", { body: { job_ids } })),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["remote-jobs"] });
+      void qc.invalidateQueries({ queryKey: ["remote-recordings"] });
     },
   });
 }

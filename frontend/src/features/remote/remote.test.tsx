@@ -27,6 +27,7 @@ const job: RemoteJob = {
   cpu_status: "pending",
   allocated_cpu_cores: 0,
   configured_cpu_workers: 4,
+  recording_count: 1,
   progress: {
     step: "Waiting",
     completed: null,
@@ -35,6 +36,8 @@ const job: RemoteJob = {
     elapsed_seconds: 0,
     step_elapsed_seconds: 0,
     active_workers: 0,
+    active_uploads: 0,
+    upload_worker_limit: 8,
     worker_limit: 4,
   },
   created_at: "2026-12-10T10:00:00Z",
@@ -63,6 +66,7 @@ function setup(record: RemoteJob = job, blockers: string[] = []) {
           cpu_max_hourly_usd: 0.56,
           stage_timeout_seconds: 3600,
         });
+      if (request.url.includes("/recordings?")) return json([]);
       if (request.method === "POST") return json(record);
       return json([record]);
     }),
@@ -111,6 +115,8 @@ test("progress labels measured units and exposes cancellation", async () => {
       elapsed_seconds: 12,
       step_elapsed_seconds: 12,
       active_workers: 4,
+      active_uploads: 0,
+      upload_worker_limit: 8,
       worker_limit: 4,
       processed_audio_ms: 45000,
       duration_ms: 10800000,
@@ -151,6 +157,7 @@ test("shows stage durations, allocated cores and completed clip counts", async (
     cpu_status: "allocated",
     allocated_cpu_cores: 16,
     configured_cpu_workers: 4,
+    recording_count: 1,
     timeline: [
       {
         stage: "gpu",
@@ -168,6 +175,8 @@ test("shows stage durations, allocated cores and completed clip counts", async (
       completed_clips: 8,
       total_clips: 20,
       active_workers: 4,
+      active_uploads: 0,
+      upload_worker_limit: 8,
     },
   });
   expect(await screen.findByText("GPU · complete · compute released")).toBeInTheDocument();

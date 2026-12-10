@@ -639,6 +639,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/remote-jobs/recordings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Recordings */
+    get: operations["recordings_api_v1_remote_jobs_recordings_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/remote-jobs/batches": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Create Batch */
+    post: operations["create_batch_api_v1_remote_jobs_batches_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/remote-jobs/{job_id}/reprocess": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reprocess Job */
+    post: operations["reprocess_job_api_v1_remote_jobs__job_id__reprocess_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/remote-jobs": {
     parameters: {
       query?: never;
@@ -1194,6 +1245,11 @@ export interface components {
       /** Expiry */
       expiry?: string | null;
     };
+    /** RemoteBatchCreate */
+    RemoteBatchCreate: {
+      /** Job Ids */
+      job_ids: string[];
+    };
     /** RemoteConfiguration */
     RemoteConfiguration: {
       /** Blockers */
@@ -1286,6 +1342,13 @@ export interface components {
       configured_cpu_workers: number;
       /** Auto Stop At */
       auto_stop_at?: string | null;
+      /**
+       * Recording Count
+       * @default 1
+       */
+      recording_count: number;
+      /** Batch Parent */
+      batch_parent?: string | null;
     };
     /** RemoteProgress */
     RemoteProgress: {
@@ -1333,10 +1396,48 @@ export interface components {
        */
       active_workers: number;
       /**
+       * Active Uploads
+       * @default 0
+       */
+      active_uploads: number;
+      /**
+       * Upload Worker Limit
+       * @default 0
+       */
+      upload_worker_limit: number;
+      /**
        * Worker Limit
        * @default 0
        */
       worker_limit: number;
+      /** Cpu Cores Used */
+      cpu_cores_used?: number | null;
+      /** Cpu Capacity Cores */
+      cpu_capacity_cores?: number | null;
+      /** Cpu Utilization Percent */
+      cpu_utilization_percent?: number | null;
+      /** Cpu Average Cores Used */
+      cpu_average_cores_used?: number | null;
+      /** Cpu Peak Cores Used */
+      cpu_peak_cores_used?: number | null;
+      /** Memory Bytes */
+      memory_bytes?: number | null;
+      /** Memory Limit Bytes */
+      memory_limit_bytes?: number | null;
+      /** Memory Peak Bytes */
+      memory_peak_bytes?: number | null;
+      /** Memory Working Set Bytes */
+      memory_working_set_bytes?: number | null;
+      /** Memory Peak Working Set Bytes */
+      memory_peak_working_set_bytes?: number | null;
+      /** Metrics Source */
+      metrics_source?: string | null;
+      /** Current Recording */
+      current_recording?: string | null;
+      /** Batch Completed */
+      batch_completed?: number | null;
+      /** Batch Total */
+      batch_total?: number | null;
     };
     /** RemoteProjectOption */
     RemoteProjectOption: {
@@ -1344,6 +1445,25 @@ export interface components {
       id: number;
       /** Name */
       name: string;
+    };
+    /** RemoteRecording */
+    RemoteRecording: {
+      /** Uri */
+      uri: string;
+      /** File Name */
+      file_name: string;
+      /** Size Bytes */
+      size_bytes: number;
+      /** Generation */
+      generation: number;
+      /** Status */
+      status: string;
+      /** Job Id */
+      job_id?: string | null;
+      /** Output Uri */
+      output_uri?: string | null;
+      /** Batch Parent */
+      batch_parent?: string | null;
     };
     /** RemoteStep */
     RemoteStep: {
@@ -3057,6 +3177,110 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["RemoteConfiguration"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  recordings_api_v1_remote_jobs_recordings_get: {
+    parameters: {
+      query: {
+        project_id: number;
+        tenant?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RemoteRecording"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_batch_api_v1_remote_jobs_batches_post: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RemoteBatchCreate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RemoteJobOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  reprocess_job_api_v1_remote_jobs__job_id__reprocess_post: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path: {
+        job_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RemoteJobOut"];
         };
       };
       /** @description Validation Error */

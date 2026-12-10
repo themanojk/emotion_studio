@@ -77,3 +77,65 @@ states. Local model tests use doubles: quality and total runtime require a repre
 The first live GPU attempt exposed a NumPy counter serialization bug; its regression is now covered.
 Failed-step diagnostics retain exception type and code locations without copying credential-bearing
 exception text. Detailed step history is available only for runs using the updated worker bundle.
+
+### Persistent CPU model cache and parallel cutting
+
+Set `EMOTION_CLIPS_RUNPOD_CPU_GLOBAL_VOLUME` to an existing RunPod Global Volume ID.
+Only CPU pods mount it, at `/model-cache`; models occupy the isolated
+`emotion-studio/models` subdirectory. Compute cleanup never deletes the volume.
+Global-volume usage pricing is separate from regional network-volume pricing.
+The first CPU run downloads the model, retaining partial bytes for HTTP Range resume,
+checks ZIP CRCs and required files, extracts it, and writes a SHA-256 receipt.
+Subsequent runs use the extracted directory. The receipt records the downloaded archive's
+checksum; it is not an independently published upstream authenticity signature.
+Keep a single cache-populating CPU job active until the initial cache is ready.
+Download, verification, extraction, and worker loading appear as separate timed steps.
+A model still needs loading into each Vosk process on every new CPU pod.
+
+Clip creation uses `EMOTION_CLIPS_REMOTE_CUT_WORKERS` bounded threads (default four),
+each with an independent reader over the single decoded local PCM file. Completed
+clip records are listed once and skipped on retry. No recording is divided into large
+chunks, so clip intervals crossing arbitrary partitions remain intact. GCS artifacts
+continue to live under `GPU_POC`; the mounted volume is only a model cache.
+
+Set `EMOTION_CLIPS_REMOTE_VOSK_CACHE_MANIFEST` to the cached model's GCS manifest.
+The worker verifies its pinned archive generation and SHA-256, extracts on container disk,
+then copies the extracted files into a checksum-specific directory on the global volume.
+It writes a readiness receipt last. This path does not rely on atomic rename, file locking,
+or permission bits, which global volumes do not support. A retry reuses a complete cache;
+if population was interrupted, it repopulates from GCS. Do not populate the same model
+from concurrent jobs. Local scratch files are discarded after population.
+
+The worker samples cgroup-v2 CPU and memory counters approximately every two seconds,
+including child processes. Dashboard RAM includes file cache; `resources.json` also
+records working-set estimates, CPU core equivalents, averages, peaks, throttling, and
+step-labelled samples. Unavailable counters are explicitly marked unavailable. Resource
+samples start when the Python worker starts; installation time is shown in the bootstrap
+step history, not included in the resource samples. Compare identical inputs and cache
+states when evaluating CPU sizes; first population time is separate from warm-cache runs.
+
+`EMOTION_CLIPS_REMOTE_UPLOAD_WORKERS` defaults to eight. Transcription and uploads use
+separate bounded pools; at most eight upload tasks and the configured transcription tasks
+are outstanding. Each upload thread has its own GCS client. Audio is persisted before its
+record checkpoint, and a clip counts as completed only after both uploads succeed. A failed
+upload retains the local WAV while the pod exists; a later retry reuses durable checkpoints.
+Final manifests are sorted deterministically and newly saved metadata is not uploaded twice.
+
+## Shared batches and annotation exports
+
+Select recordings in the dashboard and choose **Prepare selected** to create one draft batch.
+**Start shared paid batch** is the explicit paid action. Completed recordings are marked Processed
+and excluded until **Prepare reprocess** creates a new draft. Each recording links to its results.
+The GPU processes all recordings first, then is released; the CPU processes them all next and is
+released. Setup occurs once per stage. The configured timeout is shared by the whole stage, so
+choose a batch small enough to fit it. Resume the parent batch after a failure; do not start its
+members individually. Saved clip checkpoints and completed recording stages are reused.
+
+The recording list uses `REMOTE_RECORDING_PREFIX` (default `audio/`, maximum 500 listed objects).
+This is a shared administrator-configured input folder; job state/results remain project scoped.
+
+Each recording writes `annotations/<clip-id>.json` and `manifest.jsonl` using the existing
+`aayam-expressive-1.0` schema. Audio references are relative to that recording's output root, and point
+to the existing 16 kHz WAVs so this export creates no second audio copy. Native archive is null;
+24 kHz training audio is not claimed. The internal `clips/<id>/record.json` remains a resume checkpoint.
+Only explicit reprocessing produces a separate result set; normal retries keep deterministic paths.

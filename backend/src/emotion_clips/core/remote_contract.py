@@ -61,7 +61,7 @@ class AnalysisOptions(Contract):
         return self
 
 
-class JobSpec(Contract):
+class RecordingSpec(Contract):
     schema_version: Literal[1] = 1
     job_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     tenant_id: int
@@ -70,6 +70,27 @@ class JobSpec(Contract):
     output_uri: str
     authorized_media: Literal[True]
     options: AnalysisOptions
+
+    analysis_result_uri: str = ""
+
+
+class JobSpec(RecordingSpec):
+    recordings: list[RecordingSpec] = Field(default_factory=list, max_length=50)
+
+    @model_validator(mode="after")
+    def batch_scope(self) -> JobSpec:
+        identities = [recording.job_id for recording in self.recordings]
+        if len(identities) != len(set(identities)) or self.job_id in identities:
+            raise ValueError("Batch recording IDs must be distinct")
+        parent = self.output_uri.rsplit("/", 1)[0] + "/"
+        for recording in self.recordings:
+            if (
+                recording.tenant_id != self.tenant_id
+                or recording.project_id != self.project_id
+                or not recording.output_uri.startswith(parent)
+            ):
+                raise ValueError("Batch recordings must stay within their tenant and project")
+        return self
 
 
 class Interval(Contract):

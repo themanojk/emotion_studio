@@ -22,7 +22,7 @@ from ..core.settings import get_settings
 from ..db.models import Project, RemoteMediaJob, Tenant
 from .remote_stages import validate_result
 
-TERMINAL = {"draft", "completed", "failed", "cancelled"}
+TERMINAL = {"draft", "completed", "failed", "cancelled", "batched"}
 
 
 def now_iso() -> str:
@@ -72,6 +72,8 @@ def create_job(
     project_id: int,
     authorized: bool,
     store: RemoteStorage | None = None,
+    *,
+    reprocess: bool = False,
 ) -> RemoteMediaJob:
     """Prepare a draft and pin source generation; creating a draft never provisions compute."""
     if not authorized:
@@ -101,8 +103,10 @@ def create_job(
             RemoteMediaJob.project_id == project.id, RemoteMediaJob.request_key == key
         )
     )
-    if existing:
+    if existing and not reprocess:
         return existing
+    if reprocess:
+        key = hashlib.sha256((key + uuid.uuid4().hex).encode()).hexdigest()
     identity = uuid.uuid4().hex
     spec = JobSpec(
         job_id=identity,
@@ -129,8 +133,180 @@ def create_job(
     return job
 
 
+def recording_catalog(s: Session, tenant: Tenant, project_id: int) -> list[dict[str, Any]]:
+    """Attach tenant-scoped job status to recordings in the configured shared input folder."""
+    project = s.scalar(select(Project).where(Project.id == project_id, Project.tenant_id == tenant.id))
+    if project is None:
+        raise UserError("Project not found in this tenant")
+    jobs = s.scalars(
+        select(RemoteMediaJob)
+        .where(RemoteMediaJob.project_id == project_id)
+        .order_by(RemoteMediaJob.created_at.desc())
+    ).all()
+    items = RemoteStorage().recordings()
+    for item in items:
+        matching = next(
+            (
+                job
+                for job in jobs
+                if not job.spec.get("recordings")
+                and job.spec["source"]["uri"] == item["uri"]
+                and job.spec["source"]["generation"] == item["generation"]
+            ),
+            None,
+        )
+        status = matching.status if matching else "new"
+        if matching and status == "batched":
+            if matching.state.get("batch_stage_done"):
+                status = "analyzed" if matching.state.get("stage") == "gpu" else "finishing"
+            else:
+                status = "running" if matching.progress else "queued"
+        item.update(
+            status=status,
+            job_id=matching.id if matching else None,
+            output_uri=matching.spec["output_uri"] if matching else None,
+            batch_parent=matching.state.get("batch_parent") if matching else None,
+        )
+    return items
+
+
+def reprocess_job(s: Session, tenant: Tenant, identity: str) -> RemoteMediaJob:
+    """Create a new draft and output folder while retaining completed results."""
+    job = get_job(s, tenant, identity, lock=True)
+    if job.status != "completed":
+        raise UserError("Only completed recordings can be reprocessed; resume failed jobs instead")
+    return create_job(s, tenant, job.spec["source"]["uri"], job.project_id, True, reprocess=True)
+
+
+def create_batch(
+    s: Session, tenant: Tenant, identities: list[str], store: RemoteStorage | None = None
+) -> RemoteMediaJob:
+    """Freeze selected recordings into one shared-pod batch without starting compute."""
+    if not identities or len(identities) != len(set(identities)) or len(identities) > 50:
+        raise UserError("Select between one and fifty distinct recordings")
+    s.scalar(select(Tenant).where(Tenant.id == tenant.id).with_for_update())
+    members = [get_job(s, tenant, identity, lock=True) for identity in identities]
+    parents = {j.state.get("batch_parent") for j in members}
+    if len(parents) == 1 and None not in parents:
+        parent = get_job(s, tenant, str(next(iter(parents))), lock=True)
+        if parent.status == "draft" and set(parent.state.get("members", [])) == set(identities):
+            return parent
+    if any(
+        j.status not in {"draft", "failed", "cancelled"}
+        or j.state.get("batch_parent")
+        or j.spec.get("recordings")
+        for j in members
+    ):
+        raise UserError("Select unprocessed recordings or prepare a new reprocess draft")
+    if len({j.project_id for j in members}) != 1:
+        raise UserError("Batch recordings must belong to the same project")
+    for member in members:
+        details = member.state.get(member.state.get("stage", "gpu"), {})
+        if details.get("attempted_at") and not details.get("ended_at"):
+            raise UserError("Reconcile existing compute before adding this recording to a batch")
+    store = store or RemoteStorage()
+    identity = uuid.uuid4().hex
+    spec = JobSpec.model_validate(members[0].spec)
+    spec.job_id = identity
+    spec.output_uri = spec.output_uri.rsplit("/", 1)[0] + "/" + identity
+    recordings = []
+    for member in members:
+        child = JobSpec.model_validate(member.spec)
+        child.analysis_result_uri = (
+            member.state.get("gpu", {}).get("result_uri", "")
+            if member.state.get("gpu", {}).get("verified")
+            else ""
+        )
+        recordings.append(child.model_dump(exclude={"recordings"}))
+    from ..core.remote_contract import RecordingSpec
+
+    spec.recordings = [RecordingSpec.model_validate(value) for value in recordings]
+    store.put_json(spec.output_uri + "/spec.json", spec.model_dump(mode="json"))
+    batch = RemoteMediaJob(
+        id=identity,
+        project_id=members[0].project_id,
+        request_key=identity,
+        status="draft",
+        spec=spec.model_dump(mode="json"),
+        state={"stage": "gpu", "members": identities},
+        progress={},
+    )
+    if all(recording.analysis_result_uri for recording in spec.recordings):
+        from ..core.remote_contract import StageResult
+
+        entries = []
+        for recording in spec.recordings:
+            child = JobSpec.model_validate(recording.model_dump())
+            saved = store.read_json(child.analysis_result_uri)
+            if saved is None:
+                raise UserError("A saved GPU result is missing; reconcile before preparing")
+            validate_result(store, saved, child, "gpu")
+            entries.append(
+                {
+                    "job_id": child.job_id,
+                    "source_uri": child.source.uri,
+                    "result_uri": child.analysis_result_uri,
+                }
+            )
+        root = spec.output_uri + "/gpu/attempt-1"
+        index = store.put_json(root + "/batch-index.json", {"recordings": entries})
+        store.put_json(
+            root + "/done.json",
+            StageResult(job_id=identity, stage="gpu", artifacts=[index], elapsed_seconds=0).model_dump(
+                mode="json"
+            ),
+        )
+        batch.state = {
+            "stage": "cpu",
+            "members": identities,
+            "gpu": {"attempt": 1, "verified": True, "result_uri": root + "/done.json", "ended_at": now_iso()},
+        }
+    s.add(batch)
+    for member in members:
+        member.state = {**member.state, "batch_parent": identity}
+        member.status = "batched"
+    s.flush()
+    return batch
+
+
+def sync_batch_members(s: Session, tenant: Tenant, batch: RemoteMediaJob, store: RemoteStorage) -> None:
+    """Expose per-recording checkpoints while shared compute belongs only to its parent."""
+    saved_results: dict[str, dict[str, str]] = {}
+    for kind in ("gpu", "cpu"):
+        details = batch.state.get(kind, {})
+        if details.get("verified") and details.get("result_uri"):
+            index = store.read_json(details["result_uri"].removesuffix("done.json") + "batch-index.json")
+            if index:
+                saved_results[kind] = {entry["job_id"]: entry["result_uri"] for entry in index["recordings"]}
+    completed = int(batch.progress.get("batch_completed", 0))
+    for number, identity in enumerate(batch.state.get("members", [])):
+        child = get_job(s, tenant, identity, lock=True)
+        stage = batch.state.get("stage", "gpu")
+        state = copy.deepcopy(child.state)
+        if state.get("stage") != stage:
+            child.progress = {}
+        state["stage"] = stage
+        if batch.progress.get("current_job_id") == identity:
+            child.progress = {key: value for key, value in batch.progress.items() if key != "steps"}
+        state["batch_stage_done"] = number < completed or identity in saved_results.get(stage, {})
+        for kind, results in saved_results.items():
+            if identity in results:
+                state[kind] = {"result_uri": results[identity], "verified": True}
+        child.state = state
+        child.updated_at = datetime.now(UTC)
+        if batch.status == "completed":
+            child.status = "completed"
+        elif batch.status in {"failed", "cancelled"}:
+            child.status = "completed" if stage == "cpu" and state["batch_stage_done"] else batch.status
+            child.error = None if child.status == "completed" else batch.error
+        else:
+            child.status = "batched"
+
+
 def start_job(job: RemoteMediaJob) -> None:
     """Explicit paid-start boundary; preserve successful GPU results on a CPU retry."""
+    if job.state.get("batch_parent"):
+        raise UserError("Start or resume this recording from its shared batch")
     if job.status not in {"draft", "failed", "cancelled"}:
         raise UserError("This job is already running or complete")
     blockers = configuration_blockers()
@@ -151,6 +327,8 @@ def start_job(job: RemoteMediaJob) -> None:
 
 def cancel_job(job: RemoteMediaJob) -> None:
     """Request cleanup; cancellation is complete only after owned compute is confirmed gone."""
+    if job.state.get("batch_parent"):
+        raise UserError("Stop this recording from its shared batch")
     if job.status in {"completed", "cancelled"}:
         return
     job.status = "cancelled" if job.status == "draft" else "cancelling"
@@ -210,6 +388,16 @@ def pod_payload(spec: JobSpec, stage: str, details: dict[str, Any], state: dict[
         if stage == "gpu"
         else {"id": settings.runpod_cpu_type, "vcpuCount": settings.runpod_cpu_cores}
     )
+    if stage == "cpu":
+        payload["env"]["EMOTION_CLIPS_REMOTE_CUT_WORKERS"] = str(settings.remote_cut_workers)
+        payload["env"]["EMOTION_CLIPS_REMOTE_UPLOAD_WORKERS"] = str(settings.remote_upload_workers)
+        if settings.remote_vosk_cache_manifest:
+            payload["env"]["EMOTION_CLIPS_REMOTE_VOSK_CACHE_MANIFEST"] = settings.remote_vosk_cache_manifest
+        if settings.runpod_cpu_global_volume:
+            payload["mounts"] = {
+                "global": [{"volumeId": settings.runpod_cpu_global_volume, "path": "/model-cache"}]
+            }
+            payload["env"]["EMOTION_CLIPS_REMOTE_MODEL_CACHE"] = "/model-cache/emotion-studio/models"
     return payload
 
 
@@ -221,6 +409,7 @@ def reconcile(
     provider: RunPod | None = None,
 ) -> RemoteMediaJob:
     """One bounded lifecycle step; persist launch intent before the non-idempotent POST."""
+    s.scalar(select(Tenant).where(Tenant.id == tenant.id).with_for_update())
     job = get_job(s, tenant, job_id, lock=True)
     if job.status in TERMINAL:
         return job
@@ -306,6 +495,25 @@ def reconcile(
         job.status = "reconciling"
         job.error = "Waiting to reconcile pod creation; no duplicate pod will be launched"
     else:
+        # Serialize paid jobs within a tenant, including across coordinator processes.
+        s.scalar(select(Tenant).where(Tenant.id == tenant.id).with_for_update())
+        other = s.scalar(
+            select(RemoteMediaJob.id)
+            .join(Project)
+            .where(
+                Project.tenant_id == tenant.id,
+                RemoteMediaJob.id != job.id,
+                RemoteMediaJob.status.in_(
+                    {"launching", "running", "cleaning_up", "reconciling", "cancelling"}
+                ),
+            )
+            .limit(1)
+        )
+        if other:
+            job.status = "queued"
+            job.progress = {"step": "Queued behind another recording", "updated_at": now_iso()}
+            job.state = state
+            return job
         settings = get_settings()
         if settings.runpod_gpu_candidates and stage == "gpu":
             catalog = provider.request("GET", "/catalog/gpus?include=AVAILABILITY&product=POD")
@@ -380,6 +588,8 @@ def reconcile(
             job.progress = {"step": "Installing worker and models", "updated_at": now_iso()}
         job.error = None
     job.state = state
+    if state.get("members"):
+        sync_batch_members(s, tenant, job, store)
     return job
 
 

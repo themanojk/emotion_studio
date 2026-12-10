@@ -7,6 +7,8 @@ import {
   useRemoteJobAction,
   useRemoteJobs,
 } from "@/api/hooks";
+import { RecordingSelection } from "./RecordingSelection";
+
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -19,6 +21,7 @@ function duration(seconds: number) {
 }
 
 const STATUS: Record<string, string> = {
+  batched: "Managed by shared batch",
   draft: "Ready for review",
   queued: "Waiting for coordinator",
   launching: "Provisioning",
@@ -84,7 +87,7 @@ function JobCard({
     progress.total != null && progress.total > 0 && progress.completed != null
       ? Math.min(100, Math.max(0, Math.round((100 * progress.completed) / progress.total)))
       : null;
-  const terminal = ["draft", "completed", "failed", "cancelled"].includes(job.status);
+  const terminal = ["batched", "draft", "completed", "failed", "cancelled"].includes(job.status);
   const stale =
     !terminal && (!progress.updated_at || now - Date.parse(progress.updated_at) > 90000);
   const coordinatorStale = !terminal && now - Date.parse(job.updated_at) > 60000;
@@ -100,12 +103,21 @@ function JobCard({
     (!terminal && progress.updated_at
       ? Math.max(0, (now - Date.parse(progress.updated_at)) / 1000)
       : 0);
-  const filename = job.source_uri.split("/").at(-1) ?? "Recording";
+  const filename =
+    job.recording_count > 1
+      ? `Batch · ${job.recording_count} recordings`
+      : (job.source_uri.split("/").at(-1) ?? "Recording");
   return (
     <Card className="space-y-4 p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="break-words font-semibold">{filename}</h2>
+          {progress.current_recording && (
+            <p className="text-sm">
+              Current: {progress.current_recording} · {progress.batch_completed ?? 0} of{" "}
+              {progress.batch_total ?? job.recording_count} recordings finished in this stage
+            </p>
+          )}
           <p className="text-sm text-muted-foreground">
             {STATUS[job.status] ?? job.status} · {job.stage.toUpperCase()} stage
           </p>
@@ -147,6 +159,29 @@ function JobCard({
           <p className="text-sm">
             Worker limit: {job.configured_cpu_workers} · Total allocated time:{" "}
             {duration(cpuSeconds)}
+          </p>
+          <p className="text-sm">
+            Uploads in flight: {terminal ? 0 : (progress.active_uploads ?? 0)} /{" "}
+            {progress.upload_worker_limit ?? 0}
+          </p>
+          <p className="text-sm">
+            CPU use:{" "}
+            {progress.cpu_cores_used == null
+              ? progress.metrics_source === "unavailable" || job.status === "completed"
+                ? "Unavailable for this attempt"
+                : "Awaiting measurements"
+              : `${progress.cpu_cores_used.toFixed(1)} cores (${(progress.cpu_utilization_percent ?? 0).toFixed(0)}% of capacity)`}
+          </p>
+          <p className="text-sm">
+            RAM:{" "}
+            {progress.memory_bytes == null
+              ? progress.metrics_source === "unavailable" || job.status === "completed"
+                ? "Unavailable for this attempt"
+                : "Awaiting measurements"
+              : `${(progress.memory_bytes / 1073741824).toFixed(2)} GiB / ${((progress.memory_limit_bytes ?? 0) / 1073741824).toFixed(0)} GiB · peak ${((progress.memory_peak_bytes ?? 0) / 1073741824).toFixed(2)} GiB`}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            RAM includes the container file cache. Resource samples are saved with the results.
           </p>
           <p className="text-sm">
             Clips transcribed: {progress.completed_clips ?? 0} /{" "}
@@ -371,8 +406,9 @@ export function RemoteJobsPage() {
           </p>
         </Card>
       )}
+      <RecordingSelection key={projectId} projectId={projectId} canStart={blockers.length === 0} />
       <Card className="space-y-4 p-5">
-        <h2 className="font-semibold">Prepare a recording</h2>
+        <h2 className="font-semibold">Prepare a recording by path</h2>
         <form
           className="space-y-3"
           onSubmit={(event) => {
@@ -431,14 +467,16 @@ export function RemoteJobsPage() {
           No remote jobs yet. Prepare a recording to see its progress here.
         </p>
       )}
-      {jobs.data?.map((job) => (
-        <JobCard
-          key={job.id}
-          job={job}
-          fetchedAt={jobs.dataUpdatedAt}
-          canStart={config.isSuccess && blockers.length === 0}
-        />
-      ))}
+      {jobs.data
+        ?.filter((job) => !job.batch_parent)
+        .map((job) => (
+          <JobCard
+            key={job.id}
+            job={job}
+            fetchedAt={jobs.dataUpdatedAt}
+            canStart={config.isSuccess && blockers.length === 0}
+          />
+        ))}
     </section>
   );
 }

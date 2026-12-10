@@ -118,3 +118,27 @@ def test_checkpoint_inventory_is_one_scoped_listing(storage):
     assert calls == [("voice-emotion", "GPU_POC/job/clips/")]
     with pytest.raises(ValueError):
         store.record_uris("gs://voice-emotion/audio/")
+
+
+def test_recording_list_is_scoped_and_excludes_non_media(storage, monkeypatch):
+    from emotion_clips.core.settings import get_settings
+
+    store, _ = storage
+    calls = []
+
+    def listing(bucket, prefix, max_results):
+        calls.append((bucket, prefix, max_results))
+        return [
+            SimpleNamespace(name="audio/a.mp3", size=10, generation=2),
+            SimpleNamespace(name="audio/notes.json", size=10, generation=3),
+        ]
+
+    store.client.list_blobs = listing
+    assert store.recordings() == [
+        {"uri": "gs://voice-emotion/audio/a.mp3", "file_name": "a.mp3", "size_bytes": 10, "generation": 2}
+    ]
+    assert calls == [("voice-emotion", "audio/", 500)]
+    monkeypatch.setenv("EMOTION_CLIPS_REMOTE_RECORDING_PREFIX", "GPU_POC/")
+    get_settings.cache_clear()
+    with pytest.raises(ValueError, match="separate"):
+        store.recordings()
