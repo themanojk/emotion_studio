@@ -1,0 +1,111 @@
+"""Moments: candidates from scores, answers, snippets, and the scan and build jobs (queued, with
+the models replaced by fixed scores)."""
+
+import numpy as np
+import pytest
+from sqlalchemy import select
+
+from emotion_clips.api.moments import get_enqueue
+from emotion_clips.core.settings import get_settings
+from emotion_clips.db import Moment, Run, session_scope
+from emotion_clips.pipeline.detect import SED_FPS, candidates
+from emotion_clips.services import moments as svc
+from test_api_review import MK, VIEWER
+from test_package import built
+
+
+def scores(seconds=70, bumps=()):
+    """A laughter score track: near zero, with (time, height, length) bumps."""
+    p = np.full(seconds * SED_FPS, 0.002, dtype=np.float32)
+    for t, h, n in bumps:
+        p[int(t * SED_FPS) : int((t + n) * SED_FPS)] = h
+    return p
+
+
+def test_candidates_take_regions_then_the_strongest_peaks_below_the_threshold():
+    p = scores(bumps=[(5, 0.2, 0.6), (20, 0.05, 0.3), (22, 0.04, 0.3), (40, 0.03, 0.3)])
+    found = candidates(p, threshold=0.07, min_dur=0.1, limit=3)
+    assert [round(c["peak"], 2) for c in found] == [0.2, 0.05, 0.03]  # 22 s is within 5 s of 20 s
+    assert [c["below_threshold"] for c in found] == [False, True, True]
+    assert found[0]["start"] == pytest.approx(5.0, abs=0.05)
+    assert candidates(scores(), 0.07, 0.1) == []  # silence: nothing worth a listen
+
+
+@pytest.fixture
+def api(client, url, monkeypatch):
+    """The API with a recorder in place of the queue, and jobs on the test database."""
+    monkeypatch.setenv("EMOTION_CLIPS_DB", url)
+    get_settings.cache_clear()
+    sent = []
+    client.app.dependency_overrides[get_enqueue] = lambda: lambda kind, run_id: sent.append((kind, run_id))
+    client.sent = sent
+    return client
+
+
+def test_scan_answer_listen_and_build(api, url, tmp_path, monkeypatch):
+    built(url, tmp_path)  # talk.wav with clips cut at the marked moments 13.3 s and 41.5 s
+    with session_scope(url) as s:
+        src_id = s.scalar(select(Moment.source_id))
+    page = api.get(f"/api/v1/sources/{src_id}/moments").json()
+    assert [m["at_s"] for m in page["moments"]] == [13.3, 41.5]
+    assert all(m["clips"] for m in page["moments"]) and page["to_build"] == 0
+
+    # scan: queued, then run by the "worker" with fixed scores instead of the model
+    r = api.post(f"/api/v1/sources/{src_id}/scan", headers=MK)
+    assert r.status_code == 202 and r.json()["status"] == "queued"
+    assert api.post(f"/api/v1/sources/{src_id}/scan").status_code == 409  # one job at a time
+    ((kind, run_id),) = api.sent
+    assert kind == "find"
+    probs = {
+        "laugh": scores(bumps=[(13.2, 0.3, 0.5), (30, 0.04, 0.3), (55, 0.02, 0.3)]),
+        "music": scores(),
+        "crowd": scores(),
+    }
+    monkeypatch.setattr(svc, "_scores", lambda src, report: probs)
+    svc.run_scan(run_id)
+    page = api.get(f"/api/v1/sources/{src_id}/moments").json()
+    assert [m["at_s"] for m in page["moments"]] == [13.3, 30.0, 41.5, 55.0]  # 13.2 s is the 13.3 s laugh
+    assert page["runs"][0] == {**page["runs"][0], "kind": "find", "status": "done", "found": 3, "added": 2}
+    new = page["moments"][1]
+    assert new["decision"] == "pending" and new["below_threshold"] and new["origin"] == "auto"
+
+    # answers: viewers can't, writers can, and an answer can be undone
+    assert (
+        api.put(f"/api/v1/moments/{new['id']}", json={"decision": "accepted"}, headers=VIEWER).status_code
+        == 403
+    )
+    m = api.put(f"/api/v1/moments/{new['id']}", json={"decision": "accepted"}, headers=MK).json()
+    assert m["decision"] == "accepted" and m["reviewer"] == "rev-mk"
+    no = page["moments"][3]["id"]
+    assert api.put(f"/api/v1/moments/{no}", json={"decision": "rejected"}).json()["decision"] == "rejected"
+    assert api.put(f"/api/v1/moments/{no}", json={"decision": "pending"}).json()["reviewer"] is None
+
+    # listen: the moment with 4 s either side, as a WAV (from the original: no score cache here)
+    audio = api.get(f"/api/v1/moments/{new['id']}/audio")
+    assert audio.status_code == 200 and audio.content[:4] == b"RIFF"
+
+    # build: only the yes answer without a clip, at its anchor (the build finds the peak from it)
+    r = api.post(f"/api/v1/sources/{src_id}/build", headers=MK)
+    assert r.status_code == 202 and api.sent[-1] == ("build", r.json()["id"])
+    with session_scope(url) as s:
+        run = s.get(Run, r.json()["id"])
+        assert run.params["moments"] == [pytest.approx(new["start_s"])]
+    assert api.get(f"/api/v1/sources/{src_id}/moments").json()["runs"][0]["status"] == "queued"
+
+
+def test_nothing_to_build_and_no_queue(api, url, tmp_path):
+    built(url, tmp_path)
+    with session_scope(url) as s:
+        src_id = s.scalar(select(Moment.source_id))
+    r = api.post(f"/api/v1/sources/{src_id}/build")
+    assert r.status_code == 422 and "no new yes answers" in r.json()["detail"]
+
+    def down(kind, run_id):
+        raise ConnectionError("redis down")
+
+    api.app.dependency_overrides[get_enqueue] = lambda: down
+    r = api.post(f"/api/v1/sources/{src_id}/scan")
+    assert r.status_code == 503 and "docker compose up -d redis" in r.json()["detail"]
+    page = api.get(f"/api/v1/sources/{src_id}/moments").json()
+    assert page["runs"] == []  # nothing left "queued" forever
+    assert api.get("/api/v1/sources/999/moments").status_code == 404

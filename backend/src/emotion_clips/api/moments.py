@@ -1,0 +1,131 @@
+"""Routes for a recording's candidate moments: list, answer, listen, and the scan and build jobs."""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, Response
+from sqlalchemy import select
+
+from ..db.models import Clip, Run
+from ..db.repo import get_tenant
+from ..services import clips as clip_svc
+from ..services import moments as svc
+from .deps import SessionDep
+from .schemas import DecisionEdit, MomentClip, MomentOut, MomentsPage, RunOut, SourceOut
+
+router = APIRouter(prefix="/api/v1", tags=["moments"])
+
+UserHandle = Annotated[str | None, Header(alias="X-User-Handle")]
+
+
+def get_enqueue() -> svc.Enqueue:
+    """Sends a queued run to the worker (tests replace this)."""
+
+    def send(kind: str, run_id: int) -> None:
+        from ..worker.tasks import enqueue
+
+        enqueue(kind, run_id)
+
+    return send
+
+
+EnqueueDep = Annotated[svc.Enqueue, Depends(get_enqueue)]
+
+
+def _run(r: Run) -> RunOut:
+    p = r.progress or {}
+    return RunOut(
+        id=r.id,
+        kind=r.kind,
+        status=r.status,
+        step=p.get("step"),
+        pct=p.get("pct"),
+        error=r.error,
+        started_at=r.started_at,
+        finished_at=r.finished_at,
+        found=r.params.get("found"),
+        added=r.params.get("added"),
+    )
+
+
+@router.get("/sources/{source_id}/moments", response_model=MomentsPage)
+def list_moments(source_id: int, s: SessionDep, tenant: str | None = None) -> MomentsPage:
+    """Candidate moments of a recording in time order, with their answers and clips."""
+    t = get_tenant(s, tenant)
+    src = svc.get_source(s, t, source_id)
+    cat = svc.default_category()
+    rows = svc.list_moments(s, t, source_id, cat.name)
+    clips = {c.id: c for c in s.scalars(select(Clip).where(Clip.source_id == src.id))}
+    moments = [
+        MomentOut(
+            id=m.id,
+            at_s=(m.peak_ms if m.peak_ms is not None else m.anchor_ms) / 1000,
+            start_s=m.start_ms / 1000,
+            end_s=max(m.end_ms, m.start_ms) / 1000,
+            score=m.score,
+            below_threshold=m.score < cat.threshold,
+            origin=m.origin,
+            decision=m.decision,
+            reviewer=m.reviewer,
+            music=m.music,
+            crowd=m.crowd,
+            clips=[
+                MomentClip(id=c.id, display_number=c.display_number, review_status=c.review_status)
+                for c in (clips[i] for i in r.clip_ids if i in clips)
+            ],
+        )
+        for r in rows
+        for m in [r.moment]
+    ]
+    return MomentsPage(
+        source=SourceOut.model_validate(src),
+        category=cat.name,
+        threshold=cat.threshold,
+        moments=moments,
+        to_build=sum(1 for x in moments if x.decision == "accepted" and not x.clips),
+        runs=[_run(r) for r in svc.latest_runs(s, src)],
+    )
+
+
+@router.put("/moments/{moment_id}", response_model=MomentOut)
+def decide(
+    moment_id: int, body: DecisionEdit, s: SessionDep, x_user: UserHandle = None, tenant: str | None = None
+) -> MomentOut:
+    """Answer a moment: accepted (it is laughter), rejected (it is not) or pending (undo)."""
+    t = get_tenant(s, tenant)
+    m = svc.get_moment(s, t, moment_id)
+    user = clip_svc.resolve_user(s, t, x_user)
+    svc.decide(s, m, user, body.decision)
+    page = list_moments(m.source_id, s, tenant)
+    found = next((x for x in page.moments if x.id == m.id), None)
+    assert found is not None
+    return found
+
+
+@router.get("/moments/{moment_id}/audio", response_class=Response)
+def moment_audio(moment_id: int, s: SessionDep, tenant: str | None = None) -> Response:
+    """The moment with a few seconds of context, as a 16 kHz WAV."""
+    t = get_tenant(s, tenant)
+    m = svc.get_moment(s, t, moment_id)
+    return Response(svc.snippet_wav(s, m), media_type="audio/wav", headers={"Cache-Control": "max-age=3600"})
+
+
+@router.post("/sources/{source_id}/scan", response_model=RunOut, status_code=202)
+def start_scan(
+    source_id: int, s: SessionDep, enqueue: EnqueueDep, x_user: UserHandle = None, tenant: str | None = None
+) -> RunOut:
+    """Queue a scan of the recording for candidate moments (scores are cached per recording)."""
+    t = get_tenant(s, tenant)
+    user = clip_svc.resolve_user(s, t, x_user)
+    return _run(svc.start_scan(s, t, source_id, user, enqueue))
+
+
+@router.post("/sources/{source_id}/build", response_model=RunOut, status_code=202)
+def start_build(
+    source_id: int, s: SessionDep, enqueue: EnqueueDep, x_user: UserHandle = None, tenant: str | None = None
+) -> RunOut:
+    """Queue a build of clips from the yes answers that have no clip yet."""
+    t = get_tenant(s, tenant)
+    user = clip_svc.resolve_user(s, t, x_user)
+    return _run(svc.start_build(s, t, source_id, user, enqueue))

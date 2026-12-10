@@ -1,0 +1,145 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import type { MomentsPage as Page, Moment } from "@/api/hooks";
+import { TooltipProvider } from "@/components/ui/tooltip";
+
+import { MomentsPage } from "./MomentsPage";
+import { byStrength, nextPending } from "./order";
+
+const moment = (id: number, at_s: number, score: number, over: Partial<Moment> = {}): Moment => ({
+  id,
+  at_s,
+  start_s: at_s - 0.2,
+  end_s: at_s + 0.4,
+  score,
+  below_threshold: score < 0.07,
+  origin: "auto",
+  decision: "pending",
+  reviewer: null,
+  music: 0,
+  crowd: 0,
+  clips: [],
+  ...over,
+});
+
+const page = (moments: Moment[], over: Partial<Page> = {}): Page => ({
+  source: {
+    id: 1,
+    file_name: "learn.mp3",
+    duration_s: 2815,
+    sample_rate: 44100,
+    channels: 2,
+    licence_note: "own recording",
+    added_at: "2026-12-10T00:00:00Z",
+  } as Page["source"],
+  category: "laugh",
+  threshold: 0.07,
+  moments,
+  to_build: moments.filter((m) => m.decision === "accepted" && m.clips.length === 0).length,
+  runs: [],
+  ...over,
+});
+
+type Call = { method: string; path: string; body: unknown };
+let calls: Call[] = [];
+let data: Page;
+
+beforeEach(() => {
+  calls = [];
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockReturnValue(undefined);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      const body = request.method === "GET" ? undefined : await request.clone().text();
+      calls.push({ method: request.method, path, body: body ? JSON.parse(body) : undefined });
+      const json = (b: unknown, status = 200) =>
+        new Response(JSON.stringify(b), {
+          status,
+          headers: { "Content-Type": "application/json" },
+        });
+      if (path === "/api/v1/sources/1/moments") return json(data);
+      const put = path.match(/^\/api\/v1\/moments\/(\d+)$/);
+      if (put) {
+        // the server keeps the answer: later reads of the page include it
+        const answer = JSON.parse(body ?? "{}") as Pick<Moment, "decision">;
+        data = page(data.moments.map((x) => (x.id === Number(put[1]) ? { ...x, ...answer } : x)));
+        return json(data.moments.find((x) => x.id === Number(put[1])));
+      }
+      if (path === "/api/v1/sources/1/build")
+        return json({ id: 9, kind: "build", status: "queued", step: "waiting", pct: 0 }, 202);
+      return json({ detail: "not found" }, 404);
+    }),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function renderPage() {
+  const router = createMemoryRouter([{ path: "/library/:sourceId", element: <MomentsPage /> }], {
+    initialEntries: ["/library/1"],
+  });
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <TooltipProvider>
+        <RouterProvider router={router} />
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+}
+
+test("order: strongest first, and the next unanswered one wraps around", () => {
+  const list = byStrength([moment(1, 10, 0.02), moment(2, 20, 0.09), moment(3, 30, 0.05)]);
+  expect(list.map((m) => m.id)).toEqual([2, 3, 1]);
+  expect(nextPending(list, 3)?.id).toBe(1);
+  expect(nextPending(list, 1)?.id).toBe(2);
+  expect(nextPending([moment(1, 1, 0.1, { decision: "accepted" })], 1)).toBeNull();
+});
+
+test("Y and N answer the strongest moment first and move on; Build sends the Yes answers", async () => {
+  data = page([moment(1, 317, 0.042), moment(2, 1029, 0.097), moment(3, 2499, 0.077)]);
+  renderPage();
+  const player = await screen.findByRole("complementary", { name: "Current moment" });
+  expect(within(player).getByText("at 0:17:09")).toBeInTheDocument(); // 0.097 is the strongest
+
+  await userEvent.keyboard("y");
+  await waitFor(() =>
+    expect(calls.find((c) => c.method === "PUT")?.path).toBe("/api/v1/moments/2"),
+  );
+  expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ decision: "accepted" });
+  expect(await within(player).findByText("at 0:41:39")).toBeInTheDocument();
+  expect(HTMLMediaElement.prototype.play).toHaveBeenCalled(); // the next one plays by itself
+
+  await userEvent.keyboard("n");
+  await waitFor(() =>
+    expect(calls.filter((c) => c.method === "PUT").map((c) => c.path)).toContain(
+      "/api/v1/moments/3",
+    ),
+  );
+
+  const build = await screen.findByRole("button", { name: /Build 1 clip from Yes answers/ });
+  await userEvent.click(build);
+  await waitFor(() =>
+    expect(calls.some((c) => c.method === "POST" && c.path === "/api/v1/sources/1/build")).toBe(
+      true,
+    ),
+  );
+});
+
+test("a recording never scanned offers the scan", async () => {
+  data = page([]);
+  renderPage();
+  expect(await screen.findByText("No moments yet")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Find laughs/ })).toBeEnabled();
+});

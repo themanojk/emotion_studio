@@ -7,7 +7,7 @@ import { QueryState } from "@/components/QueryState";
 import { ClipSkeleton } from "./ClipSkeleton";
 import { ClipWorkspace } from "./ClipWorkspace";
 import { filterFromParams, filterToParams } from "./filter";
-import { isTyping } from "./isTyping";
+import { isTyping } from "@/lib/isTyping";
 import type { PlayerControls } from "./Waveform";
 
 /** Review one clip: listen, label delivery spans, correct the text, confirm speaker and checks,

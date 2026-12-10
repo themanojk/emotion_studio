@@ -190,3 +190,29 @@ def laughs_at(prob: np.ndarray, seconds: list[float], total: float) -> list[dict
         else:
             merged.append(r)
     return merged
+
+
+def candidates(
+    prob: np.ndarray, threshold: float, min_dur: float, limit: int = 40, gap_s: float = 5.0
+) -> list[dict]:
+    """Moments worth a listen, strongest first: every region over the threshold, then the
+    strongest peaks below it (at least `gap_s` apart), up to `limit`. Quiet chuckles often score
+    under any usable threshold, so the peaks are what a person marks from."""
+    total = len(prob) / SED_FPS
+    found = detect_laughs(prob, threshold, min_dur, 0.3)
+    peaks = [(r["start"] + r["end"]) / 2 for r in found]
+    out = [dict(r, below_threshold=False) for r in found]
+    if len(out) < limit and prob.size:
+        per_s = prob[: len(prob) // SED_FPS * SED_FPS].reshape(-1, SED_FPS).max(axis=1)
+        for sec in np.argsort(-per_s):
+            if len(out) >= limit or per_s[sec] <= 0.01:
+                break
+            f0 = int(sec) * SED_FPS
+            t = (f0 + int(np.argmax(prob[f0 : f0 + SED_FPS]))) / SED_FPS
+            if any(abs(t - p) < gap_s for p in peaks):
+                continue
+            peaks.append(t)
+            # laughs_at looks from 1.5 s before to 2.5 s after: start it just before the peak
+            out.extend(dict(r, below_threshold=True) for r in laughs_at(prob, [t - 0.5], total))
+    out.sort(key=lambda r: -r["peak"])
+    return out

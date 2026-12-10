@@ -191,3 +191,52 @@ class ReviewEdit(Edit):
     reasons: list[str] = Field(default_factory=list)
     split: Literal["unassigned", "train", "validation", "test"] | None = None
     second: bool = False
+
+
+class MomentClip(BaseModel):
+    id: int
+    display_number: str
+    review_status: str
+
+
+class MomentOut(BaseModel):
+    """A candidate moment: where it is, how strongly the detector heard it, and the answer."""
+
+    id: int
+    at_s: float = Field(description="the peak, in seconds from the start of the recording")
+    start_s: float
+    end_s: float
+    score: float
+    below_threshold: bool
+    origin: Literal["auto", "marked", "manual"]
+    decision: Literal["pending", "accepted", "rejected", "needs_review"]
+    reviewer: str | None
+    music: float | None
+    crowd: float | None
+    clips: list[MomentClip]
+
+
+class RunOut(BaseModel):
+    id: int
+    kind: Literal["find", "build", "export", "import"]
+    status: Literal["queued", "running", "done", "failed"]
+    step: str | None
+    pct: int | None
+    error: str | None
+    started_at: datetime
+    finished_at: datetime | None
+    found: int | None = Field(None, description="scan: candidates found")
+    added: int | None = Field(None, description="scan: new candidates (not already known)")
+
+
+class MomentsPage(BaseModel):
+    source: SourceOut
+    category: str
+    threshold: float
+    moments: list[MomentOut]
+    to_build: int = Field(description="yes answers without a clip yet")
+    runs: list[RunOut] = Field(description="the last scan and the last build, newest first")
+
+
+class DecisionEdit(BaseModel):
+    decision: Literal["pending", "accepted", "rejected"]

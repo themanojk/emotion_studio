@@ -18,8 +18,19 @@ Node 22 with pnpm (`corepack enable`), ffmpeg (`brew install ffmpeg`).
 cp .env.example .env          # optional: HF_TOKEN for pyannote diarization
 make setup                    # backend with ML models, frontend, git hooks (first time: several minutes)
 make db                       # Postgres + Redis in Docker, migrate, seed tenants and users
-make dev                      # API on http://127.0.0.1:8000, frontend on http://127.0.0.1:5173
+make dev                      # API, job worker and frontend (http://127.0.0.1:5173); Ctrl+C stops them
 ```
+
+## In the app
+
+1. **Library → Find laughs** on a recording. A worker scans it once (scores are cached in
+   `data/scores/`) and lists the moments most likely to be laughter, strongest first, quiet
+   chuckles under the threshold included.
+2. **Answer them**: each snippet plays by itself; `Y` yes, `N` no, `→` skip, `U` undo.
+3. **Build clips from Yes answers**: speakers, transcription and cutting run on the worker.
+4. **Review**: on each clip the laughter is pre-marked; listen, then `A` approves it as heard
+   (spans, text, speaker, checks, split in one step) and opens the next. Rights are set once per
+   recording. Laughing clips then wait in the "Second listener" queue for a different person.
 
 ## Everyday commands
 
@@ -42,7 +53,7 @@ DEBUG log is in `data/logs/emotion-clips.log`.
 ```
 backend/
   src/emotion_clips/
-    api/          FastAPI app and routes (/api/v1/health, /stats, /sources)
+    api/          FastAPI app and routes (/api/v1: health, stats, sources, moments, jobs, clips)
     core/         settings, logging, category catalogue
     db/           models (tenants, users, projects, sources, speakers, categories, runs, moments,
                   clips, exports), session, repo, ingest, migrations/
@@ -53,7 +64,7 @@ backend/
     dataset/      the dataset contract: records, audio extraction, review, stats, export/import
     cli.py        emotion-clips db | sources | stats | export | import | build | diagnose | app
   tests/
-frontend/         React + TypeScript + Vite (Dashboard, Library; Review, Clips, Speakers, Exports next)
+frontend/         React + TypeScript + Vite (Dashboard, Library, Moments, Review; Clips, Speakers, Exports next)
 config/categories.yaml
 config/dataset/   field-contract.json + collection-rules.txt (aayam-expressive-1.0), copied into every export
 docker-compose.yml   Postgres 17 + Redis 7 (127.0.0.1 only)

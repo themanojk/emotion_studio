@@ -1,0 +1,205 @@
+import { HammerIcon, RadarIcon, SparklesIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useParams } from "react-router";
+import { toast } from "sonner";
+
+import { useDecide, useMoments, useStartJob, type MomentDecision } from "@/api/hooks";
+import { EmptyState } from "@/components/EmptyState";
+import { PageHeader } from "@/components/PageHeader";
+import { QueryState } from "@/components/QueryState";
+import { SaveButton } from "@/components/SaveButton";
+import { TableSkeleton } from "@/components/TableSkeleton";
+import { Card } from "@/components/ui/card";
+import { hhmmss } from "@/lib/format";
+import { isTyping } from "@/lib/isTyping";
+
+import { JobStatus } from "./JobStatus";
+import { MomentList } from "./MomentList";
+import { MomentPlayer } from "./MomentPlayer";
+import { byStrength, nextPending } from "./order";
+import { play } from "./play";
+
+/** Listen to a recording's candidate moments, answer Yes / No, and cut clips from the Yes ones. */
+export function MomentsPage() {
+  const sourceId = Number(useParams().sourceId);
+  const { data, isPending, error } = useMoments(sourceId);
+  const decide = useDecide(sourceId);
+  const scan = useStartJob(sourceId, "scan");
+  const build = useStartJob(sourceId, "build");
+  const [chosen, setChosen] = useState<number | null>(null);
+  const [autoplay, setAutoplay] = useState(false);
+  const audio = useRef<HTMLAudioElement | null>(null);
+
+  const list = useMemo(() => byStrength(data?.moments ?? []), [data?.moments]);
+  const current =
+    list.find((m) => m.id === chosen) ?? list.find((m) => m.decision === "pending") ?? list[0];
+  const running = data?.runs.find((r) => r.status === "queued" || r.status === "running");
+  const lastRun = data?.runs[0];
+  const pending = list.filter((m) => m.decision === "pending").length;
+  const yes = list.filter((m) => m.decision === "accepted").length;
+
+  // say when a job finishes while the page is open
+  const seen = useRef<string | null>(null);
+  useEffect(() => {
+    if (!lastRun) return;
+    const key = `${lastRun.id}:${lastRun.status}`;
+    if (seen.current && seen.current !== key && lastRun.status === "done")
+      toast.success(
+        lastRun.kind === "find"
+          ? `Scan done: ${lastRun.added ?? 0} new moments to listen to`
+          : "Clips built: they are in Review",
+      );
+    seen.current = key;
+  }, [lastRun]);
+
+  function answer(decision: MomentDecision) {
+    if (!current) return;
+    decide.mutate(
+      { id: current.id, decision },
+      { onError: (e) => toast.error(`Not saved: ${e.message}`) },
+    );
+    if (decision === "pending") return;
+    setAutoplay(true);
+    const next = nextPending(
+      list.map((m) => (m.id === current.id ? { ...m, decision } : m)),
+      current.id,
+    );
+    if (next) setChosen(next.id);
+  }
+
+  function skip() {
+    if (!current) return;
+    const i = list.findIndex((m) => m.id === current.id);
+    const next = list[(i + 1) % list.length];
+    if (next) setChosen(next.id);
+    setAutoplay(true);
+  }
+
+  // Y / N / U answer, Space plays or pauses, R replays, arrows move
+  const keys = useRef<(e: KeyboardEvent) => void>(() => undefined);
+  useEffect(() => {
+    keys.current = (e: KeyboardEvent) => {
+      const onButton = e.target instanceof HTMLButtonElement;
+      if ((isTyping(e.target) && !onButton) || e.metaKey || e.ctrlKey || e.altKey) return;
+      const k = e.key.toLowerCase();
+      const a = audio.current;
+      if (k === "y") answer("accepted");
+      else if (k === "n") answer("rejected");
+      else if (k === "u") answer("pending");
+      else if (k === "arrowright" || k === "j") skip();
+      else if (k === "arrowleft" || k === "k") {
+        const i = list.findIndex((m) => m.id === current?.id);
+        const prev = list[(i - 1 + list.length) % list.length];
+        if (prev) setChosen(prev.id);
+      } else if (k === " " && !onButton && a) {
+        if (a.paused) play(a);
+        else a.pause();
+      } else if (k === "r" && a) {
+        a.currentTime = 0;
+        play(a);
+      } else return;
+      e.preventDefault();
+    };
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => keys.current(e);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const scanButton = (
+    <SaveButton
+      variant={list.length ? "outline" : "default"}
+      saving={scan.isPending}
+      disabled={running != null}
+      onClick={() => scan.mutate(undefined, { onError: (e) => toast.error(e.message) })}
+    >
+      <RadarIcon aria-hidden /> {list.length ? "Scan again" : "Find laughs"}
+    </SaveButton>
+  );
+  const buildButton = (
+    <SaveButton
+      saving={build.isPending}
+      disabled={running != null || !data?.to_build}
+      onClick={() => build.mutate(undefined, { onError: (e) => toast.error(e.message) })}
+    >
+      <HammerIcon aria-hidden />
+      {data?.to_build
+        ? `Build ${data.to_build} clip${data.to_build > 1 ? "s" : ""} from Yes answers`
+        : "Build clips"}
+    </SaveButton>
+  );
+
+  return (
+    <section aria-labelledby="moments-title" className="space-y-6">
+      <PageHeader
+        id="moments-title"
+        title={data ? data.source.file_name : "Moments"}
+        description={
+          data
+            ? `${hhmmss(data.source.duration_s ?? 0)} · ${list.length} moments · ${pending} to answer · ${yes} Yes. The detector proposes; you decide, and only Yes answers become clips.`
+            : undefined
+        }
+        actions={
+          <>
+            {scanButton}
+            {buildButton}
+          </>
+        }
+      />
+      {running ? (
+        <JobStatus run={running} />
+      ) : (
+        lastRun?.status === "failed" && <JobStatus run={lastRun} />
+      )}
+      {lastRun?.kind === "build" && lastRun.status === "done" && !running && (
+        <p className="text-sm">
+          Clips were built.{" "}
+          <Link to="/review" className="text-primary underline">
+            Review them
+          </Link>
+          .
+        </p>
+      )}
+      <QueryState isPending={isPending} error={error} skeleton={<TableSkeleton rows={6} />}>
+        {list.length === 0 ? (
+          <Card>
+            <EmptyState icon={SparklesIcon} title="No moments yet">
+              Scan the recording: the detector listens once (a few minutes for an hour of audio) and
+              lists the moments most likely to be laughter, quiet chuckles included.
+            </EmptyState>
+          </Card>
+        ) : (
+          <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
+            <MomentList
+              moments={list}
+              currentId={current?.id ?? null}
+              onPick={(id) => {
+                setChosen(id);
+                setAutoplay(true);
+              }}
+            />
+            <aside aria-label="Current moment" className="xl:sticky xl:top-20">
+              {current && data && (
+                <MomentPlayer
+                  moment={current}
+                  threshold={data.threshold}
+                  autoplay={autoplay}
+                  onAnswer={answer}
+                  onSkip={skip}
+                  audioRef={audio}
+                />
+              )}
+              {pending === 0 && (
+                <p className="mt-3 text-sm text-muted-foreground">
+                  Every moment has an answer.{" "}
+                  {data?.to_build ? "Build the clips from the Yes answers." : ""}
+                </p>
+              )}
+            </aside>
+          </div>
+        )}
+      </QueryState>
+    </section>
+  );
+}

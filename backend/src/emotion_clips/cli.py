@@ -58,6 +58,7 @@ def parse_args(argv=None):
     )
     g.add_argument("--reviewer", default=os.environ.get("USER"), help="Name stored with marked moments")
     g.add_argument("--no-db", action="store_true", help="Only write the build folder, not the database")
+    g.add_argument("--run-id", type=int, help=argparse.SUPPRESS)  # a run queued by the app
     g.add_argument(
         "--neutral-ratio",
         type=float,
@@ -290,7 +291,7 @@ class DBHook:
         self.ctx = bind_context(file=path.name)
         if not self.on:
             return
-        from .db import session_scope
+        from .db import Run, session_scope
         from .db.ingest import record_marks
         from .db.repo import add_source, start_run
 
@@ -299,17 +300,17 @@ class DBHook:
             src, _ = add_source(
                 s, path, self.args.project, self.args.licence, self.args.num_speakers, self.args.tenant
             )
-            run = start_run(
-                s,
-                "build",
-                src,
-                params,
-                {
-                    "asr": self.args.asr,
-                    "vosk_model": self.args.vosk_model,
-                    "detector": "panns-cnn14-decisionlevelmax",
-                },
-            )
+            models = {
+                "asr": self.args.asr,
+                "vosk_model": self.args.vosk_model,
+                "detector": "panns-cnn14-decisionlevelmax",
+            }
+            run = s.get(Run, self.args.run_id) if self.args.run_id else None
+            if run is None:
+                run = start_run(s, "build", src, params, models)
+            else:  # the app queued this run: record the build under it
+                run.params = {**run.params, **params}
+                run.versions = {**run.versions, **models}
             if marked:
                 record_marks(s, src, {t: True for t in marked}, "laugh", self.args.reviewer, run.id)
             self.source_id, self.run_id = src.id, run.id

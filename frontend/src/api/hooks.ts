@@ -172,3 +172,70 @@ export function useRecordingRights(clipId: number) {
     },
   });
 }
+
+export type MomentsPage = Schemas["MomentsPage"];
+export type Moment = Schemas["MomentOut"];
+export type Run = Schemas["RunOut"];
+export type MomentDecision = Schemas["DecisionEdit"]["decision"];
+
+const busy = (runs: Run[] | undefined) =>
+  runs?.some((r) => r.status === "queued" || r.status === "running") ?? false;
+
+/** A recording's candidate moments; polled every 2 s while a scan or build is queued or running. */
+export function useMoments(sourceId: number) {
+  return useQuery({
+    queryKey: ["moments", sourceId],
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/sources/{source_id}/moments", {
+          params: { path: { source_id: sourceId } },
+        }),
+      ),
+    refetchInterval: (q) => (busy(q.state.data?.runs) ? 2000 : false),
+  });
+}
+
+/** Answer a moment. The page updates at once; a failed save puts the old answer back. */
+export function useDecide(sourceId: number) {
+  const qc = useQueryClient();
+  const key = ["moments", sourceId];
+  return useMutation({
+    mutationFn: ({ id, decision }: { id: number; decision: MomentDecision }) =>
+      unwrap(
+        api.PUT("/api/v1/moments/{moment_id}", {
+          params: { path: { moment_id: id } },
+          body: { decision },
+        }),
+      ),
+    onMutate: async ({ id, decision }) => {
+      await qc.cancelQueries({ queryKey: key });
+      const before = qc.getQueryData<MomentsPage>(key);
+      if (before)
+        qc.setQueryData<MomentsPage>(key, {
+          ...before,
+          moments: before.moments.map((m) => (m.id === id ? { ...m, decision } : m)),
+        });
+      return { before };
+    },
+    onError: (_e, _v, ctx) => {
+      if (ctx?.before) qc.setQueryData(key, ctx.before);
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: key }),
+  });
+}
+
+/** Queue a scan or a build of a recording. */
+export function useStartJob(sourceId: number, kind: "scan" | "build") {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => {
+      const params = { params: { path: { source_id: sourceId } } };
+      return unwrap(
+        kind === "scan"
+          ? api.POST("/api/v1/sources/{source_id}/scan", params)
+          : api.POST("/api/v1/sources/{source_id}/build", params),
+      );
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["moments", sourceId] }),
+  });
+}

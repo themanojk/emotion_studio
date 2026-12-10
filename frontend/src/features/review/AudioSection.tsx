@@ -23,7 +23,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { SUGGESTION_COLOUR } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 
-import { isTyping } from "./isTyping";
+import { isTyping } from "@/lib/isTyping";
 import { SaveStatus } from "./SaveStatus";
 import { Section } from "./Section";
 import {

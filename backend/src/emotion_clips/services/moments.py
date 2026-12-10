@@ -1,0 +1,489 @@
+"""Candidate moments of a recording: find them (scan), answer them (yes / no), and cut clips from
+the yes answers (build). Scan and build are jobs: the API queues them, a worker runs them, and the
+run row carries their progress."""
+
+from __future__ import annotations
+
+import io
+import logging
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..core.categories import Category, event_categories
+from ..core.errors import UserError
+from ..core.settings import get_settings
+from ..db import session_scope
+from ..db.models import (
+    ACCEPTED,
+    PENDING,
+    REJECTED,
+    Clip,
+    Moment,
+    Project,
+    Run,
+    Source,
+    Tenant,
+    User,
+)
+from ..db.repo import finish_run, start_run
+from .clips import ClipNotFoundError, require_writer
+
+logger = logging.getLogger(__name__)
+
+SCAN, BUILD = "find", "build"
+QUEUED, RUNNING = "queued", "running"
+SNIPPET_SR = 16000
+SNIPPET_PAD_S = 4.0  # context before and after a moment, so the listener hears what led up to it
+NEAR_MS = 2000  # a candidate this close to a known moment is the same laugh
+STALE_AFTER = timedelta(hours=2)  # a job "running" longer than this is treated as dead
+
+
+class JobAlreadyRunningError(UserError):
+    pass
+
+
+class NothingToBuildError(UserError):
+    pass
+
+
+class QueueUnavailableError(UserError):
+    pass
+
+
+Enqueue = Callable[[str, int], None]
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def default_category() -> Category:
+    """The first enabled event category (laughter for now)."""
+    cats = [c for c in event_categories() if c.enabled]
+    if not cats:
+        raise UserError("categories.yaml has no enabled event category")
+    return cats[0]
+
+
+def get_source(s: Session, tenant: Tenant, source_id: int) -> Source:
+    src = s.scalar(
+        select(Source)
+        .join(Project, Source.project_id == Project.id)
+        .where(Source.id == source_id, Project.tenant_id == tenant.id)
+    )
+    if src is None:
+        raise ClipNotFoundError(f"recording {source_id} not found")
+    return src
+
+
+def get_moment(s: Session, tenant: Tenant, moment_id: int) -> Moment:
+    m = s.get(Moment, moment_id)
+    if m is None:
+        raise ClipNotFoundError(f"moment {moment_id} not found")
+    get_source(s, tenant, m.source_id)  # same tenant, else "not found"
+    return m
+
+
+def cache_dir(src: Source) -> Path:
+    """Score cache of a recording: <data>/scores/<sha256 prefix>/ (keyed by content, not name)."""
+    return get_settings().data / "scores" / src.sha256[:16]
+
+
+# --- moments -----------------------------------------------------------------------------------
+
+
+@dataclass
+class MomentRow:
+    moment: Moment
+    clip_ids: list[int]
+
+
+def list_moments(s: Session, tenant: Tenant, source_id: int, category: str | None = None) -> list[MomentRow]:
+    """Every moment of a recording in time order, with the current clips cut from it."""
+    src = get_source(s, tenant, source_id)
+    cat = category or default_category().name
+    rows = s.scalars(
+        select(Moment).where(Moment.source_id == src.id, Moment.category == cat).order_by(Moment.anchor_ms)
+    ).all()
+    clips: dict[int, list[int]] = {}
+    for c in s.scalars(select(Clip).where(Clip.source_id == src.id, Clip.is_current)):
+        for m in c.moments:
+            clips.setdefault(m.id, []).append(c.id)
+    out = [MomentRow(m, sorted(clips.get(m.id, []))) for m in rows]
+    return _merge_near(out)
+
+
+def _merge_near(rows: list[MomentRow]) -> list[MomentRow]:
+    """A marked moment and the detector's region for the same laugh are shown once: the one with
+    a decision (or a clip) wins."""
+    kept: list[MomentRow] = []
+    for r in rows:
+        prev = kept[-1] if kept else None
+        if prev and abs(_peak_ms(r.moment) - _peak_ms(prev.moment)) < NEAR_MS:
+            if _weight(r) > _weight(prev):
+                kept[-1] = r
+            kept[-1].clip_ids = sorted(set(prev.clip_ids) | set(r.clip_ids))
+            continue
+        kept.append(r)
+    return kept
+
+
+def _weight(r: MomentRow) -> int:
+    return (2 if r.clip_ids else 0) + (1 if r.moment.decision != PENDING else 0)
+
+
+def _peak_ms(m: Moment) -> int:
+    return m.peak_ms if m.peak_ms is not None else m.anchor_ms
+
+
+def decide(s: Session, moment: Moment, user: User | None, decision: str) -> Moment:
+    """A person's answer: accepted (is the emotion), rejected (is not), or pending (undo)."""
+    require_writer(user)
+    if decision not in (ACCEPTED, REJECTED, PENDING):
+        raise UserError(f"decision must be {ACCEPTED}, {REJECTED} or {PENDING}")
+    moment.decision = decision
+    undone = decision == PENDING
+    moment.decided_by = None if undone else "human"
+    moment.reviewer = None if undone or user is None else user.handle
+    moment.decided_by_user_id = None if undone or user is None else user.id
+    moment.decided_at = None if undone else _now()
+    moment.decision_reason = None if undone else "answered in the moments page"
+    s.flush()
+    return moment
+
+
+def snippet_wav(s: Session, moment: Moment) -> bytes:
+    """The moment with a few seconds around it, as a 16 kHz mono WAV."""
+    import soundfile as sf
+
+    src = s.get(Source, moment.source_id)
+    assert src is not None
+    a = max(0.0, moment.start_ms / 1000 - SNIPPET_PAD_S)
+    b = max(moment.end_ms, _peak_ms(moment)) / 1000 + SNIPPET_PAD_S
+    cached = cache_dir(src) / "audio16k.wav"
+    if cached.is_file():
+        y, sr = sf.read(str(cached), start=int(a * SNIPPET_SR), stop=int(b * SNIPPET_SR), dtype="float32")
+    else:
+        if not src.path or not Path(src.path).is_file():
+            raise ClipNotFoundError(f"the audio of {src.file_name} is not on this machine")
+        import librosa
+
+        y, sr = librosa.load(src.path, sr=SNIPPET_SR, mono=True, offset=a, duration=b - a)
+    buf = io.BytesIO()
+    sf.write(buf, y, sr, format="WAV", subtype="PCM_16")
+    return buf.getvalue()
+
+
+# --- jobs --------------------------------------------------------------------------------------
+
+
+def _busy(s: Session, src: Source) -> Run | None:
+    run = s.scalar(
+        select(Run)
+        .where(
+            Run.source_id == src.id,
+            Run.status.in_((QUEUED, RUNNING)),
+            Run.kind.in_((SCAN, BUILD)),
+            Run.progress.is_not(None),  # queued by the app (a terminal run reports no progress)
+        )
+        .order_by(Run.id.desc())
+        .limit(1)
+    )
+    if run is None:
+        return None
+    started = run.started_at if run.started_at.tzinfo else run.started_at.replace(tzinfo=UTC)
+    if _now() - started > STALE_AFTER:
+        finish_run(run, "abandoned: no progress for over 2 hours (was the worker stopped?)")
+        return None
+    return run
+
+
+def latest_runs(s: Session, src: Source) -> list[Run]:
+    """The last scan and the last build of a recording, newest first."""
+    out = []
+    for kind in (SCAN, BUILD):
+        r = s.scalar(
+            select(Run)
+            .where(Run.source_id == src.id, Run.kind == kind, Run.progress.is_not(None))
+            .order_by(Run.id.desc())
+            .limit(1)
+        )
+        if r is not None:
+            out.append(r)
+    return sorted(out, key=lambda r: -r.id)
+
+
+def _queue(s: Session, src: Source, kind: str, params: dict[str, Any], enqueue: Enqueue) -> Run:
+    running = _busy(s, src)
+    if running is not None:
+        raise JobAlreadyRunningError(
+            f"a {'scan' if running.kind == SCAN else 'build'} of {src.file_name} is already "
+            f"{running.status} (run {running.id})"
+        )
+    run = start_run(s, kind, src, params)
+    run.status = QUEUED
+    run.progress = {"step": "waiting for a worker", "pct": 0}
+    s.flush()
+    try:
+        enqueue(kind, run.id)
+    except Exception as e:
+        logger.exception("Could not queue %s run %s", kind, run.id)
+        finish_run(run, f"queue unavailable: {e}")
+        raise QueueUnavailableError(
+            "the job queue is not reachable: start Redis with `docker compose up -d redis`"
+        ) from e
+    logger.info("Queued %s run %s for %s", kind, run.id, src.file_name)
+    return run
+
+
+def start_scan(s: Session, tenant: Tenant, source_id: int, user: User | None, enqueue: Enqueue) -> Run:
+    """Queue a scan: score the recording once and list the moments worth a listen."""
+    require_writer(user)
+    src = get_source(s, tenant, source_id)
+    if not src.path or not Path(src.path).is_file():
+        raise ClipNotFoundError(f"the audio of {src.file_name} is not on this machine")
+    cat = default_category()
+    params = {"category": cat.name, "threshold": cat.threshold, "by": user.handle if user else None}
+    return _queue(s, src, SCAN, params, enqueue)
+
+
+def to_build(s: Session, src: Source, category: str) -> list[Moment]:
+    """Yes-answered moments that no current clip was cut from yet."""
+    rows = list_moments(s, _tenant_of(s, src), src.id, category)
+    return [r.moment for r in rows if r.moment.decision == ACCEPTED and not r.clip_ids]
+
+
+def _tenant_of(s: Session, src: Source) -> Tenant:
+    project = s.get(Project, src.project_id)
+    assert project is not None
+    t = s.get(Tenant, project.tenant_id)
+    assert t is not None
+    return t
+
+
+def start_build(s: Session, tenant: Tenant, source_id: int, user: User | None, enqueue: Enqueue) -> Run:
+    """Queue a build of clips from the yes answers that have no clip yet."""
+    require_writer(user)
+    src = get_source(s, tenant, source_id)
+    if not src.path or not Path(src.path).is_file():
+        raise ClipNotFoundError(f"the audio of {src.file_name} is not on this machine")
+    cat = default_category().name
+    todo = to_build(s, src, cat)
+    if not todo:
+        raise NothingToBuildError("no new yes answers to build clips from")
+    params = {
+        "category": cat,
+        "moments": [_build_at(m) for m in todo],
+        "by": user.handle if user else None,
+    }
+    return _queue(s, src, BUILD, params, enqueue)
+
+
+def _build_at(m: Moment) -> float:
+    """The time handed to the build for a moment. The build looks for the laughter peak from 1.5 s
+    before to 2.5 s after it, and files the clip under the moment whose anchor is that time; so
+    the anchor itself is used whenever the peak is in reach (it nearly always is)."""
+    if _peak_ms(m) - m.anchor_ms <= 2000:
+        return m.anchor_ms / 1000
+    return round(_peak_ms(m) / 1000 - 0.5, 2)
+
+
+@contextmanager
+def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, int | None], None]]]:
+    """Mark a queued run as running, give the job a progress reporter, and record how it ended."""
+    with session_scope() as s:
+        run = s.get(Run, run_id)
+        if run is None or run.kind != kind:
+            raise LookupError(f"no {kind} run {run_id}")
+        run.status = RUNNING
+        run.progress = {"step": "starting", "pct": 0}
+        src = s.get(Source, run.source_id)
+        assert src is not None
+        s.expunge_all()
+    last = [0.0]
+
+    def report(step: str, pct: int | None = None, force: bool = False) -> None:
+        if not force and time.monotonic() - last[0] < 1.0:
+            return
+        last[0] = time.monotonic()
+        with session_scope() as s2:
+            r = s2.get(Run, run_id)
+            if r is not None:
+                r.progress = {"step": step, "pct": pct}
+
+    try:
+
+        def reporter(step: str, pct: int | None = None) -> None:
+            report(step, pct)
+
+        yield run, src, reporter
+    except Exception as e:
+        logger.exception("%s run %s failed", kind, run_id)
+        with session_scope() as s2:
+            r = s2.get(Run, run_id)
+            if r is not None:
+                finish_run(r, str(e)[:2000])
+        raise
+    with session_scope() as s2:
+        r = s2.get(Run, run_id)
+        if r is not None:
+            r.progress = {"step": "done", "pct": 100}
+            if r.status == RUNNING:
+                finish_run(r)
+
+
+def run_scan(run_id: int) -> None:
+    """Worker side of a scan: score the audio (cached per recording), then add candidates."""
+    with _job(run_id, SCAN) as (run, src, report):
+        cat_name = str(run.params.get("category"))
+        cat = next(c for c in event_categories() if c.name == cat_name)
+        probs = _scores(src, report)
+        regions = _pick(probs[cat.name], float(run.params.get("threshold", cat.threshold)), cat.min_length)
+        report("saving candidates", 99)
+        with session_scope() as s:
+            n = add_candidates(s, src.id, cat.name, regions, probs, run_id)
+            r = s.get(Run, run_id)
+            if r is not None:
+                r.params = {**r.params, "added": n, "found": len(regions)}
+        logger.info("Scan of %s: %d candidates, %d new", src.file_name, len(regions), n)
+
+
+def _pick(prob: np.ndarray, threshold: float, min_length: float) -> list[dict[str, Any]]:
+    from ..pipeline.detect import candidates
+
+    return candidates(prob, threshold, min_length)
+
+
+def _scores(src: Source, report: Callable[[str, int | None], None]) -> dict[str, np.ndarray]:
+    """Frame scores per category (plus music and crowd), from the cache or the model."""
+    import soundfile as sf
+
+    d = cache_dir(src)
+    names = [c.name for c in event_categories()] + ["music", "crowd"]
+    if all((d / f"{n}.npy").is_file() for n in names) and (d / "audio16k.wav").is_file():
+        report("using cached scores", 90)
+        return {n: np.load(d / f"{n}.npy") for n in names}
+    from ..pipeline.audio import load_audio, pick_device, resample
+    from ..pipeline.detect import SED_CHUNK_S, SoundDetector
+
+    report("reading the audio", 2)
+    assert src.path
+    y, sr = load_audio(Path(src.path))
+    d.mkdir(parents=True, exist_ok=True)
+    sf.write(d / "audio16k.wav", resample(y, sr, SNIPPET_SR), SNIPPET_SR, subtype="PCM_16")
+    report("loading the sound model", 5)
+    det = SoundDetector(pick_device("auto"))
+    minutes = len(y) / sr / 60
+
+    def progress(k: int, n: int) -> None:
+        done = min(minutes, k * SED_CHUNK_S / 60)
+        report(f"listening for laughter: {done:.0f} of {minutes:.0f} min", 5 + round(90 * k / max(1, n)))
+
+    probs = det.frame_probs(y, sr, progress)
+    for n, p in probs.items():
+        np.save(d / f"{n}.npy", p.astype(np.float32))
+    return probs
+
+
+def add_candidates(
+    s: Session,
+    source_id: int,
+    category: str,
+    regions: list[dict[str, Any]],
+    probs: dict[str, np.ndarray],
+    run_id: int | None,
+) -> int:
+    """Candidates as pending moments. One near a known moment (marked, answered or found before)
+    is the same laugh and is skipped, so answers are never lost or asked twice."""
+    from ..pipeline.detect import SED_FPS
+
+    known = [
+        _peak_ms(m)
+        for m in s.scalars(select(Moment).where(Moment.source_id == source_id, Moment.category == category))
+    ]
+    n = 0
+    for r in regions:
+        f0, f1 = int(r["start"] * SED_FPS), max(int(r["start"] * SED_FPS) + 1, int(r["end"] * SED_FPS))
+        seg = probs[category][f0:f1]
+        peak_ms = round((f0 + int(np.argmax(seg))) / SED_FPS * 1000) if len(seg) else round(r["start"] * 1000)
+        if any(abs(peak_ms - k) < NEAR_MS for k in known):
+            continue
+        s.add(
+            Moment(
+                source_id=source_id,
+                category=category,
+                anchor_ms=round(r["start"] * 1000),
+                start_ms=round(r["start"] * 1000),
+                end_ms=round(r["end"] * 1000),
+                peak_ms=peak_ms,
+                score=float(r["peak"]),
+                origin="auto",
+                decision=PENDING,
+                run_id=run_id,
+                music=float(probs["music"][f0:f1].mean()) if "music" in probs and f1 > f0 else None,
+                crowd=float(probs["crowd"][f0:f1].mean()) if "crowd" in probs and f1 > f0 else None,
+            )
+        )
+        known.append(peak_ms)
+        n += 1
+    s.flush()
+    return n
+
+
+class _StepHandler(logging.Handler):
+    """Turns the pipeline's "step: ..." log lines into run progress."""
+
+    def __init__(self, report: Callable[[str, int | None], None]) -> None:
+        super().__init__(logging.INFO)
+        self.report = report
+
+    def emit(self, record: logging.LogRecord) -> None:
+        msg = record.getMessage()
+        if msg.startswith("step: "):
+            self.report(msg[6:], None)
+
+
+def run_build(run_id: int) -> None:
+    """Worker side of a build: speakers, transcription and cutting for the yes answers, through
+    the same code path as `emotion-clips build --at ...`, recorded under this run."""
+    from ..cli import build_main
+
+    with _job(run_id, BUILD) as (run, src, report):
+        with session_scope() as s:
+            project = s.get(Project, src.project_id)
+            assert project is not None
+            tenant = s.get(Tenant, project.tenant_id)
+            assert tenant is not None
+            project_name, tenant_slug = project.name, tenant.slug
+        at = ",".join(f"{float(t):.2f}" for t in run.params.get("moments", []))
+        argv = [
+            "--input", str(src.path),
+            "--at", at,
+            "--out", str(get_settings().data / "build"),
+            "--project", project_name,
+            "--tenant", tenant_slug,
+            "--run-id", str(run_id),
+        ]  # fmt: skip
+        if run.params.get("by"):
+            argv += ["--reviewer", str(run.params["by"])]
+        handler = _StepHandler(report)
+        root = logging.getLogger("emotion_clips")
+        root.addHandler(handler)
+        try:
+            report("starting the build", 1)
+            build_main(argv)
+        finally:
+            root.removeHandler(handler)
+        with session_scope() as s:
+            r = s.get(Run, run_id)
+            if r is not None and r.status == "failed":
+                raise RuntimeError(r.error or "build failed")

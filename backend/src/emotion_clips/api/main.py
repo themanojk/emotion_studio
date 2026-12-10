@@ -11,12 +11,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from .. import __version__
+from ..core.errors import UserError
 from ..core.logging import setup_logging
 from ..core.settings import get_settings
 from ..dataset.review import ReviewError
 from ..db.repo import TenantNotFoundError
 from ..services.clips import ClipNotFoundError, ForbiddenError, StaleRevisionError
-from . import review
+from ..services.moments import JobAlreadyRunningError, NothingToBuildError, QueueUnavailableError
+from . import moments, review
 from .routes import router
 
 logger = logging.getLogger(__name__)
@@ -53,12 +55,17 @@ def create_app() -> FastAPI:
         (ForbiddenError, 403),
         (StaleRevisionError, 409),
         (ReviewError, 422),
+        (JobAlreadyRunningError, 409),
+        (NothingToBuildError, 422),
+        (QueueUnavailableError, 503),
+        (UserError, 422),  # last: the more specific ones above win
     ]
     for exc_type, code in statuses:
         app.add_exception_handler(exc_type, _handler(code))
 
     app.include_router(router)
     app.include_router(review.router)
+    app.include_router(moments.router)
     return app
 
 

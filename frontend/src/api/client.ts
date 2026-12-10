@@ -23,3 +23,8 @@ api.use({
 export function clipAudioUrl(clipId: number, kind: "wav" | "archive"): string {
   return `/api/v1/clips/${clipId}/audio?kind=${kind}`;
 }
+
+/** URL of a moment's snippet (the moment with a few seconds either side). */
+export function momentAudioUrl(momentId: number): string {
+  return `/api/v1/moments/${momentId}/audio`;
+}

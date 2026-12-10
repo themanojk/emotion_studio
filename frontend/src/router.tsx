@@ -12,6 +12,12 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <DashboardPage /> },
       { path: "library", element: <LibraryPage /> },
+      {
+        path: "library/:sourceId",
+        lazy: async () => ({
+          Component: (await import("./features/moments/MomentsPage")).MomentsPage,
+        }),
+      },
       { path: "review", element: <ReviewQueuePage /> },
       {
         // the clip page carries wavesurfer; load it when a clip is first opened

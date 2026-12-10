@@ -185,12 +185,15 @@ class Run(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     kind: Mapped[str] = mapped_column(String(20))  # find | build | export | import
     source_id: Mapped[int | None] = mapped_column(ForeignKey("sources.id"))
-    status: Mapped[str] = mapped_column(String(20), default="running")  # running | done | failed
+    # queued (waiting for a worker) | running | done | failed
+    status: Mapped[str] = mapped_column(String(20), default="running")
     params: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)  # thresholds, options
     versions: Mapped[dict[str, Any]] = mapped_column(
         JSONType, default=dict
     )  # app + model versions, category config hash
     error: Mapped[str | None] = mapped_column(Text)
+    # what a running job is doing now, for the UI: {"step": "...", "pct": 0-100}
+    progress: Mapped[dict[str, Any] | None] = mapped_column(JSONType)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

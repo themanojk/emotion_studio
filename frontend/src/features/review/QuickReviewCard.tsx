@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { useReviewer } from "@/lib/useReviewer";
 
-import { isTyping } from "./isTyping";
+import { isTyping } from "@/lib/isTyping";
 import { CHECKS, type QualityValues } from "./quality";
 import { SaveStatus } from "./SaveStatus";
 import { Section } from "./Section";

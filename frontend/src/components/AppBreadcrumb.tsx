@@ -26,7 +26,9 @@ export function AppBreadcrumb() {
     { to: "/", name: "Studio" },
     ...parts.map((p, i) => ({
       to: `/${parts.slice(0, i + 1).join("/")}${i === 0 && parts[0] === "review" ? search : ""}`,
-      name: NAMES[p] ?? (parts[0] === "review" ? `Clip ${p}` : p),
+      name:
+        NAMES[p] ??
+        (parts[0] === "review" ? `Clip ${p}` : parts[0] === "library" ? `Recording ${p}` : p),
     })),
   ];
   if (parts.length === 0) crumbs.push({ to: "/", name: "Dashboard" });

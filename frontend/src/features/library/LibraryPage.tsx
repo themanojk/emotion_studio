@@ -1,10 +1,12 @@
-import { FolderOpenIcon } from "lucide-react";
+import { FolderOpenIcon, RadarIcon } from "lucide-react";
+import { Link } from "react-router";
 
 import { useSources } from "@/api/hooks";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
 import { TableSkeleton } from "@/components/TableSkeleton";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
   Table,
@@ -24,7 +26,7 @@ export function LibraryPage() {
       <PageHeader
         id="lib-title"
         title="Library"
-        description="Source recordings. Clips are cut from these; the originals are never changed."
+        description="Source recordings. Open one to find its laughs: listen to the candidates, answer Yes or No, and build clips from the Yes answers. The originals are never changed."
       />
       <Card className="py-0">
         <QueryState isPending={isPending} error={error} skeleton={<TableSkeleton rows={3} />}>
@@ -40,7 +42,10 @@ export function LibraryPage() {
                   <TableHead>File</TableHead>
                   <TableHead>Length</TableHead>
                   <TableHead>Licence</TableHead>
-                  <TableHead className="pr-4 text-right">Added</TableHead>
+                  <TableHead>Added</TableHead>
+                  <TableHead className="pr-4 text-right">
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -54,8 +59,15 @@ export function LibraryPage() {
                       {s.duration_s == null ? "?" : hhmmss(s.duration_s)}
                     </TableCell>
                     <TableCell className="text-muted-foreground">{s.licence_note}</TableCell>
-                    <TableCell className="pr-4 text-right text-muted-foreground">
+                    <TableCell className="text-muted-foreground">
                       {new Date(s.added_at).toLocaleDateString()}
+                    </TableCell>
+                    <TableCell className="pr-4 text-right">
+                      <Button asChild size="sm">
+                        <Link to={`/library/${s.id}`}>
+                          <RadarIcon aria-hidden /> Find laughs
+                        </Link>
+                      </Button>
                     </TableCell>
                   </TableRow>
                 ))}

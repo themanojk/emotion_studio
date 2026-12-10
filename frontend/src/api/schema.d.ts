@@ -306,6 +306,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources/{source_id}/moments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Moments
+         * @description Candidate moments of a recording in time order, with their answers and clips.
+         */
+        get: operations["list_moments_api_v1_sources__source_id__moments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moments/{moment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Decide
+         * @description Answer a moment: accepted (it is laughter), rejected (it is not) or pending (undo).
+         */
+        put: operations["decide_api_v1_moments__moment_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moments/{moment_id}/audio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Moment Audio
+         * @description The moment with a few seconds of context, as a 16 kHz WAV.
+         */
+        get: operations["moment_audio_api_v1_moments__moment_id__audio_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sources/{source_id}/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Scan
+         * @description Queue a scan of the recording for candidate moments (scores are cached per recording).
+         */
+        post: operations["start_scan_api_v1_sources__source_id__scan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sources/{source_id}/build": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Build
+         * @description Queue a build of clips from the yes answers that have no clip yet.
+         */
+        post: operations["start_build_api_v1_sources__source_id__build_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -469,6 +569,14 @@ export interface components {
                 [key: string]: number;
             };
         };
+        /** DecisionEdit */
+        DecisionEdit: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "pending" | "accepted" | "rejected";
+        };
         /** DeliveryBlock */
         DeliveryBlock: {
             /** Machine Suggestions */
@@ -505,6 +613,74 @@ export interface components {
             verified: string[] | null;
             /** Script Policy */
             script_policy: string;
+        };
+        /** MomentClip */
+        MomentClip: {
+            /** Id */
+            id: number;
+            /** Display Number */
+            display_number: string;
+            /** Review Status */
+            review_status: string;
+        };
+        /**
+         * MomentOut
+         * @description A candidate moment: where it is, how strongly the detector heard it, and the answer.
+         */
+        MomentOut: {
+            /** Id */
+            id: number;
+            /**
+             * At S
+             * @description the peak, in seconds from the start of the recording
+             */
+            at_s: number;
+            /** Start S */
+            start_s: number;
+            /** End S */
+            end_s: number;
+            /** Score */
+            score: number;
+            /** Below Threshold */
+            below_threshold: boolean;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "auto" | "marked" | "manual";
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "pending" | "accepted" | "rejected" | "needs_review";
+            /** Reviewer */
+            reviewer: string | null;
+            /** Music */
+            music: number | null;
+            /** Crowd */
+            crowd: number | null;
+            /** Clips */
+            clips: components["schemas"]["MomentClip"][];
+        };
+        /** MomentsPage */
+        MomentsPage: {
+            source: components["schemas"]["SourceOut"];
+            /** Category */
+            category: string;
+            /** Threshold */
+            threshold: number;
+            /** Moments */
+            moments: components["schemas"]["MomentOut"][];
+            /**
+             * To Build
+             * @description yes answers without a clip yet
+             */
+            to_build: number;
+            /**
+             * Runs
+             * @description the last scan and the last build, newest first
+             */
+            runs: components["schemas"]["RunOut"][];
         };
         /** QualityBlock */
         QualityBlock: {
@@ -706,6 +882,44 @@ export interface components {
             clip: components["schemas"]["ClipDetail"];
             /** Clips Changed */
             clips_changed: number;
+        };
+        /** RunOut */
+        RunOut: {
+            /** Id */
+            id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "find" | "build" | "export" | "import";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "done" | "failed";
+            /** Step */
+            step: string | null;
+            /** Pct */
+            pct: number | null;
+            /** Error */
+            error: string | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Found
+             * @description scan: candidates found
+             */
+            found?: number | null;
+            /**
+             * Added
+             * @description scan: new candidates (not already known)
+             */
+            added?: number | null;
         };
         /** SourceBlock */
         SourceBlock: {
@@ -1404,6 +1618,179 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RightsResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_moments_api_v1_sources__source_id__moments_get: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: never;
+            path: {
+                source_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MomentsPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_api_v1_moments__moment_id__put: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path: {
+                moment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MomentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    moment_audio_api_v1_moments__moment_id__audio_get: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: never;
+            path: {
+                moment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_scan_api_v1_sources__source_id__scan_post: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path: {
+                source_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_build_api_v1_sources__source_id__build_post: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path: {
+                source_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunOut"];
                 };
             };
             /** @description Validation Error */

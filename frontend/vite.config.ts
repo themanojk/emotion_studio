@@ -14,7 +14,8 @@ export default defineConfig({
   server: {
     host: "127.0.0.1",
     port: 5173,
-    proxy: { "/api": "http://127.0.0.1:8000" },
+    // the API to send /api to (another one lets a second copy run beside your own)
+    proxy: { "/api": process.env.EMOTION_CLIPS_API_URL ?? "http://127.0.0.1:8000" },
   },
   test: {
     environment: "jsdom",
