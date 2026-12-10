@@ -308,8 +308,9 @@ class DBHook:
             run = s.get(Run, self.args.run_id) if self.args.run_id else None
             if run is None:
                 run = start_run(s, "build", src, params, models)
-            else:  # the app queued this run: record the build under it
-                run.params = {**run.params, **params}
+            else:  # the app queued this run: record the build under it, keeping what the app set
+                # (the CLI's own options, e.g. an empty --moments, must not wipe the app's moments)
+                run.params = {**params, **run.params}
                 run.versions = {**run.versions, **models}
             if marked:
                 record_marks(s, src, {t: True for t in marked}, "laugh", self.args.reviewer, run.id)

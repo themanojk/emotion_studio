@@ -7,7 +7,7 @@ PNPM := cd frontend && corepack pnpm
 WORKER := $(UV) dramatiq emotion_clips.worker.tasks --processes 1 --threads 1
 
 .DEFAULT_GOAL := help
-.PHONY: help setup up down db api worker worker-ping web dev legacy-app check gen-api migration backup
+.PHONY: help setup up down db api worker worker-ping web dev legacy-app check gen-api migration db-copy backup
 
 help: ## every target
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-12s %s\n", $$1, $$2}'
@@ -66,6 +66,9 @@ gen-api: ## regenerate frontend/src/api/schema.d.ts from the API
 
 migration: ## new Alembic migration from the models: make migration m="what changed"
 	$(UV) python -c "import sys; from alembic import command; from emotion_clips.db.session import alembic_config; command.revision(alembic_config(), message=sys.argv[1], autogenerate=True)" "$(m)"
+
+db-copy: ## copy the whole database to the empty one in EMOTION_CLIPS_NEW_DB (.env)
+	$(UV) emotion-clips db copy
 
 backup: ## pg_dump into data/backups/
 	@mkdir -p data/backups

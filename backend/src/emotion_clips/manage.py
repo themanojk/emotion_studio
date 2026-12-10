@@ -16,17 +16,40 @@ def db_main(argv: list[str]) -> None:
     p = argparse.ArgumentParser(prog="emotion-clips db")
     p.add_argument(
         "action",
-        choices=["upgrade", "seed", "url", "revision"],
+        choices=["upgrade", "seed", "url", "revision", "copy"],
         help="upgrade: create or migrate the schema; seed: sample tenants and users; url: show the URL; "
-        "revision: generate a migration from model changes",
+        "revision: generate a migration from model changes; copy: copy everything to an empty database",
     )
     p.add_argument("-m", "--message", help="revision: what changed")
+    p.add_argument(
+        "--to-env",
+        default="EMOTION_CLIPS_NEW_DB",
+        help="copy: the variable (in the environment or .env) holding the target URL",
+    )
     a = p.parse_args(argv)
     from .db import safe_url, session_scope, upgrade
     from .db.repo import seed, sync_categories
 
     if a.action == "url":
         print(safe_url())
+        return
+    if a.action == "copy":
+        from .db.copy import CopyError, copy_database, target_from_env
+        from .db.session import db_url
+
+        try:
+            target = target_from_env(a.to_env)
+            logger.info("Copying %s -> %s", safe_url(), safe_url(target))
+            rows = copy_database(db_url(), target)
+        except CopyError as e:
+            raise SystemExit(f"Not copied: {e}") from e
+        logger.info(
+            "Copied %d rows in %d tables; counts match. Now put the same URL in EMOTION_CLIPS_DB "
+            "(in .env, instead of %s) and restart `make dev`.",
+            sum(rows.values()),
+            len(rows),
+            a.to_env,
+        )
         return
     if a.action == "revision":
         if not a.message:

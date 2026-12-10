@@ -31,9 +31,14 @@ def safe_url(url: str | None = None) -> str:
     return make_url(url or db_url()).render_as_string(hide_password=True)
 
 
-@cache
 def connect(url: str | None = None) -> Engine:
-    url = url or db_url()
+    """The engine for a URL (default: the configured one), one per URL. The default is resolved
+    on every call, so a changed setting is followed rather than the first one kept forever."""
+    return _engine(url or db_url())
+
+
+@cache
+def _engine(url: str) -> Engine:
     if url.startswith("sqlite:///"):
         Path(url[len("sqlite:///") :]).parent.mkdir(parents=True, exist_ok=True)
     engine = create_engine(url, pool_pre_ping=True)

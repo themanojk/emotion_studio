@@ -131,3 +131,25 @@ def test_nothing_to_build_and_no_queue(api, url, tmp_path):
     page = api.get(f"/api/v1/sources/{src_id}/moments").json()
     assert page["runs"] == []  # nothing left "queued" forever
     assert api.get("/api/v1/sources/999/moments").status_code == 404
+
+
+def test_a_build_started_by_the_app_keeps_its_moments(url, tmp_path, monkeypatch):
+    """The CLI's own (empty) --moments must not wipe the times the app queued, or a build the
+    queue hands out again after a worker restart has nothing to build."""
+    from emotion_clips.cli import DBHook, parse_args
+    from emotion_clips.db.repo import add_source, start_run
+    from helpers import make_wav
+
+    monkeypatch.setenv("EMOTION_CLIPS_DB", url)
+    get_settings.cache_clear()
+    wav = make_wav(tmp_path / "talk.wav", seconds=3)
+    with session_scope(url) as s:
+        src, _ = add_source(s, wav, "default", tenant="littra")
+        run = start_run(s, "build", src)
+        run.params = {"moments": [1.5], "category": "laugh"}
+        run_id = run.id
+    args = parse_args(["--input", str(wav), "--run-id", str(run_id)])
+    DBHook(args).begin(wav, None)
+    with session_scope(url) as s:
+        params = s.get(Run, run_id).params
+    assert params["moments"] == [1.5] and "asr" in params  # the app's kept, the CLI's added
