@@ -33,3 +33,35 @@ export function momentAudioUrl(momentId: number): string {
 export function exportDownloadUrl(exportId: number): string {
   return `/api/v1/exports/${exportId}/download`;
 }
+
+/** Byte transfer progress to the API; cloud saving continues after 100%. */
+export function uploadWithProgress(
+  request: Request,
+  body: FormData,
+  onProgress: (percent: number | null) => void,
+): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(request.method, request.url);
+    request.headers.forEach((value, key) => {
+      if (key.toLowerCase() !== "content-type") xhr.setRequestHeader(key, value);
+    });
+    xhr.upload.onprogress = (event) =>
+      onProgress(
+        event.lengthComputable && event.total > 0
+          ? Math.min(100, Math.round((event.loaded / event.total) * 100))
+          : null,
+      );
+    xhr.upload.onload = () => onProgress(100);
+    xhr.onload = () =>
+      resolve(new Response(xhr.responseText, { status: xhr.status, statusText: xhr.statusText }));
+    xhr.onerror = () => reject(new Error("Upload connection failed. Check the API and try again."));
+    xhr.onabort = () => reject(new Error("Upload cancelled"));
+    xhr.send(body);
+  });
+}
+
+/** A short preview; loading it never queues audio analysis. */
+export function sourcePreviewUrl(sourceId: number): string {
+  return `/api/v1/sources/${sourceId}/preview`;
+}

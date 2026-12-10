@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
+import subprocess
 from pathlib import Path
 
 from sqlalchemy import func, select, update
@@ -114,7 +116,40 @@ def probe(path: Path) -> dict:
 
         info = sf.info(str(path))
         return {"duration_s": round(info.frames / info.samplerate, 2), "sample_rate": int(info.samplerate)}
-    except Exception:  # mp3/m4a on older libsndfile: filled in on first decode
+    except Exception:
+        # libsndfile may not support the container/codec, including audio saved with an MP3 suffix.
+        pass
+    try:
+        result = subprocess.run(
+            [
+                get_settings().ffprobe_binary,
+                "-v",
+                "error",
+                "-select_streams",
+                "a:0",
+                "-show_entries",
+                "format=duration:stream=duration,sample_rate,channels,codec_name",
+                "-of",
+                "json",
+                str(path),
+            ],
+            check=True,
+            capture_output=True,
+            timeout=60,
+        )
+        metadata = json.loads(result.stdout)
+        stream = metadata.get("streams", [{}])[0]
+        duration = float(metadata.get("format", {}).get("duration") or stream.get("duration", 0))
+        if not math.isfinite(duration) or duration <= 0:
+            return {}
+        return {
+            "duration_s": round(duration, 2),
+            "sample_rate": int(stream["sample_rate"]),
+            "channels": int(stream["channels"]),
+            "codec": stream.get("codec_name"),
+        }
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError):
+        logger.warning("Could not read audio metadata for %s", path.name)
         return {}
 
 

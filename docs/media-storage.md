@@ -224,3 +224,13 @@ The live database later reported revision `0007`, absent from local and remote h
 comparison found only the additional `clips.spot_check BOOLEAN NOT NULL DEFAULT false` column
 beyond the existing media schema. The compatibility definition preserves that flag and merges
 with speaker participants at `f720merge`. It neither resets data nor activates automatic review.
+
+### Upload progress and playback
+
+File uploads show measured browser-to-API byte progress. At 100%, the popup switches to
+“Checking audio and saving to cloud storage”; it closes only after the server confirms success.
+This percentage does not claim to measure the subsequent GCS transfer or normalization.
+Neither file upload nor URL import starts a scan. Choose Find laughs explicitly to process
+a saved recording. Metadata uses ffprobe when libsndfile cannot recognize the audio container.
+Each Library row offers a 30-second preview, generated on demand and privately stored;
+previewing never launches analysis or changes review state.

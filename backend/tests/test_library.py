@@ -12,7 +12,7 @@ from test_moments import api  # noqa: F401  (fixture)
 from test_package import approve_fully, built
 
 
-def test_upload_registers_once_and_queues_a_scan(api, tmp_path, data_dir):  # noqa: F811
+def test_upload_registers_once_without_queuing_a_scan(api, tmp_path, data_dir):  # noqa: F811
     wav = make_wav(tmp_path / "in.wav", seconds=3).read_bytes()
     r = api.post(
         "/api/v1/sources",
@@ -23,7 +23,7 @@ def test_upload_registers_once_and_queues_a_scan(api, tmp_path, data_dir):  # no
     assert r.status_code == 201, r.text
     body = r.json()
     assert body["created"] and body["source"]["file_name"] == "my talk.wav"
-    assert body["scan"]["status"] == "queued" and api.sent == [("find", body["scan"]["id"])]
+    assert body["scan"] is None and not api.sent
     assert next((data_dir / "sources").glob("*.wav")).read_bytes() == wav
 
     again = api.post(
@@ -31,7 +31,7 @@ def test_upload_registers_once_and_queues_a_scan(api, tmp_path, data_dir):  # no
     )
     assert again.status_code == 409
     assert "already been uploaded" in again.json()["detail"]
-    assert len(api.sent) == 1  # known audio: no second scan
+    assert not api.sent  # known audio: no second scan
 
     bad = api.post("/api/v1/sources", files={"file": ("notes.txt", b"hello", "text/plain")})
     assert bad.status_code == 422 and "not an audio file" in bad.json()["detail"]
@@ -112,3 +112,29 @@ def test_rights_once_per_recording(api, url, tmp_path):  # noqa: F811
             for c in s.scalars(select(Clip).where(Clip.source_id == src_id))
         }
     assert rights == {("approved", "p-1")} and ROWS
+
+
+def test_preview_plays_short_audio_without_scan_and_checks_tenant(api, tmp_path):  # noqa: F811
+    wav = make_wav(tmp_path / "preview.wav", seconds=2).read_bytes()
+    response = api.post("/api/v1/sources", files={"file": ("preview.wav", wav)}, data={"permission": "true"})
+    source_id = response.json()["source"]["id"]
+    preview = api.get(f"/api/v1/sources/{source_id}/preview")
+    assert preview.status_code == 200 and preview.content.startswith(b"RIFF")
+    assert api.get(f"/api/v1/sources/{source_id}/preview?tenant=demo").status_code == 404
+    assert response.json()["scan"] is None and not api.sent
+
+
+def test_metadata_falls_back_to_ffprobe_when_soundfile_cannot_read(tmp_path, monkeypatch):
+    import soundfile
+
+    from emotion_clips.db.repo import probe
+
+    wav = make_wav(tmp_path / "metadata.wav", seconds=2)
+
+    def unsupported(*args):
+        raise RuntimeError("unsupported audio container")
+
+    monkeypatch.setattr(soundfile, "info", unsupported)
+    result = probe(wav)
+    assert result["duration_s"] == 2 and result["sample_rate"] > 0
+    assert result["channels"] >= 1

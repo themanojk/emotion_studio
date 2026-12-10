@@ -1,6 +1,7 @@
 import { FolderOpenIcon, RadarIcon } from "lucide-react";
 import { Link } from "react-router";
 
+import { sourcePreviewUrl } from "@/api/client";
 import { useSources } from "@/api/hooks";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
@@ -30,7 +31,7 @@ export function LibraryPage() {
       <PageHeader
         id="lib-title"
         title="Library"
-        description="Source recordings. Upload one and its laughs are looked for at once; then listen to the candidates, answer Yes or No, and build clips from the Yes answers. The originals are never changed."
+        description="Source recordings. Upload a recording, then choose Find laughs when you want to process it. Listen to the candidates, answer Yes or No, and build clips from the Yes answers. The originals are never changed."
         actions={<UploadButton />}
       />
       <YouTubeImport />
@@ -47,6 +48,7 @@ export function LibraryPage() {
                   <TableHead className="w-12 pl-4">#</TableHead>
                   <TableHead>File</TableHead>
                   <TableHead>Length</TableHead>
+                  <TableHead>Preview (30 sec)</TableHead>
                   <TableHead>Licence</TableHead>
                   <TableHead>Rights</TableHead>
                   <TableHead>Added</TableHead>
@@ -64,6 +66,17 @@ export function LibraryPage() {
                     <TableCell className="font-medium">{s.file_name}</TableCell>
                     <TableCell className="tabular-nums">
                       {s.duration_s == null ? "?" : hhmmss(s.duration_s)}
+                    </TableCell>
+                    <TableCell>
+                      <audio
+                        controls
+                        preload="none"
+                        src={sourcePreviewUrl(s.id)}
+                        aria-label={`Preview ${s.file_name}`}
+                        className="h-9 w-56"
+                      >
+                        <track kind="captions" />
+                      </audio>
                     </TableCell>
                     <TableCell className="text-muted-foreground">{s.licence_note}</TableCell>
                     <TableCell>

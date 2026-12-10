@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api } from "./client";
+import { api, uploadWithProgress } from "./client";
 import type { components, operations } from "./schema";
 
 export type Schemas = components["schemas"];
@@ -250,27 +250,33 @@ export function useStartJob(sourceId: number, kind: "scan" | "build") {
 export type ExportsPage = Schemas["ExportsPage"];
 export type ExportScope = Schemas["ExportCreate"]["scope"];
 
-/** Upload a recording; the API stores it and queues its scan. */
+/** Store an upload; scanning is a separate explicit action. */
 export function useUpload() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({
       file,
+      onProgress,
       ...details
     }: {
       file: File;
+      onProgress?: (percent: number | null) => void;
       permission: boolean;
       youtube_video_id?: string;
       evidence_ref?: string;
       speaker_ids?: number[];
       speaker_names?: string[];
-    }) =>
-      unwrap(
+    }) => {
+      let form: FormData;
+      return unwrap(
         api.POST("/api/v1/sources", {
+          fetch: onProgress
+            ? (request) => uploadWithProgress(request, form, onProgress)
+            : undefined,
           // the generated type says string; the form carries the File itself
           body: { file: file as unknown as string, ...details },
           bodySerializer: (b) => {
-            const form = new FormData();
+            form = new FormData();
             form.append("file", b.file as unknown as File);
             form.append("permission", String(b.permission ?? false));
             if (b.youtube_video_id) form.append("youtube_video_id", b.youtube_video_id);
@@ -280,7 +286,8 @@ export function useUpload() {
             return form;
           },
         }),
-      ),
+      );
+    },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["sources"] });
       void qc.invalidateQueries({ queryKey: ["stats"] });
