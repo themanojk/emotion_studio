@@ -63,6 +63,10 @@ class QueueFilter:
     project: str | None = None
     status: str | None = None
     has_suggestion: bool | None = None
+    speaker_id: int | None = None
+    source_id: int | None = None
+    eligible: bool | None = None
+    text: str | None = None  # words in the reviewed or the machine transcript
 
 
 def resolve_user(s: Session, tenant: Tenant, handle: str | None) -> User | None:
@@ -97,6 +101,15 @@ def _queue_query(tenant: Tenant, f: QueueFilter) -> Select[Clip]:
     )
     if f.project:
         q = q.where(Project.name == f.project)
+    if f.speaker_id is not None:
+        q = q.where(Clip.speaker_id == f.speaker_id)
+    if f.source_id is not None:
+        q = q.where(Clip.source_id == f.source_id)
+    if f.eligible is not None:
+        q = q.where(Clip.training_eligible.is_(f.eligible))
+    if f.text and f.text.strip():
+        like = f"%{f.text.strip()}%"
+        q = q.where(or_(Clip.verbatim_text.ilike(like), Clip.draft_text.ilike(like)))
     if f.status == TO_REVIEW:
         # undecided, or approved with the first listener's part unfinished (spans, text, speaker
         # or a listening check missing): both still need a listener

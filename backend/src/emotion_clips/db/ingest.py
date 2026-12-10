@@ -133,6 +133,8 @@ def get_speaker(s: Session, project_id: int, key: str | None, name: str | None) 
         s.flush()
     elif name and not sp.name:
         sp.name = name
+    while sp.merged_into_id is not None:  # a person said this voice is another speaker
+        sp = s.get_one(Speaker, sp.merged_into_id)
     return sp
 
 

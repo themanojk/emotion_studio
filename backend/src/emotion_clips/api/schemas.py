@@ -94,6 +94,9 @@ class ClipSummary(BaseModel):
     reviewed_spans: int
     draft_text: str
     proposed_speaker: SpeakerOut | None
+    speaker_confirmed: bool
+    source_id: int
+    verbatim_text: str | None = Field(description="the reviewed transcript, once a person saved one")
 
 
 class ClipPage(BaseModel):
@@ -284,3 +287,32 @@ class SourceRightsEdit(BaseModel):
 class SourceRightsResult(BaseModel):
     source: SourceOut
     clips_changed: int
+
+
+class SpeakerSummary(BaseModel):
+    """A speaker with what their clips amount to."""
+
+    id: int
+    key: str
+    name: str | None
+    clips: int
+    confirmed: int = Field(description="clips whose speaker a person confirmed")
+    approved: int
+    eligible: int = Field(description="training-ready clips")
+    laughing: int
+    seconds: float = Field(description="audio in approved clips")
+    recordings: list[str]
+    sample_clip_id: int | None = Field(description="a clip to hear the voice in")
+
+
+class SpeakerRename(BaseModel):
+    name: str | None = Field(default=None, max_length=200, description="blank clears the name")
+
+
+class SpeakerMerge(BaseModel):
+    into_id: int = Field(description="the speaker this voice really is")
+
+
+class MergeResult(BaseModel):
+    into: SpeakerOut
+    clips_moved: int

@@ -120,6 +120,9 @@ export function clipSummary(over: Partial<ClipSummary> = {}): ClipSummary {
     reviewed_spans: 0,
     draft_text: "मेरा एक छोटा भाई है",
     proposed_speaker: { id: 1, key: "spk_001", name: null },
+    speaker_confirmed: false,
+    source_id: 1,
+    verbatim_text: null,
     ...over,
   };
 }

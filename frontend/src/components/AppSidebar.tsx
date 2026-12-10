@@ -9,7 +9,6 @@ import {
 } from "lucide-react";
 import { NavLink, useLocation } from "react-router";
 
-import { Badge } from "@/components/ui/badge";
 import {
   Sidebar,
   SidebarContent,
@@ -25,43 +24,31 @@ import {
 
 import { Logo } from "./Logo";
 
-type Item = { to: string; label: string; icon: LucideIcon; soon?: boolean };
+type Item = { to: string; label: string; icon: LucideIcon };
 
 const WORK: Item[] = [
   { to: "/", label: "Dashboard", icon: LayoutDashboardIcon },
   { to: "/library", label: "Library", icon: FolderOpenIcon },
   { to: "/review", label: "Review", icon: ListChecksIcon },
+  { to: "/clips", label: "Clips", icon: AudioLinesIcon },
+  { to: "/speakers", label: "Speakers", icon: UsersIcon },
   { to: "/exports", label: "Exports", icon: DownloadIcon },
-];
-const LATER: Item[] = [
-  { to: "/clips", label: "Clips", icon: AudioLinesIcon, soon: true },
-  { to: "/speakers", label: "Speakers", icon: UsersIcon, soon: true },
 ];
 
 function isActive(path: string, to: string): boolean {
   return to === "/" ? path === "/" : path === to || path.startsWith(`${to}/`);
 }
 
-/** The app's navigation: name and mark, the working pages, and the ones still to come. */
+/** The app's navigation: name and mark, and the pages in the order the work flows. */
 export function AppSidebar() {
   const { pathname } = useLocation();
   const render = (items: Item[]) =>
     items.map((item) => (
       <SidebarMenuItem key={item.to}>
-        <SidebarMenuButton
-          asChild
-          isActive={isActive(pathname, item.to)}
-          tooltip={item.label}
-          className={item.soon ? "text-sidebar-foreground/55" : undefined}
-        >
+        <SidebarMenuButton asChild isActive={isActive(pathname, item.to)} tooltip={item.label}>
           <NavLink to={item.to} end={item.to === "/"}>
             <item.icon aria-hidden />
             <span>{item.label}</span>
-            {item.soon && (
-              <Badge variant="outline" className="ml-auto h-4 px-1.5 text-[10px] font-normal">
-                soon
-              </Badge>
-            )}
           </NavLink>
         </SidebarMenuButton>
       </SidebarMenuItem>
@@ -83,12 +70,6 @@ export function AppSidebar() {
           <SidebarGroupLabel>Workspace</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>{render(WORK)}</SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-        <SidebarGroup>
-          <SidebarGroupLabel>Coming next</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>{render(LATER)}</SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>

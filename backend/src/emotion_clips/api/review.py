@@ -42,8 +42,10 @@ Status = Literal["to_review", "second_listen", "draft", "needs_correction", "app
 DRAFT_PREVIEW = 120
 
 
-def _filter(project: str | None, status: Status | None, has_suggestion: bool | None) -> svc.QueueFilter:
-    return svc.QueueFilter(project=project, status=status, has_suggestion=has_suggestion)
+def _filter(
+    project: str | None, status: Status | None, has_suggestion: bool | None, **more: object
+) -> svc.QueueFilter:
+    return svc.QueueFilter(project=project, status=status, has_suggestion=has_suggestion, **more)  # type: ignore[arg-type]
 
 
 def _summary(c: Clip) -> ClipSummary:
@@ -62,6 +64,9 @@ def _summary(c: Clip) -> ClipSummary:
             "reviewed_spans": len(c.spans),
             "draft_text": text if len(text) <= DRAFT_PREVIEW else text[:DRAFT_PREVIEW] + "…",
             "proposed_speaker": c.speaker,
+            "speaker_confirmed": c.speaker_status == "confirmed",
+            "source_id": c.source_id,
+            "verbatim_text": c.verbatim_text,
         },
         from_attributes=True,
     )
@@ -80,11 +85,24 @@ def list_clips(
     project: str | None = None,
     status: Status | None = None,
     has_suggestion: bool | None = None,
+    speaker_id: int | None = None,
+    source_id: int | None = None,
+    eligible: Annotated[bool | None, Query(description="only training-ready (true) or not (false)")] = None,
+    text: Annotated[str | None, Query(max_length=200, description="words in the transcript")] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ClipPage:
-    """The review queue: clips in project, recording and clip order."""
-    clips = svc.queue(s, get_tenant(s, tenant), _filter(project, status, has_suggestion))
+    """Clips in project, recording and clip order: the review queue, or any slice of the library."""
+    f = _filter(
+        project,
+        status,
+        has_suggestion,
+        speaker_id=speaker_id,
+        source_id=source_id,
+        eligible=eligible,
+        text=text,
+    )
+    clips = svc.queue(s, get_tenant(s, tenant), f)
     return ClipPage(total=len(clips), items=[_summary(c) for c in clips[offset : offset + limit]])
 
 

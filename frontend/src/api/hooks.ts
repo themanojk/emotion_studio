@@ -12,6 +12,7 @@ export type ClipDetail = Schemas["ClipDetail"];
 export type ClipRecord = Schemas["Record"];
 export type SpanIn = Schemas["SpanIn"];
 export type ReviewStatus = Schemas["ReviewEdit"]["status"];
+export type SpeakerSummary = Schemas["SpeakerSummary"];
 
 /** An API error with its HTTP status, so pages can tell "changed elsewhere" (409) apart. */
 export class ApiError extends Error {
@@ -70,6 +71,12 @@ export type ClipFilter = {
   /** A review status, or "to_review" (draft and needs correction); undefined means every clip. */
   status?: QueueStatus;
   has_suggestion?: boolean;
+  speaker_id?: number;
+  source_id?: number;
+  /** only training-ready (true) or only not (false) */
+  eligible?: boolean;
+  /** words in the reviewed or the machine transcript */
+  text?: string;
 };
 
 export function useClips(filter: ClipFilter) {
@@ -299,5 +306,45 @@ export function useSourceRights() {
       for (const key of ["sources", "clip", "clips", "stats", "exports"])
         void qc.invalidateQueries({ queryKey: [key] });
     },
+  });
+}
+
+export function useSpeakers() {
+  return useQuery({
+    queryKey: ["speakers"],
+    queryFn: () => unwrap(api.GET("/api/v1/speakers")),
+  });
+}
+
+function invalidateSpeakers(qc: ReturnType<typeof useQueryClient>) {
+  for (const key of ["speakers", "clips", "clip", "stats", "exports"])
+    void qc.invalidateQueries({ queryKey: [key] });
+}
+
+export function useRenameSpeaker() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, name }: { id: number; name: string }) =>
+      unwrap(
+        api.PATCH("/api/v1/speakers/{speaker_id}", {
+          params: { path: { speaker_id: id } },
+          body: { name },
+        }),
+      ),
+    onSuccess: () => invalidateSpeakers(qc),
+  });
+}
+
+export function useMergeSpeaker() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, intoId }: { id: number; intoId: number }) =>
+      unwrap(
+        api.POST("/api/v1/speakers/{speaker_id}/merge", {
+          params: { path: { speaker_id: id } },
+          body: { into_id: intoId },
+        }),
+      ),
+    onSuccess: () => invalidateSpeakers(qc),
   });
 }

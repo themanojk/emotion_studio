@@ -1,0 +1,35 @@
+import type { ClipFilter, QueueStatus } from "@/api/hooks";
+
+const STATUSES: QueueStatus[] = [
+  "draft",
+  "needs_correction",
+  "approved",
+  "rejected",
+  "second_listen",
+];
+
+const num = (v: string | null) => (v && /^\d+$/.test(v) ? Number(v) : undefined);
+
+/** The Clips page filter lives in the URL (?status=&speaker=&recording=&ready=&q=). Without a
+ * status it shows every clip, unlike the review queue. */
+export function clipsFilter(p: URLSearchParams): ClipFilter {
+  const ready = p.get("ready");
+  const f: ClipFilter = {
+    status: STATUSES.find((s) => s === p.get("status")),
+    speaker_id: num(p.get("speaker")),
+    source_id: num(p.get("recording")),
+    eligible: ready === "yes" ? true : ready === "no" ? false : undefined,
+    text: p.get("q")?.trim() || undefined,
+  };
+  return Object.fromEntries(Object.entries(f).filter(([, v]) => v !== undefined)) as ClipFilter;
+}
+
+export function clipsParams(f: ClipFilter): URLSearchParams {
+  const p = new URLSearchParams();
+  if (f.status) p.set("status", f.status);
+  if (f.speaker_id !== undefined) p.set("speaker", String(f.speaker_id));
+  if (f.source_id !== undefined) p.set("recording", String(f.source_id));
+  if (f.eligible !== undefined) p.set("ready", f.eligible ? "yes" : "no");
+  if (f.text) p.set("q", f.text);
+  return p;
+}

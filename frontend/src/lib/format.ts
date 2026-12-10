@@ -21,3 +21,8 @@ export function labelName(label: string): string {
   const text = label.replaceAll("_", " ");
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
+
+/** A speaker as people know them: the name someone gave, else the machine id (spk_001). */
+export function speakerName(sp: { key: string; name?: string | null }): string {
+  return sp.name || sp.key;
+}

@@ -1,11 +1,12 @@
 import { createBrowserRouter } from "react-router";
 
 import { Layout } from "./components/Layout";
+import { ClipsPage } from "./features/clips/ClipsPage";
 import { DashboardPage } from "./features/dashboard/DashboardPage";
 import { ExportsPage } from "./features/exports/ExportsPage";
 import { LibraryPage } from "./features/library/LibraryPage";
 import { ReviewQueuePage } from "./features/review/ReviewQueuePage";
-import { PlaceholderPage } from "./features/placeholder/PlaceholderPage";
+import { SpeakersPage } from "./features/speakers/SpeakersPage";
 
 export const router = createBrowserRouter([
   {
@@ -27,8 +28,8 @@ export const router = createBrowserRouter([
           Component: (await import("./features/review/ClipReviewPage")).ClipReviewPage,
         }),
       },
-      { path: "clips", element: <PlaceholderPage title="Clips" milestone="Frontend v1" /> },
-      { path: "speakers", element: <PlaceholderPage title="Speakers" milestone="Frontend v1" /> },
+      { path: "clips", element: <ClipsPage /> },
+      { path: "speakers", element: <SpeakersPage /> },
       { path: "exports", element: <ExportsPage /> },
     ],
   },

@@ -97,7 +97,7 @@ export interface paths {
         };
         /**
          * List Clips
-         * @description The review queue: clips in project, recording and clip order.
+         * @description Clips in project, recording and clip order: the review queue, or any slice of the library.
          */
         get: operations["list_clips_api_v1_clips_get"];
         put?: never;
@@ -474,6 +474,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/speakers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Speakers
+         * @description Every speaker (merged ones left out), most reviewed audio first.
+         */
+        get: operations["list_speakers_api_v1_speakers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/speakers/{speaker_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Rename Speaker
+         * @description Name a speaker (a blank name clears it).
+         */
+        patch: operations["rename_speaker_api_v1_speakers__speaker_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/speakers/{speaker_id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge Speaker
+         * @description This speaker is the same voice as `into_id`: its clips move there and it is retired.
+         */
+        post: operations["merge_speaker_api_v1_speakers__speaker_id__merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -608,6 +668,15 @@ export interface components {
             /** Draft Text */
             draft_text: string;
             proposed_speaker: components["schemas"]["SpeakerOut"] | null;
+            /** Speaker Confirmed */
+            speaker_confirmed: boolean;
+            /** Source Id */
+            source_id: number;
+            /**
+             * Verbatim Text
+             * @description the reviewed transcript, once a person saved one
+             */
+            verbatim_text: string | null;
         };
         /**
          * DatasetStats
@@ -749,6 +818,12 @@ export interface components {
             verified: string[] | null;
             /** Script Policy */
             script_policy: string;
+        };
+        /** MergeResult */
+        MergeResult: {
+            into: components["schemas"]["SpeakerOut"];
+            /** Clips Moved */
+            clips_moved: number;
         };
         /** MomentClip */
         MomentClip: {
@@ -1172,6 +1247,14 @@ export interface components {
             /** Speaker Id */
             speaker_id: number;
         };
+        /** SpeakerMerge */
+        SpeakerMerge: {
+            /**
+             * Into Id
+             * @description the speaker this voice really is
+             */
+            into_id: number;
+        };
         /** SpeakerOut */
         SpeakerOut: {
             /** Id */
@@ -1180,6 +1263,54 @@ export interface components {
             key: string;
             /** Name */
             name: string | null;
+        };
+        /** SpeakerRename */
+        SpeakerRename: {
+            /**
+             * Name
+             * @description blank clears the name
+             */
+            name?: string | null;
+        };
+        /**
+         * SpeakerSummary
+         * @description A speaker with what their clips amount to.
+         */
+        SpeakerSummary: {
+            /** Id */
+            id: number;
+            /** Key */
+            key: string;
+            /** Name */
+            name: string | null;
+            /** Clips */
+            clips: number;
+            /**
+             * Confirmed
+             * @description clips whose speaker a person confirmed
+             */
+            confirmed: number;
+            /** Approved */
+            approved: number;
+            /**
+             * Eligible
+             * @description training-ready clips
+             */
+            eligible: number;
+            /** Laughing */
+            laughing: number;
+            /**
+             * Seconds
+             * @description audio in approved clips
+             */
+            seconds: number;
+            /** Recordings */
+            recordings: string[];
+            /**
+             * Sample Clip Id
+             * @description a clip to hear the voice in
+             */
+            sample_clip_id: number | null;
         };
         /** Suggestion */
         Suggestion: {
@@ -1436,6 +1567,12 @@ export interface operations {
                 project?: string | null;
                 status?: ("to_review" | "second_listen" | "draft" | "needs_correction" | "approved" | "rejected") | null;
                 has_suggestion?: boolean | null;
+                speaker_id?: number | null;
+                source_id?: number | null;
+                /** @description only training-ready (true) or not (false) */
+                eligible?: boolean | null;
+                /** @description words in the transcript */
+                text?: string | null;
                 limit?: number;
                 offset?: number;
             };
@@ -2143,6 +2280,116 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourceRightsResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_speakers_api_v1_speakers_get: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+                project?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeakerSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rename_speaker_api_v1_speakers__speaker_id__patch: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path: {
+                speaker_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpeakerRename"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeakerOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    merge_speaker_api_v1_speakers__speaker_id__merge_post: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path: {
+                speaker_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpeakerMerge"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeResult"];
                 };
             };
             /** @description Validation Error */

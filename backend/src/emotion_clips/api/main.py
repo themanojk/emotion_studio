@@ -19,7 +19,8 @@ from ..dataset.review import ReviewError
 from ..db.repo import TenantNotFoundError
 from ..services.clips import ClipNotFoundError, ForbiddenError, StaleRevisionError
 from ..services.moments import JobAlreadyRunningError, NothingToBuildError, QueueUnavailableError
-from . import library, moments, review
+from ..services.speakers import SpeakerNotFoundError
+from . import library, moments, review, speakers
 from .routes import router
 
 logger = logging.getLogger(__name__)
@@ -53,6 +54,7 @@ def create_app() -> FastAPI:
     statuses: list[tuple[type[Exception], int]] = [
         (TenantNotFoundError, 404),
         (ClipNotFoundError, 404),
+        (SpeakerNotFoundError, 404),
         (ForbiddenError, 403),
         (StaleRevisionError, 409),
         (ReviewError, 422),
@@ -69,6 +71,7 @@ def create_app() -> FastAPI:
     app.include_router(review.router)
     app.include_router(moments.router)
     app.include_router(library.router)
+    app.include_router(speakers.router)
     return app
 
 
