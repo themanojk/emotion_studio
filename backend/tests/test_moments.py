@@ -46,6 +46,7 @@ def test_scan_answer_listen_and_build(api, url, tmp_path, monkeypatch):
     built(url, tmp_path)  # talk.wav with clips cut at the marked moments 13.3 s and 41.5 s
     with session_scope(url) as s:
         src_id = s.scalar(select(Moment.source_id))
+    api.put(f"/api/v1/sources/{src_id}/rights", json={"status": "approved", "evidence_ref": "synthetic-test"})
     page = api.get(f"/api/v1/sources/{src_id}/moments").json()
     assert [m["at_s"] for m in page["moments"]] == [13.3, 41.5]
     assert all(m["clips"] for m in page["moments"]) and page["to_build"] == 0
@@ -119,6 +120,7 @@ def test_nothing_to_build_and_no_queue(api, url, tmp_path):
     built(url, tmp_path)
     with session_scope(url) as s:
         src_id = s.scalar(select(Moment.source_id))
+    api.put(f"/api/v1/sources/{src_id}/rights", json={"status": "approved", "evidence_ref": "synthetic-test"})
     r = api.post(f"/api/v1/sources/{src_id}/build")
     assert r.status_code == 422 and "no new yes answers" in r.json()["detail"]
 
@@ -129,7 +131,7 @@ def test_nothing_to_build_and_no_queue(api, url, tmp_path):
     r = api.post(f"/api/v1/sources/{src_id}/scan")
     assert r.status_code == 503 and "docker compose up -d redis" in r.json()["detail"]
     page = api.get(f"/api/v1/sources/{src_id}/moments").json()
-    assert page["runs"] == []  # nothing left "queued" forever
+    assert [run["status"] for run in page["runs"]] == ["failed"]  # nothing left queued forever
     assert api.get("/api/v1/sources/999/moments").status_code == 404
 
 
@@ -145,6 +147,7 @@ def test_a_build_started_by_the_app_keeps_its_moments(url, tmp_path, monkeypatch
     wav = make_wav(tmp_path / "talk.wav", seconds=3)
     with session_scope(url) as s:
         src, _ = add_source(s, wav, "default", tenant="littra")
+        src.rights_status = "approved"
         run = start_run(s, "build", src)
         run.params = {"moments": [1.5], "category": "laugh"}
         run_id = run.id

@@ -23,6 +23,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy import false as sa_false
 from sqlalchemy import true as sa_true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -116,6 +117,8 @@ class Project(Base):
     # collection rules section 7 asks a second, different listener for expressive clips; a project
     # owner may waive it (the exported rules then say so)
     require_second_listener: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa_true())
+    # Preserve the setting from deployed revision 0006; no automatic approval behavior is enabled here.
+    auto_approve: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     tenant: Mapped[Tenant] = relationship(back_populates="projects")
     sources: Mapped[list[Source]] = relationship(back_populates="project")
@@ -127,12 +130,27 @@ class Source(Base):
     __tablename__ = "sources"
     __table_args__ = (
         UniqueConstraint("project_id", "sha256"),
+        UniqueConstraint("project_id", "normalized_sha256", name="uq_sources_normalized"),
+        UniqueConstraint("project_id", "youtube_video_id", name="uq_sources_youtube"),
         UniqueConstraint("project_id", "seq", name="uq_sources_project_seq"),
     )
     id: Mapped[int] = mapped_column(primary_key=True)
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"))
     seq: Mapped[int] = mapped_column(Integer)  # 1, 2, 3 within the project: first half of "1-221"
     sha256: Mapped[str] = mapped_column(String(64), index=True)
+    normalized_sha256: Mapped[str | None] = mapped_column(String(64))
+    normalization_profile: Mapped[str | None] = mapped_column(String(60))
+    youtube_video_id: Mapped[str | None] = mapped_column(String(11))
+    upload_speakers: Mapped[list[Speaker]] = relationship(secondary="source_speakers")
+
+    @property
+    def upload_speaker_ids(self) -> list[int]:
+        return [speaker.id for speaker in self.upload_speakers]
+
+    @property
+    def upload_speaker_id(self) -> int | None:
+        return self.upload_speakers[0].id if len(self.upload_speakers) == 1 else None
+
     path: Mapped[str | None] = mapped_column(Text)  # where the original lives now (None: not on this machine)
     file_name: Mapped[str] = mapped_column(String(500))
     duration_s: Mapped[float | None] = mapped_column(Float)
@@ -163,6 +181,20 @@ class Source(Base):
     clips: Mapped[list[Clip]] = relationship(back_populates="source")
 
 
+class SourceVideo(Base):
+    """Every authorized YouTube origin, including alternate IDs with identical decoded audio."""
+
+    __tablename__ = "source_videos"
+    __table_args__ = (UniqueConstraint("project_id", "video_id", name="uq_source_videos_identity"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"))
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
+    video_id: Mapped[str] = mapped_column(String(11))
+    evidence_ref: Mapped[str] = mapped_column(Text)
+    authorized_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class Speaker(Base):
     """A voice, consistent across files of a project. Fingerprints live in data/speakers/."""
 
@@ -174,6 +206,14 @@ class Speaker(Base):
     name: Mapped[str | None] = mapped_column(String(200))  # "Anita"
     merged_into_id: Mapped[int | None] = mapped_column(ForeignKey("speakers.id"))  # FR-27
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SourceSpeaker(Base):
+    """Speakers declared by the uploader as participants, not per-clip confirmations."""
+
+    __tablename__ = "source_speakers"
+    source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"), primary_key=True)
+    speaker_id: Mapped[int] = mapped_column(ForeignKey("speakers.id"), primary_key=True)
 
 
 class Category(Base):
@@ -222,6 +262,8 @@ class Moment(Base):
         Index("ix_moments_queue", "decision", "category"),
     )
     id: Mapped[int] = mapped_column(primary_key=True)
+    snippet_uri: Mapped[str | None] = mapped_column(Text)
+    snippet_key: Mapped[str | None] = mapped_column(String(120))
     source_id: Mapped[int] = mapped_column(ForeignKey("sources.id"))
     category: Mapped[str] = mapped_column(ForeignKey("categories.name"))
     run_id: Mapped[int | None] = mapped_column(ForeignKey("runs.id"))
@@ -301,6 +343,7 @@ class Clip(Base):
     transformations: Mapped[list[Any]] = mapped_column(JSONType, default=list)
     # speaker: proposed by the pipeline, exported only once a reviewer confirms it
     speaker_id: Mapped[int | None] = mapped_column(ForeignKey("speakers.id"))
+    spot_check: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
     speaker_status: Mapped[str] = mapped_column(String(20), default="unreviewed")
     speaker_reviewer_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     # language and transcript

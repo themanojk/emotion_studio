@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from ..core.categories import Category, event_categories
 from ..core.errors import UserError
+from ..core.media import local_media, signed_url, store_file
 from ..core.settings import get_settings
 from ..db import session_scope
 from ..db.models import (
@@ -161,6 +162,23 @@ def decide(s: Session, moment: Moment, user: User | None, decision: str) -> Mome
     return moment
 
 
+def snippet_playback(s: Session, moment: Moment) -> str:
+    """Cache the context snippet privately and issue a fresh playback URL."""
+    from tempfile import TemporaryDirectory
+
+    src = s.get_one(Source, moment.source_id)
+    key = f"snippet-v1:{src.sha256}:{moment.start_ms}:{moment.end_ms}:{_peak_ms(moment)}"
+    if moment.snippet_key == key and moment.snippet_uri:
+        return signed_url(moment.snippet_uri)
+    with TemporaryDirectory() as folder:
+        path = Path(folder) / "snippet.wav"
+        path.write_bytes(snippet_wav(s, moment))
+        uri = store_file(path, f"tenants/{src.project.tenant_id}/projects/{src.project_id}/snippets")
+    moment.snippet_uri, moment.snippet_key = uri, key
+    s.flush()
+    return signed_url(uri)
+
+
 def snippet_wav(s: Session, moment: Moment) -> bytes:
     """The moment with a few seconds around it, as a 16 kHz mono WAV."""
     import soundfile as sf
@@ -173,11 +191,11 @@ def snippet_wav(s: Session, moment: Moment) -> bytes:
     if cached.is_file():
         y, sr = sf.read(str(cached), start=int(a * SNIPPET_SR), stop=int(b * SNIPPET_SR), dtype="float32")
     else:
-        if not src.path or not Path(src.path).is_file():
+        if not src.path or not local_media(src.path).is_file():
             raise ClipNotFoundError(f"the audio of {src.file_name} is not on this machine")
-        import librosa
+        from ..pipeline.identity import snippet_bytes
 
-        y, sr = librosa.load(src.path, sr=SNIPPET_SR, mono=True, offset=a, duration=b - a)
+        return snippet_bytes(local_media(src.path), a, b)
     buf = io.BytesIO()
     sf.write(buf, y, sr, format="WAV", subtype="PCM_16")
     return buf.getvalue()
@@ -233,11 +251,13 @@ def _queue(s: Session, src: Source, kind: str, params: dict[str, Any], enqueue: 
     run.status = QUEUED
     run.progress = {"step": "waiting for a worker", "pct": 0}
     s.flush()
+    s.commit()  # the worker must be able to read the source/run before Redis delivers it
     try:
         enqueue(kind, run.id)
     except Exception as e:
         logger.exception("Could not queue %s run %s", kind, run.id)
         finish_run(run, f"queue unavailable: {e}")
+        s.commit()  # retain the failure even when the request returns 503
         raise QueueUnavailableError(
             "the job queue is not reachable: start Redis with `docker compose up -d redis`"
         ) from e
@@ -245,11 +265,22 @@ def _queue(s: Session, src: Source, kind: str, params: dict[str, Any], enqueue: 
     return run
 
 
+def require_source_permission(src: Source) -> None:
+    """Processing requires an unexpired approval; historical pending media is not auto-approved."""
+    from datetime import date
+
+    if src.rights_status != "approved" or (
+        src.rights_expiry and src.rights_expiry < date.today().isoformat()
+    ):
+        raise UserError("Approve the recording's unexpired rights before processing")
+
+
 def start_scan(s: Session, tenant: Tenant, source_id: int, user: User | None, enqueue: Enqueue) -> Run:
     """Queue a scan: score the recording once and list the moments worth a listen."""
     require_writer(user)
     src = get_source(s, tenant, source_id)
-    if not src.path or not Path(src.path).is_file():
+    require_source_permission(src)
+    if not src.path or not local_media(src.path).is_file():
         raise ClipNotFoundError(f"the audio of {src.file_name} is not on this machine")
     cat = default_category()
     params = {"category": cat.name, "threshold": cat.threshold, "by": user.handle if user else None}
@@ -274,7 +305,8 @@ def start_build(s: Session, tenant: Tenant, source_id: int, user: User | None, e
     """Queue a build of clips from the yes answers that have no clip yet."""
     require_writer(user)
     src = get_source(s, tenant, source_id)
-    if not src.path or not Path(src.path).is_file():
+    require_source_permission(src)
+    if not src.path or not local_media(src.path).is_file():
         raise ClipNotFoundError(f"the audio of {src.file_name} is not on this machine")
     cat = default_category().name
     todo = to_build(s, src, cat)
@@ -325,6 +357,7 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
         def reporter(step: str, pct: int | None = None) -> None:
             report(step, pct)
 
+        require_source_permission(src)
         yield run, src, reporter
     except Exception as e:
         logger.exception("%s run %s failed", kind, run_id)
@@ -421,7 +454,7 @@ def _scores(src: Source, report: Callable[[str, int | None], None]) -> dict[str,
 
     report("reading the audio", 2)
     assert src.path
-    y, sr = load_audio(Path(src.path))
+    y, sr = load_audio(local_media(src.path))
     d.mkdir(parents=True, exist_ok=True)
     sf.write(d / "audio16k.wav", resample(y, sr, SNIPPET_SR), SNIPPET_SR, subtype="PCM_16")
     report("loading the sound model", 5)
@@ -510,12 +543,13 @@ def run_build(run_id: int) -> None:
             project_name, tenant_slug = project.name, tenant.slug
         at = ",".join(f"{float(t):.2f}" for t in run.params.get("moments", []))
         argv = [
-            "--input", str(src.path),
+            "--input", str(local_media(src.path)) if src.path else "",
             "--at", at,
             "--out", str(get_settings().data / "build"),
             "--project", project_name,
             "--tenant", tenant_slug,
             "--run-id", str(run_id),
+            "--permission",
         ]  # fmt: skip
         if run.params.get("by"):
             argv += ["--reviewer", str(run.params["by"])]

@@ -117,3 +117,14 @@ login exists, the CLI and API act for `EMOTION_CLIPS_DEFAULT_TENANT` (default `l
 - `panns_inference` fetches files with `wget`; the pipeline downloads them itself to `~/panns_data`.
 - pyannote on a whole long file is slow on a Mac CPU; only ±45 s around each moment is diarized,
   and diarization is skipped with `--num-speakers 1`.
+
+## Private GCS media and YouTube imports
+
+Media now defaults to the private `voice-emotion` GCS bucket, using Application Default
+Credentials and short-lived signed playback URLs. The Library accepts authorized YouTube URLs
+with permission evidence and reuses canonical video IDs and identical decoded audio. Local
+uploads and CLI ingestion also require permission. Use `EMOTION_CLIPS_MEDIA_STORAGE=local`
+only for explicit offline development. Apply database migrations before starting the updated app.
+
+See [media storage setup and rollout](docs/media-storage.md) for ADC/IAM/CORS, existing-asset
+backfill, concurrency behavior, clip identity, Chromaprint evaluation and deployment blockers.

@@ -2,7 +2,8 @@
 # (Docker on macOS can't use the Apple GPU); Postgres and Redis run in Docker.
 
 SHELL := /bin/bash
-UV := uv --directory backend run
+# Pass .env to native processes so Google ADC sees its standard credential variable.
+UV := uv --directory backend run $(if $(wildcard .env),--env-file "$(CURDIR)/.env")
 PNPM := cd frontend && corepack pnpm
 WORKER := $(UV) dramatiq emotion_clips.worker.tasks --processes 1 --threads 1
 

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, File, Form, Header, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse, Response
 
 from ..db.models import Export
 from ..db.repo import get_tenant
@@ -27,6 +27,7 @@ from .schemas import (
     SourceRightsEdit,
     SourceRightsResult,
     UploadResult,
+    YouTubeImport,
 )
 
 router = APIRouter(prefix="/api/v1")
@@ -43,6 +44,11 @@ def upload_source(
         bool, Form(description="the uploader confirms the recording may be used for TTS training")
     ] = False,
     evidence_ref: Annotated[str | None, Form(description="permission record reference")] = None,
+    youtube_video_id: Annotated[
+        str | None, Form(max_length=2048, description="original YouTube video ID or URL")
+    ] = None,
+    speaker_ids: Annotated[list[int] | None, Form(description="existing speakers in this project")] = None,
+    speaker_names: Annotated[list[str] | None, Form(description="new participant names")] = None,
     x_user: UserHandle = None,
     tenant: str | None = None,
 ) -> UploadResult:
@@ -50,12 +56,43 @@ def upload_source(
     t = get_tenant(s, tenant)
     user = clip_svc.resolve_user(s, t, x_user)
     src, created = svc.save_upload(
-        s, t, user, file.filename or "recording", file.file, None, permission, evidence_ref
+        s,
+        t,
+        user,
+        file.filename or "recording",
+        file.file,
+        None,
+        permission,
+        evidence_ref,
+        youtube_video_id,
+        speaker_ids,
+        speaker_names,
     )
     scan = None
     if created:  # the same audio again keeps its moments and answers; scan it from its page
         # a scan that can't be queued (no Redis) shows as failed on the recording's page, with
         # what to start; the upload itself still counts
+        with contextlib.suppress(moment_svc.QueueUnavailableError):
+            scan = moment_svc.start_scan(s, t, src.id, user, enqueue)
+    return UploadResult(
+        source=SourceOut.model_validate(src), created=created, scan=run_out(scan) if scan else None
+    )
+
+
+@router.post("/sources/youtube", response_model=UploadResult, status_code=201, tags=["sources"])
+def import_youtube(
+    body: YouTubeImport,
+    s: SessionDep,
+    enqueue: EnqueueDep,
+    x_user: UserHandle = None,
+    tenant: str | None = None,
+) -> UploadResult:
+    """Import one authorized YouTube recording, reusing canonical IDs and exact decoded audio."""
+    t = get_tenant(s, tenant)
+    user = clip_svc.resolve_user(s, t, x_user)
+    src, created = svc.import_youtube(s, t, user, body.url, body.permission, body.evidence_ref)
+    scan = None
+    if created:
         with contextlib.suppress(moment_svc.QueueUnavailableError):
             scan = moment_svc.start_scan(s, t, src.id, user, enqueue)
     return UploadResult(
@@ -96,10 +133,14 @@ def create_export(
     return _export(svc.create_export(s, t, user, body.scope))
 
 
-@router.get("/exports/{export_id}/download", response_class=FileResponse, tags=["exports"])
-def download_export(export_id: int, s: SessionDep, tenant: str | None = None) -> FileResponse:
+@router.get("/exports/{export_id}/download", response_class=Response, tags=["exports"])
+def download_export(export_id: int, s: SessionDep, tenant: str | None = None) -> Response:
     """The export as one ZIP."""
-    z = svc.zip_path(s, get_tenant(s, tenant), export_id)
+    t = get_tenant(s, tenant)
+    remote = svc.export_playback(s, t, export_id)
+    if remote:
+        return RedirectResponse(remote, headers={"Cache-Control": "no-store"})
+    z = svc.zip_path(s, t, export_id)
     return FileResponse(z, media_type="application/zip", filename=z.name)
 
 

@@ -8,17 +8,21 @@ import re
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import BinaryIO
+from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..core.errors import UserError
+from ..core.media import store_file
 from ..core.settings import get_settings
 from ..dataset.package import SCOPES, export_package, project_clips
-from ..db.models import Export, Project, Source, Tenant, User
-from ..db.repo import add_source, file_sha256, get_project
+from ..db.models import Export, Project, Source, SourceVideo, Speaker, Tenant, User
+from ..db.repo import add_source, file_sha256, get_project, lock_project
 from ..pipeline.audio import AUDIO_EXTS
+from ..pipeline.identity import NORMALIZATION, download_youtube, normalized_sha256, youtube_id
 from .clips import ClipNotFoundError, ForbiddenError, apply_source_rights, require_writer
 
 logger = logging.getLogger(__name__)
@@ -28,6 +32,45 @@ SAFE = re.compile(r"[^A-Za-z0-9._ -]+")
 
 class UploadError(UserError):
     pass
+
+
+class DuplicateUploadError(UserError):
+    """The project already contains this video or exact recording."""
+
+
+def _upload_speaker(
+    s: Session, proj: Project, speaker_id: int | None, speaker_name: str | None
+) -> Speaker | None:
+    name = (speaker_name or "").strip()
+    if speaker_id is not None and name:
+        raise UploadError("Choose an existing speaker or enter a new name, not both")
+    if speaker_id is not None:
+        speaker = s.scalar(select(Speaker).where(Speaker.id == speaker_id, Speaker.project_id == proj.id))
+        if speaker is None or speaker.merged_into_id is not None:
+            raise UploadError("Choose an active speaker from this project")
+        return speaker
+    if not name:
+        return None
+    if len(name) > 200:
+        raise UploadError("Speaker name must be at most 200 characters")
+    for speaker in s.scalars(
+        select(Speaker).where(Speaker.project_id == proj.id, Speaker.merged_into_id.is_(None))
+    ):
+        if speaker.name and speaker.name.casefold() == name.casefold():
+            return speaker
+    speaker = Speaker(project_id=proj.id, key=f"upload_{uuid4().hex}", name=name)
+    s.add(speaker)
+    s.flush()
+    return speaker
+
+
+def _video_source(s: Session, proj: Project, video_id: str) -> Source | None:
+    origin = s.scalar(
+        select(SourceVideo).where(SourceVideo.project_id == proj.id, SourceVideo.video_id == video_id)
+    )
+    if origin:
+        return s.get_one(Source, origin.source_id)
+    return s.scalar(select(Source).where(Source.project_id == proj.id, Source.youtube_video_id == video_id))
 
 
 def _safe_name(name: str) -> str:
@@ -44,34 +87,143 @@ def save_upload(
     project: str | None = None,
     permission: bool = False,
     evidence_ref: str | None = None,
+    youtube_video_id: str | None = None,
+    speaker_ids: list[int] | None = None,
+    speaker_names: list[str] | None = None,
 ) -> tuple[Source, bool]:
-    """Copy an uploaded recording into <data>/sources/ and register it. The same audio uploaded
-    again is recognised by its hash and not added twice. Returns (source, created)."""
+    """Ingest authorized audio with optional video identity and a speaker declarations."""
     require_writer(user)
     name = _safe_name(file_name)
     if Path(name).suffix.lower() not in AUDIO_EXTS:
         raise UploadError(f"{name}: not an audio file ({', '.join(sorted(AUDIO_EXTS))})")
+    if not permission:
+        raise UploadError("Confirm permission to ingest this recording for TTS training")
+    video_id = youtube_id(youtube_video_id) if youtube_video_id else None
+    if video_id and not (evidence_ref or "").strip():
+        raise UploadError("YouTube audio requires an authorization evidence reference")
+    proj = get_project(s, project or "default", tenant.slug)
+    lock_project(s, proj.id)
+    if video_id and (existing := _video_source(s, proj, video_id)):
+        raise DuplicateUploadError(f"This YouTube video has already been uploaded (recording #{existing.id})")
+    declared = [_upload_speaker(s, proj, speaker_id, None) for speaker_id in (speaker_ids or [])]
+    declared += [_upload_speaker(s, proj, None, name) for name in (speaker_names or [])]
+    speakers = list({speaker.id: speaker for speaker in declared if speaker is not None}.values())
     folder = get_settings().data / "sources"
     folder.mkdir(parents=True, exist_ok=True)
-    tmp = folder / f".upload-{datetime.now(UTC):%Y%m%d%H%M%S%f}-{name}"
-    try:
-        with tmp.open("wb") as f:
-            shutil.copyfileobj(stream, f, length=1 << 20)
-        if tmp.stat().st_size == 0:
+    with TemporaryDirectory(dir=folder) as temporary:
+        tmp = Path(temporary) / name
+        size = 0
+        with tmp.open("wb") as out:
+            while chunk := stream.read(1 << 20):
+                size += len(chunk)
+                if size > get_settings().upload_max_bytes:
+                    raise UploadError("Recording exceeds the configured upload size limit")
+                out.write(chunk)
+        if not size:
             raise UploadError(f"{name} is empty")
-        dest = folder / name
-        if dest.exists() and file_sha256(dest) != file_sha256(tmp):
-            dest = folder / f"{dest.stem}-{datetime.now(UTC):%Y%m%d-%H%M%S}{dest.suffix}"
-        tmp.replace(dest)
-    finally:
-        tmp.unlink(missing_ok=True)
-    proj = get_project(s, project or "default", tenant.slug)
-    src, created = add_source(s, dest, proj.name, tenant=tenant.slug)
-    if permission and src.rights_status != "approved":
-        # the uploader confirms, for this recording, that it may be used for TTS training
+        src, created = _register_media(
+            s, tenant, user, proj, tmp, name, evidence_ref, video_id, reject_duplicates=True
+        )
+        if speakers:
+            src.upload_speakers = speakers
+            src.num_speakers = len(speakers)
+            s.flush()
+        return src, created
+
+
+def _register_media(
+    s: Session,
+    tenant: Tenant,
+    user: User | None,
+    proj: Project,
+    path: Path,
+    name: str,
+    evidence_ref: str | None,
+    video_id: str | None = None,
+    reject_duplicates: bool = False,
+) -> tuple[Source, bool]:
+    digest = normalized_sha256(path)
+    src = s.scalar(select(Source).where(Source.project_id == proj.id, Source.normalized_sha256 == digest))
+    if src is not None and reject_duplicates:
+        raise DuplicateUploadError(f"This audio has already been uploaded (recording #{src.id})")
+    created = False
+    if src is None:
+        # A full byte hash in the local cache name prevents same-name concurrent uploads clobbering audio.
+        dest = get_settings().data / "sources" / f"{file_sha256(path)}{path.suffix.lower()}"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if not dest.exists():
+            from tempfile import NamedTemporaryFile
+
+            with NamedTemporaryFile(dir=dest.parent, delete=False) as cached:
+                staging = Path(cached.name)
+            try:
+                shutil.copyfile(path, staging)
+                staging.replace(dest)
+            finally:
+                staging.unlink(missing_ok=True)
+        src, created = add_source(s, dest, proj.name, tenant=tenant.slug)
+        if not created and reject_duplicates:
+            raise DuplicateUploadError(f"This audio has already been uploaded (recording #{src.id})")
+        src.normalized_sha256, src.normalization_profile = digest, NORMALIZATION
+        if created:
+            src.file_name = name
+            src.youtube_video_id = video_id
+            src.licence_note = "authorized YouTube recording" if video_id else "authorized recording"
+        src.path = store_file(dest, f"tenants/{tenant.id}/projects/{proj.id}/raw", original_name=name)
+    if created:
         apply_source_rights(s, tenant, src, user, "approved", evidence_ref or None, None, None)
-    logger.info("Upload %s -> source #%s (%s)", name, src.id, "new" if created else "already known")
+    # A duplicate must never silently overwrite a person's rejection or previously recorded rights.
+    if video_id:
+        if src.youtube_video_id is None:
+            src.youtube_video_id = video_id
+        s.add(
+            SourceVideo(
+                project_id=proj.id,
+                source_id=src.id,
+                video_id=video_id,
+                evidence_ref=evidence_ref or "",
+                authorized_by_id=user.id if user else None,
+            )
+        )
+    s.flush()
     return src, created
+
+
+def import_youtube(
+    s: Session,
+    tenant: Tenant,
+    user: User | None,
+    url: str,
+    permission: bool,
+    evidence_ref: str,
+    project: str | None = None,
+) -> tuple[Source, bool]:
+    """Authorize, claim video identity before download, then reuse exact audio and provenance."""
+    require_writer(user)
+    if not permission or not evidence_ref.strip():
+        raise UploadError("YouTube ingestion requires permission and an authorization evidence reference")
+    video_id = youtube_id(url)
+    proj = get_project(s, project or "default", tenant.slug)
+    lock_project(s, proj.id)
+    existing = _video_source(s, proj, video_id)
+    if existing:
+        return existing, False
+    # Hold the database lock through the download and registration. A crashed request rolls back
+    # its claim; a simultaneous request waits and then reuses the committed source without download.
+    folder = get_settings().data / "sources"
+    folder.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=folder) as temporary:
+        path = download_youtube(video_id, Path(temporary))
+        return _register_media(
+            s,
+            tenant,
+            user,
+            proj,
+            path,
+            f"{video_id}{path.suffix}",
+            evidence_ref.strip(),
+            video_id,
+        )
 
 
 def scope_counts(s: Session, tenant: Tenant, project: str | None = None) -> dict[str, int]:
@@ -128,7 +280,22 @@ def create_export(
     exp = s.scalar(select(Export).where(Export.path == str(out.resolve())).order_by(Export.id.desc()))
     if exp is None:
         raise UserError("the export was written but not recorded")
+    if get_settings().media_storage == "gcs":
+        zipped = out.parent / f"{out.name}.zip"
+        exp.summary = {**exp.summary, "gcs_uri": store_file(zipped, f"tenants/{tenant.id}/exports")}
+        s.flush()
     return exp
+
+
+def export_playback(s: Session, tenant: Tenant, export_id: int) -> str | None:
+    """Sign a persisted export only after checking tenant ownership."""
+    from ..core.media import signed_url
+
+    exp = next((e for e in list_exports(s, tenant) if e.id == export_id), None)
+    if exp is None:
+        raise ClipNotFoundError(f"export {export_id} not found")
+    value = exp.summary.get("gcs_uri")
+    return signed_url(str(value)) if value else None
 
 
 def zip_path(s: Session, tenant: Tenant, export_id: int) -> Path:

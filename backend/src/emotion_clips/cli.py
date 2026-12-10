@@ -43,6 +43,10 @@ def parse_args(argv=None):
         prog="emotion-clips build", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     g = p.add_argument_group("input / output")
+    g.add_argument(
+        "--permission", action="store_true", help="confirm authorization to process for TTS training"
+    )
+    g.add_argument("--evidence-ref", help="permission record reference")
     g.add_argument("--input", required=True, help="An audio file, or a folder of them (searched recursively)")
     g.add_argument("--no-recursive", action="store_true", help="Only the top level of --input")
     g.add_argument("--out", default="data/build", help="Output folder (default data/build)")
@@ -168,6 +172,8 @@ def parse_args(argv=None):
 
 def build_main(argv=None) -> None:
     args = parse_args(argv)
+    if not args.permission:
+        raise SystemExit("Confirm authorized media with --permission before processing")
     random.seed(args.seed)
     args.language = args.language.lower()
     asr_mod.LANGUAGE = None if args.language == "auto" else args.language
@@ -293,13 +299,35 @@ class DBHook:
             return
         from .db import Run, session_scope
         from .db.ingest import record_marks
-        from .db.repo import add_source, start_run
+        from .db.repo import acting_user, get_tenant, start_run
+        from .services.library import save_upload
 
         params = {k: v for k, v in vars(self.args).items() if k not in ("hf_token",)}
         with session_scope() as s:
-            src, _ = add_source(
-                s, path, self.args.project, self.args.licence, self.args.num_speakers, self.args.tenant
-            )
+            tenant = get_tenant(s, self.args.tenant)
+            run = s.get(Run, self.args.run_id) if self.args.run_id else None
+            if run is not None:
+                from .db.models import Source
+                from .services.moments import require_source_permission
+
+                src = s.get_one(Source, run.source_id)
+                if src.project.tenant_id != tenant.id:
+                    raise ValueError("Run belongs to another tenant")
+                require_source_permission(src)
+            else:
+                with path.open("rb") as stream:
+                    src, created = save_upload(
+                        s,
+                        tenant,
+                        acting_user(s, tenant),
+                        path.name,
+                        stream,
+                        self.args.project,
+                        self.args.permission,
+                        self.args.evidence_ref,
+                    )
+                if created:
+                    src.licence_note, src.num_speakers = self.args.licence, self.args.num_speakers
             models = {
                 "asr": self.args.asr,
                 "vosk_model": self.args.vosk_model,

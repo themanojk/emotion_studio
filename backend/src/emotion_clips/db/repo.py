@@ -7,7 +7,7 @@ import json
 import logging
 from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from .. import __version__
@@ -52,12 +52,17 @@ def acting_user(s: Session, tenant: Tenant) -> User | None:
 
 def get_project(s: Session, name: str = DEFAULT_PROJECT, tenant: str | None = None) -> Project:
     t = get_tenant(s, tenant)
-    p = s.scalar(select(Project).where(Project.tenant_id == t.id, Project.name == name))
+    query = select(Project).where(Project.tenant_id == t.id, Project.name == name)
+    p = s.scalar(query)
     if p is None:
-        p = Project(tenant=t, name=name)
-        s.add(p)
-        s.flush()
-        logger.info("Created project '%s' in tenant '%s'", name, t.slug)
+        # Serialize creation only; existing-project reads must not wait behind a long import.
+        s.execute(update(Tenant).where(Tenant.id == t.id).values(name=Tenant.name))
+        p = s.scalar(query)
+        if p is None:
+            p = Project(tenant=t, name=name)
+            s.add(p)
+            s.flush()
+            logger.info("Created project '%s' in tenant '%s'", name, t.slug)
     return p
 
 
@@ -113,6 +118,11 @@ def probe(path: Path) -> dict:
         return {}
 
 
+def lock_project(s: Session, project_id: int) -> None:
+    """Serialize source/clip allocation for a project until commit or rollback."""
+    s.execute(update(Project).where(Project.id == project_id).values(name=Project.name))
+
+
 def next_source_seq(s: Session, project_id: int) -> int:
     return (s.scalar(select(func.max(Source.seq)).where(Source.project_id == project_id)) or 0) + 1
 
@@ -130,11 +140,13 @@ def add_source(
     path = Path(path).expanduser().resolve()
     digest = file_sha256(path)
     proj = get_project(s, project, tenant)
+    lock_project(s, proj.id)
     src = s.scalar(select(Source).where(Source.project_id == proj.id, Source.sha256 == digest))
     if src is not None:
         if src.path != str(path):
             logger.info("Source #%s seen at a new path: %s", src.id, path)
-        src.path = str(path)
+        if not (src.path or "").startswith("gs://"):
+            src.path = str(path)
         return src, False
     src = Source(
         project=proj,

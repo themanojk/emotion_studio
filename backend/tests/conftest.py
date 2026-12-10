@@ -18,6 +18,7 @@ from emotion_clips.db.repo import seed, sync_categories
 @pytest.fixture(autouse=True)
 def data_dir(tmp_path, monkeypatch):
     """Every test writes clips, logs and packages into its own data folder, never the repo's."""
+    monkeypatch.setenv("EMOTION_CLIPS_MEDIA_STORAGE", "local")
     d = tmp_path / "data"
     monkeypatch.setenv("EMOTION_CLIPS_DATA_DIR", str(d))
     # and never the real database from .env: a test that uses the default gets a throwaway one
