@@ -1,6 +1,7 @@
-# Local database for Emotion Clip Studio. Listens on 127.0.0.1 only.
-#   docker compose up -d db        (or: scripts/run.sh db-up)
-# Data lives in the named volume "pgdata", so it survives container restarts and upgrades.
+# Postgres and Redis for Emotion Clip Studio. Both listen on 127.0.0.1 only.
+#   make up      (docker compose up -d --wait)
+# Data lives in named volumes, so it survives container restarts and upgrades.
+# The API, workers and frontend run natively on the Mac (see docs/architecture.md).
 services:
   db:
     image: postgres:17-alpine
@@ -20,5 +21,21 @@ services:
       timeout: 3s
       retries: 30
 
+  redis:
+    image: redis:7-alpine
+    container_name: emotion-clips-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6380}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
 volumes:
   pgdata:
+  redisdata:

@@ -1,0 +1,107 @@
+[project]
+name = "emotion-clips"
+version = "0.2.0"
+description = "Emotion Clip Studio backend: find emotional moments in Hindi recordings and build tagged TTS clips."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "sqlalchemy>=2.0.36",
+    "alembic>=1.14",
+    "psycopg[binary]>=3.2",
+    "dramatiq[redis]>=1.17",
+    "pyyaml>=6",
+    "numpy>=1.26",
+    "scipy>=1.13",
+    "soundfile>=0.12",
+    "flask>=3.0",            # legacy_app only; removed once the React app covers its flow
+]
+
+[project.optional-dependencies]
+# The models. Heavy (torch); installed on the Mac with `make setup`, skipped in CI.
+ml = [
+    "librosa>=0.10",
+    "torch>=2.4",
+    "torchlibrosa>=0.1",
+    "matplotlib>=3.8",                                   # imported by panns-inference
+    "panns-inference==0.1.1",
+    "speechbrain>=1.0",
+    "scikit-learn>=1.5",
+    "pyannote.audio>=4.0",
+    "vosk>=0.3.42,<0.3.45; sys_platform == 'darwin'",    # 0.3.45 has no macOS wheel
+    "vosk>=0.3.42; sys_platform != 'darwin'",
+    "faster-whisper>=1.0",
+]
+
+[project.scripts]
+emotion-clips = "emotion_clips.cli:entry"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-cov>=6",
+    "httpx>=0.27",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "types-pyyaml",
+    "pre-commit>=4",
+]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/emotion_clips"]
+
+# ------------------------------------------------------------------ ruff
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["src", "tests"]
+extend-exclude = ["src/emotion_clips/db/migrations/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "N", "RUF", "PTH", "ANN"]
+ignore = [
+    "ANN401",   # Any is sometimes the honest type at library edges
+    "RUF001", "RUF002", "RUF003",   # Hindi / Devanagari text in strings and comments is intended
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Ported prototype code: brought up to the full rule set module by module (see CONTRIBUTING.md).
+"src/emotion_clips/pipeline/**" = ["E741", "ANN", "PTH", "N806", "N803", "B", "SIM", "E501", "RUF005", "RUF015", "E731"]
+"src/emotion_clips/legacy_app/**" = ["N802", "ANN", "PTH", "B", "SIM", "E501", "RUF005", "N806", "E741"]
+"src/emotion_clips/cli.py" = ["ANN", "PTH", "B", "SIM", "E501"]
+"src/emotion_clips/db/ingest.py" = ["E501"]
+"tests/**" = ["ANN", "PTH", "E501", "N806", "B"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+# ------------------------------------------------------------------ mypy
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+packages = ["emotion_clips"]
+plugins = ["pydantic.mypy"]
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+# Ported prototype code and the legacy Flask app: not strict yet (tracked in CONTRIBUTING.md).
+module = ["emotion_clips.pipeline.*", "emotion_clips.legacy_app.*", "emotion_clips.cli", "emotion_clips.manage",
+          "emotion_clips.db.ingest", "emotion_clips.db.repo"]
+ignore_errors = true
+
+[[tool.mypy.overrides]]
+module = ["panns_inference.*", "vosk.*", "speechbrain.*", "pyannote.*", "faster_whisper.*", "librosa.*",
+          "soundfile.*", "scipy.*", "sklearn.*", "dramatiq.*", "torch.*"]
+ignore_missing_imports = true
+
+# ------------------------------------------------------------------ pytest
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

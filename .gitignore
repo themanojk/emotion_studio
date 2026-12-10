@@ -1,7 +1,19 @@
+# Python
 .venv/
 __pycache__/
 *.pyc
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+
+# Node
+node_modules/
+frontend/dist/
+frontend/openapi.json
+
+# Local
 .env
 data/
-*.egg-info/
 .DS_Store

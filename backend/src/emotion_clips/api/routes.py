@@ -1,0 +1,43 @@
+"""Routes for /api/v1. Each group grows into its own module as it gains endpoints."""
+
+from __future__ import annotations
+
+import logging
+
+from fastapi import APIRouter
+from sqlalchemy import select, text
+
+from .. import __version__
+from ..db import Project, Source
+from ..db.repo import dataset_summary, get_tenant
+from .deps import SessionDep
+from .schemas import DatasetStats, Health, SourceOut
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/v1")
+
+
+@router.get("/health", response_model=Health, tags=["system"])
+def health(s: SessionDep) -> Health:
+    """Liveness plus a database round trip."""
+    try:
+        s.execute(text("SELECT 1"))
+        db_ok = True
+    except Exception:
+        logger.exception("Health check: database unreachable")
+        db_ok = False
+    return Health(status="ok" if db_ok else "degraded", database=db_ok, version=__version__)
+
+
+@router.get("/stats", response_model=DatasetStats, tags=["dataset"])
+def stats(s: SessionDep, project: str | None = None, tenant: str | None = None) -> DatasetStats:
+    """Kept clips and minutes per emotion and speaker, and moments per decision."""
+    return DatasetStats.model_validate(dataset_summary(s, project, tenant))
+
+
+@router.get("/sources", response_model=list[SourceOut], tags=["sources"])
+def list_sources(s: SessionDep, tenant: str | None = None) -> list[SourceOut]:
+    """Recordings of the tenant, newest first."""
+    t = get_tenant(s, tenant)
+    rows = s.scalars(select(Source).join(Project).where(Project.tenant_id == t.id).order_by(Source.id.desc()))
+    return [SourceOut.model_validate(r) for r in rows]
