@@ -36,6 +36,7 @@ def test_queue_order_and_filters(client, ids):
     without = client.get("/api/v1/clips", params={"has_suggestion": False}).json()
     assert [c["display_number"] for c in without["items"]] == ["1-3"]
     assert client.get("/api/v1/clips", params={"status": "approved"}).json()["total"] == 0
+    assert client.get("/api/v1/clips", params={"status": "to_review"}).json()["total"] == 3
     paged = client.get("/api/v1/clips", params={"limit": 1, "offset": 1}).json()
     assert paged["total"] == 3 and [c["display_number"] for c in paged["items"]] == ["1-2"]
     assert client.get("/api/v1/clips", params={"tenant": "demo"}).json()["total"] == 0
@@ -116,6 +117,9 @@ def test_each_edit(client, ids, url):
         and rec["split"] == "train"
         and rec["review"]["reviewer"] == "rev-mk"
     )
+    # an approved clip leaves the "to review" queue
+    todo = client.get("/api/v1/clips", params={"status": "to_review"}).json()["items"]
+    assert "1-1" not in [c["display_number"] for c in todo]
 
 
 def test_stale_revision_is_409(client, ids):

@@ -47,6 +47,10 @@ class StaleRevisionError(UserError):
     """The clip changed since the client loaded it."""
 
 
+# the queue's pseudo-status for clips that still need a listener
+TO_REVIEW = "to_review"
+
+
 @dataclass(frozen=True)
 class QueueFilter:
     project: str | None = None
@@ -86,7 +90,9 @@ def _queue_query(tenant: Tenant, f: QueueFilter) -> Select[Clip]:
     )
     if f.project:
         q = q.where(Project.name == f.project)
-    if f.status:
+    if f.status == TO_REVIEW:
+        q = q.where(Clip.review_status.in_(("draft", "needs_correction")))
+    elif f.status:
         q = q.where(Clip.review_status == f.status)
     return q
 

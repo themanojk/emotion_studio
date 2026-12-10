@@ -915,7 +915,7 @@ export interface operations {
             query?: {
                 tenant?: string | null;
                 project?: string | null;
-                status?: ("draft" | "needs_correction" | "approved" | "rejected") | null;
+                status?: ("to_review" | "draft" | "needs_correction" | "approved" | "rejected") | null;
                 has_suggestion?: boolean | null;
                 limit?: number;
                 offset?: number;
@@ -951,7 +951,7 @@ export interface operations {
             query?: {
                 tenant?: string | null;
                 project?: string | null;
-                status?: ("draft" | "needs_correction" | "approved" | "rejected") | null;
+                status?: ("to_review" | "draft" | "needs_correction" | "approved" | "rejected") | null;
                 has_suggestion?: boolean | null;
             };
             header?: never;

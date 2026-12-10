@@ -33,7 +33,8 @@ from .schemas import (
 router = APIRouter(prefix="/api/v1", tags=["review"])
 
 UserHandle = Annotated[str | None, Header(alias="X-User-Handle")]
-Status = Literal["draft", "needs_correction", "approved", "rejected"]
+# a review status, or "to_review": draft and needs_correction together (what still needs a listener)
+Status = Literal["to_review", "draft", "needs_correction", "approved", "rejected"]
 DRAFT_PREVIEW = 120
 
 
