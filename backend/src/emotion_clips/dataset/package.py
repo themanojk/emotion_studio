@@ -57,8 +57,9 @@ def data_rel(p: Path) -> str:
 
 
 def data_abs(rel: str) -> Path:
-    p = Path(rel)
-    return p if p.is_absolute() else get_settings().data / p
+    from ..core.media import local_media
+
+    return local_media(rel)
 
 
 def _dump(rec: dict[str, Any], indent: int | None = None) -> str:

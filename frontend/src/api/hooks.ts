@@ -254,15 +254,29 @@ export type ExportScope = Schemas["ExportCreate"]["scope"];
 export function useUpload() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ file, permission }: { file: File; permission: boolean }) =>
+    mutationFn: ({
+      file,
+      ...details
+    }: {
+      file: File;
+      permission: boolean;
+      youtube_video_id?: string;
+      evidence_ref?: string;
+      speaker_ids?: number[];
+      speaker_names?: string[];
+    }) =>
       unwrap(
         api.POST("/api/v1/sources", {
           // the generated type says string; the form carries the File itself
-          body: { file: file as unknown as string, permission },
+          body: { file: file as unknown as string, ...details },
           bodySerializer: (b) => {
             const form = new FormData();
             form.append("file", b.file as unknown as File);
             form.append("permission", String(b.permission ?? false));
+            if (b.youtube_video_id) form.append("youtube_video_id", b.youtube_video_id);
+            if (b.evidence_ref) form.append("evidence_ref", b.evidence_ref);
+            for (const id of b.speaker_ids ?? []) form.append("speaker_ids", String(id));
+            for (const name of b.speaker_names ?? []) form.append("speaker_names", name);
             return form;
           },
         }),
@@ -270,11 +284,24 @@ export function useUpload() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["sources"] });
       void qc.invalidateQueries({ queryKey: ["stats"] });
+      void qc.invalidateQueries({ queryKey: ["speakers"] });
     },
   });
 }
 
 /** Exports so far, and how many clips each scope would export now. */
+export function useYouTubeImport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Schemas["YouTubeImport"]) =>
+      unwrap(api.POST("/api/v1/sources/youtube", { body })),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["sources"] });
+      void qc.invalidateQueries({ queryKey: ["stats"] });
+    },
+  });
+}
+
 export function useExports() {
   return useQuery({
     queryKey: ["exports"],

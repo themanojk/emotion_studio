@@ -14,16 +14,24 @@ from test_package import approve_fully, built
 
 def test_upload_registers_once_and_queues_a_scan(api, tmp_path, data_dir):  # noqa: F811
     wav = make_wav(tmp_path / "in.wav", seconds=3).read_bytes()
-    r = api.post("/api/v1/sources", files={"file": ("my talk.wav", wav, "audio/wav")}, headers=MK)
+    r = api.post(
+        "/api/v1/sources",
+        files={"file": ("my talk.wav", wav, "audio/wav")},
+        data={"permission": "true"},
+        headers=MK,
+    )
     assert r.status_code == 201, r.text
     body = r.json()
     assert body["created"] and body["source"]["file_name"] == "my talk.wav"
     assert body["scan"]["status"] == "queued" and api.sent == [("find", body["scan"]["id"])]
-    assert (data_dir / "sources" / "my talk.wav").read_bytes() == wav
+    assert next((data_dir / "sources").glob("*.wav")).read_bytes() == wav
 
-    again = api.post("/api/v1/sources", files={"file": ("renamed.wav", wav, "audio/wav")}).json()
-    assert not again["created"] and again["source"]["id"] == body["source"]["id"]
-    assert again["scan"] is None and len(api.sent) == 1  # known audio: no second scan
+    again = api.post(
+        "/api/v1/sources", files={"file": ("renamed.wav", wav, "audio/wav")}, data={"permission": "true"}
+    )
+    assert again.status_code == 409
+    assert "already been uploaded" in again.json()["detail"]
+    assert len(api.sent) == 1  # known audio: no second scan
 
     bad = api.post("/api/v1/sources", files={"file": ("notes.txt", b"hello", "text/plain")})
     assert bad.status_code == 422 and "not an audio file" in bad.json()["detail"]

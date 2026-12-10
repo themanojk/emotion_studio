@@ -20,6 +20,7 @@ import { hhmmss } from "@/lib/format";
 
 import { RightsCell } from "./RightsCell";
 import { UploadButton } from "./UploadButton";
+import { YouTubeImport } from "./YouTubeImport";
 
 /** The recordings the studio knows about. */
 export function LibraryPage() {
@@ -32,6 +33,7 @@ export function LibraryPage() {
         description="Source recordings. Upload one and its laughs are looked for at once; then listen to the candidates, answer Yes or No, and build clips from the Yes answers. The originals are never changed."
         actions={<UploadButton />}
       />
+      <YouTubeImport />
       <Card className="py-0">
         <QueryState isPending={isPending} error={error} skeleton={<TableSkeleton rows={3} />}>
           {data?.length === 0 ? (

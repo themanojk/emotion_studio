@@ -13,11 +13,13 @@ from fastapi.responses import JSONResponse
 from .. import __version__
 from ..core.errors import UserError
 from ..core.logging import setup_logging
+from ..core.media import MediaStorageError
 from ..core.settings import get_settings
 from ..dataset.package import PackageError
 from ..dataset.review import ReviewError
 from ..db.repo import TenantNotFoundError
 from ..services.clips import ClipNotFoundError, ForbiddenError, StaleRevisionError
+from ..services.library import DuplicateUploadError
 from ..services.moments import JobAlreadyRunningError, NothingToBuildError, QueueUnavailableError
 from ..services.speakers import SpeakerNotFoundError
 from . import library, moments, review, speakers
@@ -57,11 +59,13 @@ def create_app() -> FastAPI:
         (SpeakerNotFoundError, 404),
         (ForbiddenError, 403),
         (StaleRevisionError, 409),
+        (DuplicateUploadError, 409),
         (ReviewError, 422),
         (JobAlreadyRunningError, 409),
         (NothingToBuildError, 422),
         (QueueUnavailableError, 503),
         (PackageError, 422),
+        (MediaStorageError, 503),
         (UserError, 422),  # last: the more specific ones above win
     ]
     for exc_type, code in statuses:

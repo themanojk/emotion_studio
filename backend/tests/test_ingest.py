@@ -156,7 +156,7 @@ def test_build_writes_contract_clips(url, tmp_path):
         assert clips[2].machine_suggestions == []
 
 
-def test_rebuild_redoes_drafts_keeps_reviewed_and_drops_stale(url, tmp_path, data_dir):
+def test_rebuild_reuses_drafts_keeps_reviewed_and_preserves_absent_clips(url, tmp_path, data_dir):
     build = tmp_path / "build"
     write_build(build, "talk.wav")
     with session_scope(url) as s:
@@ -170,15 +170,15 @@ def test_rebuild_redoes_drafts_keeps_reviewed_and_drops_stale(url, tmp_path, dat
     with session_scope(url) as s:
         src = s.get(Source, sid)
         counts = record_build(s, src, build, "talk.wav", start_run(s, "build", src).id)
-        assert counts["updated"] == 1 and counts["kept_reviewed"] == 1 and counts["removed"] == 1
+        assert counts["duplicates"] == 1 and counts["kept_reviewed"] == 1 and counts["removed"] == 0
     with session_scope(url) as s:
         clips = s.scalars(select(Clip).order_by(Clip.seq)).all()
-        assert [c.seq for c in clips] == [1, 2]
+        assert [c.seq for c in clips] == [1, 2, 3]
         assert clips[1].revision == 2 and clips[1].spans[0].label == "speaker_laughing_words"
-        assert not (data_dir / "library/littra/default/audio/1-3-24k.wav").exists()
+        assert (data_dir / "library/littra/default/audio/1-3-24k.wav").exists()
 
 
-def test_rebuild_with_shifted_times_replaces_the_clip(url, tmp_path, data_dir):
+def test_rebuild_with_shifted_times_preserves_both_intervals(url, tmp_path, data_dir):
     build = tmp_path / "build"
     write_build(build, "talk.wav")
     with session_scope(url) as s:
@@ -191,19 +191,20 @@ def test_rebuild_with_shifted_times_replaces_the_clip(url, tmp_path, data_dir):
     with session_scope(url) as s:
         src = s.get(Source, sid)
         counts = record_build(s, src, build, "talk.wav", start_run(s, "build", src).id)
-        assert counts["new"] == 0 and counts["updated"] == 3 and counts["removed"] == 0
+        assert counts["new"] == 1 and counts["duplicates"] == 2 and counts["removed"] == 0
     with session_scope(url) as s:
         clips = s.scalars(select(Clip).order_by(Clip.seq)).all()
-        assert [c.display_number for c in clips] == ["1-1", "1-2", "1-3"]
-        c = clips[0]
+        assert [c.display_number for c in clips] == ["1-1", "1-2", "1-3", "1-4"]
+        assert clips[0].uid == old_uid
+        c = clips[3]
         assert c.uid != old_uid and c.uid.endswith("-speakerturn-0010400-0016100")
         assert (c.start_s, c.end_s, c.duration_s) == (10.4, 16.1, 5.7)
         assert (
-            data_abs(c.wav_path).name == "1-1-24k.wav" and sha256_file(data_abs(c.wav_path)) == c.wav_sha256
+            data_abs(c.wav_path).name == "1-4-24k.wav" and sha256_file(data_abs(c.wav_path)) == c.wav_sha256
         )
 
 
-def test_overlapping_rows_in_one_build_make_one_clip(url, tmp_path):
+def test_overlapping_rows_are_not_proof_of_duplicate_audio(url, tmp_path):
     """A marked run and a later full scan leave two rows for one moment in the build folder."""
     build = tmp_path / "build"
     rescan = {**ROWS[0], "id": "talk_00001040", "source_start": 10.4, "source_end": 16.1}
@@ -211,8 +212,8 @@ def test_overlapping_rows_in_one_build_make_one_clip(url, tmp_path):
     with session_scope(url) as s:
         src = make_source(s, tmp_path)
         counts = record_build(s, src, build, "talk.wav", start_run(s, "build", src).id)
-        assert counts["new"] == 3 and counts["duplicates"] == 1
-        assert s.scalar(select(func.count(Clip.id))) == 3
+        assert counts["new"] == 4 and counts["duplicates"] == 0
+        assert s.scalar(select(func.count(Clip.id))) == 4
 
 
 def test_overlap_with_reviewed_clip_keeps_it(url, tmp_path):
@@ -230,10 +231,10 @@ def test_overlap_with_reviewed_clip_keeps_it(url, tmp_path):
     with session_scope(url) as s:
         src = s.get(Source, sid)
         counts = record_build(s, src, build, "talk.wav", start_run(s, "build", src).id)
-        assert counts["kept_reviewed"] == 1 and counts["new"] == 0 and counts["removed"] == 0
+        assert counts["duplicates"] == 2 and counts["new"] == 1 and counts["removed"] == 0
     with session_scope(url) as s:
         clips = s.scalars(select(Clip).order_by(Clip.seq)).all()
-        assert len(clips) == 3 and clips[0].uid == reviewed_uid and clips[0].start_s == 10.2
+        assert len(clips) == 4 and clips[0].uid == reviewed_uid and clips[0].start_s == 10.2
 
 
 def test_legacy_edits_reject_and_correct_text(url, tmp_path):
