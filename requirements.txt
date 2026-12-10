@@ -1,0 +1,23 @@
+# Core
+numpy
+scipy
+soundfile>=0.12
+librosa>=0.10
+pyyaml>=6
+flask>=3.0
+
+# Event detection (PANNs CNN14)
+torch
+torchlibrosa
+matplotlib          # imported by panns-inference
+panns-inference==0.1.1
+
+# Speakers
+speechbrain>=1.0        # ECAPA voice fingerprints
+scikit-learn            # clustering for the built-in diarizer
+pyannote.audio>=4.0     # best diarization; needs HF_TOKEN + accepting pyannote/speaker-diarization-community-1 terms
+
+# Transcription
+vosk>=0.3.42,<0.3.45; sys_platform == "darwin"   # 0.3.45 has no macOS wheel
+vosk>=0.3.42; sys_platform != "darwin"           # Hindi model vosk-model-hi-0.22 downloads on first run
+faster-whisper>=1.0     # optional --asr whisper

@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "emotion-clips"
+version = "0.1.0"
+description = "Find emotional moments in long Hindi recordings and turn them into tagged TTS training clips (local, offline)."
+requires-python = ">=3.10"
+
+[project.scripts]
+emotion-clips = "emotion_clips.cli:entry"
+
+[tool.setuptools.packages.find]
+include = ["emotion_clips*"]
+
+[tool.setuptools.package-data]
+emotion_clips = ["app/page.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,24 @@
+# Emotion categories. Adding a category is a change to this file, not to the code.
+#
+#   family     event = a sound with a start and end (frame-level PANNs scores)
+#              style = how a whole sentence sounds (speech emotion recognition, not built yet)
+#   detector   panns (events) | ser (style)
+#   classes    model class names whose scores are combined (max) into this category's score
+#   tag        inline tag for events; span_tag wraps words spoken during the event
+#   threshold  default detection threshold (user-adjustable per job)
+#   min_length minimum event length in seconds
+#   enabled    switched on by default
+#
+# Only laugh is enabled for now. Its class list and numbers are the working prototype's.
+categories:
+  laugh:
+    label: Laughing
+    family: event
+    detector: panns
+    classes: [Laughter, Giggle, Snicker, "Chuckle, chortle", Belly laugh]
+    tag: "<laugh>"
+    span_tag: laughing
+    threshold: 0.08
+    min_length: 0.1
+    colour: "#f5a623"
+    enabled: true

@@ -1,0 +1,18 @@
+# Dependencies for scripts/build_laugh_dataset.py
+huggingface_hub>=0.23
+numpy
+scipy
+soundfile>=0.12
+librosa>=0.10
+torch
+torchlibrosa
+matplotlib          # imported by panns-inference
+panns-inference==0.1.1
+faster-whisper>=1.0
+
+# For scripts/laugh_speakers.py (folder mode: laughs + speakers)
+vosk>=0.3.42            # Hindi transcription (vosk-model-hi-0.22 downloads on first run)
+speechbrain>=1.0        # ECAPA voice fingerprints
+scikit-learn            # clustering for the built-in diarizer
+pyannote.audio>=4.0     # best diarization; needs HF_TOKEN + accepting pyannote/speaker-diarization-community-1 terms
+flask>=3.0               # Laugh Clip Studio (scripts/laugh_app.py)
