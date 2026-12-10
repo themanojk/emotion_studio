@@ -143,3 +143,18 @@ test("a recording never scanned offers the scan", async () => {
   expect(await screen.findByText("No moments yet")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Find laughs/ })).toBeEnabled();
 });
+
+test("a disabled Build says why", async () => {
+  data = page([
+    moment(1, 1029, 0.097, {
+      decision: "accepted",
+      clips: [{ id: 1, display_number: "1-1", review_status: "draft" }],
+    }),
+    moment(2, 1096, 0.01, { decision: "rejected" }),
+  ]);
+  renderPage();
+  expect(await screen.findByRole("note")).toHaveTextContent(
+    "Nothing new to build: all 1 Yes answer has its clip already.",
+  );
+  expect(screen.getByRole("button", { name: "Build clips" })).toBeDisabled();
+});

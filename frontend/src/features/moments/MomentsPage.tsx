@@ -129,6 +129,15 @@ export function MomentsPage() {
         : "Build clips"}
     </SaveButton>
   );
+  // why Build is off, in words: a disabled button alone doesn't say
+  const withClip = list.filter((m) => m.decision === "accepted" && m.clips.length > 0).length;
+  const buildHint = running
+    ? "Build is available once the current job finishes."
+    : data?.to_build
+      ? null
+      : yes === 0
+        ? "Build turns on once you answer Yes to a moment."
+        : `Nothing new to build: all ${withClip} Yes answer${withClip === 1 ? " has its clip" : "s have their clips"} already${pending ? `, and ${pending} moment${pending === 1 ? " is" : "s are"} still unanswered` : ""}.`;
 
   return (
     <section aria-labelledby="moments-title" className="space-y-6">
@@ -147,6 +156,16 @@ export function MomentsPage() {
           </>
         }
       />
+      {buildHint && list.length > 0 && (
+        <p role="note" className="text-sm text-muted-foreground">
+          {buildHint}{" "}
+          {!running && withClip > 0 && pending === 0 && (
+            <Link to="/review" className="text-primary underline">
+              Review the clips
+            </Link>
+          )}
+        </p>
+      )}
       {running ? (
         <JobStatus run={running} />
       ) : (
