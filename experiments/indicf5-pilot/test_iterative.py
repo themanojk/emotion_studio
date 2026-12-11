@@ -39,6 +39,38 @@ class IterativeTests(unittest.TestCase):
             self.assertEqual(len(result['checkpoints']),1)
             self.assertEqual(len(list((root/'checkpoints').rglob('*.safetensors'))),1)
 
+    def test_cleaned_run_finishes_one_pass_without_review_wait(self):
+        rows = [{'audio':f'clip-{i:06d}.wav','speaker_id':'src5-voice1','split':'train',
+                 'sha256':hashlib.sha256(str(i).encode()).hexdigest(),'text':'synthetic',
+                 'duration_ms':6000} for i in range(1134)]
+        reference = {**rows[696], 'audio':'reference-initial.wav'}
+        spec = {'manifest':{'samples':rows},'sample_texts':['a','b','c'],
+                'initialization_reference':reference,
+                'training':{'mode':'denoised_comparison','passes':1,'review_each_checkpoint':False,
+                            'batch_size':4,'checkpoint_every':96,'learning_rate':1e-4,
+                            'warmup_updates':30,'weight_decay':0.01}}
+        review, finish = Mock(), Mock(return_value=[])
+        with TemporaryDirectory() as directory:
+            root=Path(directory)
+            def prepare():
+                (root/'data').mkdir()
+                (root/'data'/'manifest.json').write_text(json.dumps(spec['manifest']))
+            with patch('iterative.torch.cuda.is_available',return_value=True), \
+                 patch('iterative.torch.cuda.is_bf16_supported',return_value=True), \
+                 patch('iterative.gpu_model',return_value=SimpleNamespace(cfm=SmallFlowModel())), \
+                 patch('iterative.batch_pair',return_value=(torch.ones(1,4),[],None)) as batch, \
+                 patch('iterative.generate_samples',return_value=[]) as generate:
+                self.assertEqual(run_iterative(root,spec,Mock(),Mock(),prepare,review,finish),'completed')
+            self.assertEqual(batch.call_count,284)
+            review.assert_not_called(); finish.assert_called_once()
+            generate.assert_called_once()
+            self.assertEqual(generate.call_args.args[4][0]['audio'],'reference-initial.wav')
+            result=json.loads((root/'result.json').read_text())
+            self.assertEqual([r['update'] for r in result['checkpoints']],[96,192,284])
+            self.assertEqual(result['updates'],284)
+            self.assertEqual(result['status'],'completed')
+            self.assertEqual(len(list((root/'checkpoints').rglob('*.state.pt'))),3)
+
     def test_every_clip_once_per_pass_and_order_changes(self):
         rows = [{'audio': str(i), 'duration_ms': 2000 + i} for i in range(1134)]
         first, second = epoch_batches(rows, 1), epoch_batches(rows, 2)

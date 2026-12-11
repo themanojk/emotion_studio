@@ -110,3 +110,15 @@ clips are recorded in `errors.json`; no new training manifest is published unles
 Run `test_denoise_dataset` in the backend environment for synthetic audio, checksum, alignment,
 and verified-resume coverage. Automated checks do not establish perceptual voice quality;
 listen to representative cleaned clips before training on the derivatives.
+
+## Cleaned-data comparison
+
+`prepare_denoised_training.py` verifies the local derivative manifest against the original 1,134-clip Zakir dataset, then stages immutable, checksum-verified copies under `GPU_POC/training/indicf5-pilot/datasets/denoised-zakir-v1/`. It prepares the job without allocating compute. Existing source objects and checkpoint artifacts remain unchanged.
+
+The `denoised_comparison` mode starts from the original base model, uses the original AdamW schedule and duration-bucket batch ordering, and stops after one pass (284 updates). Checkpoints and optimizer state are uploaded at 96, 192 and 284. It does not wait for listening review on a billable GPU. The controller releases compute on completion or failure. The user's removed one-hour timeout remains removed; the existing hourly price cap still applies.
+
+For initialization, the original three baseline generations are replayed with the original raw reference before adapters are installed. The previous run did not save initial adapter tensors, so bit-identical initialization is not independently proven. This is a practical comparison, not a strict deterministic experiment.
+
+After training, the original-data checkpoint and cleaned-data checkpoint each generate three matched test texts plus the exact verified reference sentence, using the same unchanged raw reference, seeds and official 32-step natural-timing inference. The first three samples must each exceed ten seconds; the fourth reproduces a roughly 9.7-second sentence. Both raw and loudness-matched outputs are retained. There is no held-out quality score; improvement must be assessed by listening.
+
+Local checks: run Torch-dependent tests with the training environment and storage/controller tests with the backend environment. No real training or paid provider calls occur in those tests.

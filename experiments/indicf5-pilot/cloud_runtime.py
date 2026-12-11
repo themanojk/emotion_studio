@@ -125,7 +125,10 @@ class CloudRun:
             from install_models import install
             self.progress('Downloading and verifying IndicF5 model')
             install(self.progress)
-            if self.spec.get('training', {}).get('mode') == 'iterative':
+            if self.spec.get('training', {}).get('mode') == 'denoised_comparison':
+                from denoised_training import run
+                outcome = run(self)
+            elif self.spec.get('training', {}).get('mode') == 'iterative':
                 from iterative import run_iterative
                 outcome = run_iterative(self.root, self.spec, self.progress, self.publish, self.prepare_data,
                                         self.review_checkpoint)

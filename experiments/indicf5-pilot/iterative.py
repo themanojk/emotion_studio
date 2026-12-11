@@ -60,8 +60,11 @@ def restore_state(path, checkpoint, parameters, optimizer, metadata):
     return value
 
 
-def run_iterative(root, spec, progress, publish, prepare_data, review):
+def run_iterative(root, spec, progress, publish, prepare_data, review, finish=None):
     config = spec['training']
+    bounded = config.get('mode') == 'denoised_comparison'
+    if bounded and (config.get('passes') != 1 or config.get('review_each_checkpoint') is not False or finish is None):
+        raise ValueError('Denoised comparison requires one pass, automatic completion and final evaluation')
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
         raise ValueError('CUDA with BF16 support is required')
     rows = spec['manifest']['samples']
@@ -79,7 +82,7 @@ def run_iterative(root, spec, progress, publish, prepare_data, review):
     if len(texts) != 3:
         raise ValueError('Three comparison texts are required')
     # The user identified this exact reference as Zakir. Keep it fixed across comparisons.
-    reference = next(r for r in rows if r['audio'] == 'clip-000696.wav')
+    reference = spec.get('initialization_reference') or next(r for r in rows if r['audio'] == 'clip-000696.wav')
     references = [dict(reference, requested_style='neutral', matching_reference_available=True)] * 3
     summary = {'status': 'running', 'base_model': MODEL, 'base_revision': REVISION,
                'speaker_name': 'Zakir Khan', 'speaker_id': 'src5-voice1', 'clips': len(rows),
@@ -135,14 +138,23 @@ def run_iterative(root, spec, progress, publish, prepare_data, review):
             if restore(checkpoint, parameters, metadata) != update:
                 raise ValueError('Checkpoint verification failed')
             phase = f'pass-{epoch}-update-{update}'
-            summary['samples'] += generate_samples(model, root, phase, group, references, texts,
-                                                   digest(checkpoint), progress, publish)
+            if not bounded:
+                summary['samples'] += generate_samples(model, root, phase, group, references, texts,
+                                                       digest(checkpoint), progress, publish)
             summary['checkpoints'].append(receipt)
-            summary.update(status='awaiting_review', updates=update, epoch=epoch)
+            summary.update(status='running' if bounded else 'awaiting_review', updates=update, epoch=epoch)
             write_json(root / 'result.json', summary); publish(root / 'result.json')
+            if bounded:
+                continue
             decision = review(f'update-{update:06d}', epoch, update, len(summary['checkpoints']))
             if decision == 'stop':
                 summary.update(status='stopped', listening_review='user_stopped')
                 write_json(root / 'result.json', summary); publish(root / 'result.json')
                 return 'stopped'
             summary['status'] = 'running'
+
+        if bounded:
+            summary['samples'] += finish(model, parameters, metadata, checkpoint)
+            summary.update(status='completed', updates=update, epoch=epoch)
+            write_json(root / 'result.json', summary); publish(root / 'result.json')
+            return 'completed'
