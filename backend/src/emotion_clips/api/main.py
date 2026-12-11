@@ -22,7 +22,7 @@ from ..services.clips import ClipNotFoundError, ForbiddenError, StaleRevisionErr
 from ..services.library import DuplicateUploadError
 from ..services.moments import JobAlreadyRunningError, NothingToBuildError, QueueUnavailableError
 from ..services.speakers import SpeakerNotFoundError
-from . import library, moments, review, speakers
+from . import library, moments, remote, review, speakers
 from .routes import router
 
 logger = logging.getLogger(__name__)
@@ -76,6 +76,7 @@ def create_app() -> FastAPI:
     app.include_router(moments.router)
     app.include_router(library.router)
     app.include_router(speakers.router)
+    app.include_router(remote.router)
     return app
 
 

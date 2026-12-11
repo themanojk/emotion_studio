@@ -36,6 +36,9 @@ worker: ## the job worker (scans and builds started from the app)
 worker-ping: ## check that a running worker receives jobs
 	$(UV) python -c "from emotion_clips.worker.tasks import ping; ping.send('ping from make')"
 
+remote-worker: ## coordinate GPU/CPU pods (run outside the disposable pods)
+	$(UV) python -m emotion_clips.worker.remote coordinate
+
 web: ## the frontend on http://127.0.0.1:5173
 	$(PNPM) dev
 
