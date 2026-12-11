@@ -75,3 +75,38 @@ Tests use synthetic tensors and mocked providers, without real weights, audio tr
 The model download checks, reference selection and output receipts are validated again in the cloud.
 
 See [observations and next experiment](../../docs/indicf5-pilot-observations.md).
+
+
+## Local cleanup of existing training clips
+
+`denoise_dataset.py` downloads only the selected speaker's generation-pinned WAVs using ADC,
+checks their original SHA-256 values, and cleans them on the local CPU. It never creates a pod,
+trains a model, or uploads/replaces source recordings. Use a private archived training job spec:
+
+```sh
+uv --directory backend run --env-file "$PWD/.env" python \
+  ../experiments/indicf5-pilot/denoise_dataset.py \
+  --spec "$PWD/outputs/indicf5-pilot/attempts/<training-job>/job-spec.json" \
+  --output "$PWD/outputs/indicf5-pilot/denoised-zakir-v1" \
+  --speaker src5-voice1 --workers 4
+```
+
+Install FFmpeg first. The accepted light filter is `afftdn=nr=10:nf=-40:tn=1:gs=8`.
+Each cleaned PCM16 WAV keeps its source frame count and 24 kHz mono format. RMS matching is
+limited by peak headroom; per-clip receipts report the resulting level change.
+
+The output contains `originals/`, `cleaned/`, `receipts/`, `progress.json`, and `summary.json`.
+`cleaned/manifest.json` preserves text, timestamps and labels, replaces the training checksum
+with the derivative checksum, and records the original cloud object separately as provenance.
+It is a local dataset manifest, not a ready-to-launch cloud job spec. The future training
+experiment still needs to package these derivatives and bind them to the same training settings.
+
+A rerun with the same source and FFmpeg version reuses only checksum-verified files. Different
+recipes or inputs require a new output directory. A lock blocks simultaneous runs in one output
+folder. After an abrupt process kill, inspect the process before removing a stale lock. An output
+without a matching receipt is deliberately rejected instead of silently overwritten. Failed
+clips are recorded in `errors.json`; no new training manifest is published unless all succeed.
+
+Run `test_denoise_dataset` in the backend environment for synthetic audio, checksum, alignment,
+and verified-resume coverage. Automated checks do not establish perceptual voice quality;
+listen to representative cleaned clips before training on the derivatives.
