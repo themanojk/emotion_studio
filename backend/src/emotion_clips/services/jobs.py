@@ -136,10 +136,10 @@ def retry(s: Session, tenant: Tenant, user: User | None, run_id: int, enqueue: E
         raise UserError(f"job {run_id} has not failed or been cancelled")
     src = s.get_one(Source, old.source_id)
     if (old.params or {}).get("where") == "gpu":  # on rented machines again
-        from .remote_library import start_remote
+        from .remote_library import resume_remote, start_remote
 
         assert old.source_id is not None
-        return start_remote(s, tenant, old.source_id, user, old.kind)
+        return resume_remote(s, tenant, old, user) or start_remote(s, tenant, old.source_id, user, old.kind)
     params = {k: v for k, v in (old.params or {}).items() if k not in ("message", "sends", "resumes")}
     params["by"] = user.handle if user else None
     run = _queue(s, src, old.kind, params, enqueue)

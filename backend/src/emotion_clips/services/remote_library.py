@@ -127,10 +127,56 @@ def start_remote(
     return run
 
 
+def resume_remote(s: Session, tenant: Tenant, old: Run, user: User | None) -> Run | None:
+    """Try again from the last verified stage: a split whose GPU part was verified but whose CPU
+    machine failed gets only a new CPU machine (the same remote job, its GPU result kept).
+    None when there is nothing to carry on from (then the caller starts over)."""
+    from .library import _owner_or_admin
+    from .remote_jobs import configuration_blockers, start_job
+    from .remote_stages import SPLIT_SETTINGS
+
+    job = s.get(RemoteMediaJob, (old.params or {}).get("remote_job"))
+    if (
+        job is None
+        or old.kind != SPLIT
+        or job.state.get("mode") != "split"
+        or job.state.get("stage") != CPU
+        or not job.state.get(GPU, {}).get("verified")
+        or job.status not in ("failed", "cancelled")
+    ):
+        return None
+    _owner_or_admin(user)
+    blockers = configuration_blockers()
+    if blockers:
+        raise UserError("Remote processing isn't set up: " + ", ".join(blockers))
+    src = get_source(s, tenant, old.source_id or 0)
+    running = _busy(s, src)
+    if running is not None:
+        raise UserError(f"{src.file_name} already has a job {running.status} (run {running.id})")
+    params = {k: v for k, v in (old.params or {}).items() if k in ("speakers", "where", "remote_job")}
+    run = start_run(s, SPLIT, src, {**params, "by": user.handle if user else None, "resumed_from": old.id})
+    run.status = QUEUED
+    run.progress = {"step": "starting a CPU machine", "pct": 0, "stages": Tracker(GPU_SPLIT).out()}
+    s.flush()
+    store = RemoteStorage()
+    uri = f"{job.spec['output_uri']}/{SPLIT_SETTINGS}"
+    settings = store.read_json(uri) or {}
+    store.put_json(uri, {**settings, "run_id": run.id}, mutable=True)  # the clips are this run's
+    job.state = {k: v for k, v in job.state.items() if k != "synced"} | {"run_id": run.id}
+    start_job(job)
+    s.flush()
+    logger.info("run %s: the CPU part of run %s again, with its GPU result", run.id, old.id)
+    return run
+
+
 def _events(run: Run, job: RemoteMediaJob) -> list[tuple[str, str]]:
     """(when, what) in order: the coordinator's own steps around each machine's steps."""
-    out = [(run.started_at.isoformat(), "Waiting for a GPU")]
-    for stage in (GPU, CPU):
+    resumed = (run.params or {}).get("resumed_from")
+    if resumed:  # the GPU part was done by an earlier run: only the CPU machine's steps are this run's
+        out = [(run.started_at.isoformat(), f"Using the GPU's results from run {resumed}")]
+    else:
+        out = [(run.started_at.isoformat(), "Waiting for a GPU")]
+    for stage in (CPU,) if resumed else (GPU, CPU):
         details: dict[str, Any] = job.state.get(stage, {})
         machine = stage.upper()
         if details.get("attempted_at"):

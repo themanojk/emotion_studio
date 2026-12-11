@@ -280,3 +280,44 @@ def test_find_laughs_runs_here_and_rented_machines_cost_money(api, url, source, 
         headers=A1,
     )
     assert "only an owner or admin" in r.json()[0]["error"]
+
+
+def test_try_again_after_the_cpu_machine_failed_keeps_the_gpu_result(api, url, source, remote):  # noqa: F811
+    store, pods = remote, Pods()
+    (item,) = api.post(
+        "/api/v1/sources/process", json={"source_ids": [source], "job": "split", "where": "gpu"}, headers=MK
+    ).json()
+    first = item["run"]["id"]
+    job = tick(url, _job(url, first).id, store, pods)
+    root = _steps(store, job, ["Installing system dependencies"])
+    _gpu_done(store, job, root)
+    for _ in range(4):
+        job = tick(url, job.id, store, pods)
+    assert job.state["stage"] == "cpu" and len(pods.created) == 2  # a GPU machine, then a CPU one
+    spec = JobSpec.model_validate(job.spec)
+    store.put_json(
+        jobs.stage_root(spec, "cpu", job.state["cpu"]) + "/error.json", {"error_type": "MemoryError"}
+    )
+    for _ in range(3):
+        job = tick(url, job.id, store, pods)
+    assert job.status == "failed"
+    _sync(url, first, store)
+    assert api.get("/api/v1/runs", params={"source": source}).json()[0]["runs"][0]["status"] == "failed"
+
+    r = api.post(f"/api/v1/runs/{first}/retry", headers=MK)
+    assert r.status_code == 202, r.text
+    again = r.json()
+    assert again["id"] != first and again["kind"] == "split" and again["where"] == "gpu"
+    resumed = _job(url, again["id"])
+    assert resumed.id == job.id  # the same remote job: its GPU result is kept
+    assert resumed.state["stage"] == "cpu" and resumed.state["cpu"]["attempt"] == 2
+    assert resumed.state["run_id"] == again["id"]
+    assert store.read_json(f"{job.spec['output_uri']}/library-split.json")["run_id"] == again["id"]
+    tick(url, job.id, store, pods)
+    assert len(pods.created) == 3 and "--split" in pods.created[-1]["entrypoint"]  # only a CPU machine
+    assert "cpu" in pods.created[-1] and "gpu" not in pods.created[-1]
+    _sync(url, again["id"], store)
+    page = api.get("/api/v1/runs", params={"source": source}).json()[0]["runs"][0]
+    assert page["log"][0]["text"] == f"Using the GPU's results from run {first}"
+    started = {s["key"] for s in page["stages"] if s["started_at"]}
+    assert "cpu_start" in started and not started & {"wait", "start", "speakers", "sounds"}
