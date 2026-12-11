@@ -17,6 +17,7 @@ const NAMES: Record<string, string> = {
   speakers: "Speakers",
   exports: "Exports",
   "remote-processing": "Remote processing",
+  training: "Training",
 };
 
 /** Where the current page sits: Studio › Review › Clip 7. */

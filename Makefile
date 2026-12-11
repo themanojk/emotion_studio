@@ -10,7 +10,7 @@ WORKER_SPLITS := $(UV) dramatiq emotion_clips.worker.tasks --processes 1 --threa
 WORKER_JOBS := $(UV) dramatiq emotion_clips.worker.tasks --processes 1 --threads 1 --queues default
 
 .DEFAULT_GOAL := help
-.PHONY: help setup up down db api worker worker-ping web dev legacy-app check gen-api migration db-copy backup remote-worker pilot-dashboard
+.PHONY: help setup up down db api worker worker-ping web dev legacy-app check gen-api migration db-copy backup remote-worker pilot-dashboard training-worker
 
 help: ## every target
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-12s %s\n", $$1, $$2}'
@@ -104,3 +104,6 @@ backup: ## pg_dump into data/backups/
 	@mkdir -p data/backups
 	docker exec emotion-clips-db pg_dump -U emotion emotion_clips | gzip > data/backups/emotion_clips-$$(date +%Y%m%d-%H%M%S).sql.gz
 	@ls -1t data/backups | head -1
+
+training-worker: ## coordinate training and checkpoint tests from Remote Processing
+	$(UV) python -m emotion_clips.worker.training

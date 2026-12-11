@@ -1,5 +1,6 @@
 import {
   AudioLinesIcon,
+  BrainCircuitIcon,
   DownloadIcon,
   FolderOpenIcon,
   LayoutDashboardIcon,
@@ -34,6 +35,7 @@ const WORK: Item[] = [
   { to: "/speakers", label: "Speakers", icon: UsersIcon },
   { to: "/exports", label: "Exports", icon: DownloadIcon },
   { to: "/remote-processing", label: "Remote processing", icon: AudioLinesIcon },
+  { to: "/training", label: "Training", icon: BrainCircuitIcon },
 ];
 
 function isActive(path: string, to: string): boolean {

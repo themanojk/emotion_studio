@@ -52,3 +52,15 @@ The accepted cleanup uses FFmpeg `afftdn=nr=10:nf=-40:tn=1:gs=8`, followed by le
 peak limiting. It is CPU processing; bounded parallel CPU workers are the first implementation
 choice. A neural GPU denoiser would be a separate change requiring another listening comparison.
 The proposed experiment is not implemented or executed by this publication.
+
+## Completed cleaned-data comparison — 11 December 2026
+
+The approved run used all 1,134 Zakir clips (85.26 minutes) as separate, lightly denoised derivatives. Original media and the previous checkpoint were preserved. One AdamW pass completed 284 updates and saved adapter plus optimizer checkpoints at updates 96, 192 and 284. The GPU was confirmed deleted after uploads.
+
+Measured wall-clock timings: training-clip transfer and verification 202.89 seconds; initialization baseline generation 22.70 seconds; training including checkpoint saves 47.26 seconds; original-data comparison generation/upload 52.56 seconds; cleaned-data comparison generation/upload 53.70 seconds. Total launch-attempt-to-confirmed-release time was 441.05 seconds (7m21s). At $0.57/hour, estimated compute was $0.0698; this is not an invoice and excludes storage and transfer charges.
+
+Eight matched comparison samples are saved: four using the original-data checkpoint and four using the cleaned-data checkpoint. Both use the same unchanged, user-verified raw reference, texts, seeds and official 32-step natural-timing inference. Main sample durations are 12.021, 11.968 and 12.235 seconds; the fourth repeats the verified sentence and is 9.675 seconds. Three initialization baseline files are retained separately, giving eleven generated files in total. All eight comparison WAVs and all three adapter/optimizer pairs were downloaded and checksum-verified locally.
+
+Results: `GPU_POC/training/indicf5-pilot/emotion-indicf5-denoised-1f3e236383` in the private `voice-emotion` bucket. Local files and the machine-readable verification report are in ignored `outputs/indicf5-pilot/denoised-training-result/`.
+
+Quality remains pending user listening review. Cleaner source audio and successful training do not establish improved voice similarity or naturalness. No held-out evaluation was performed. The earlier run did not preserve initialization tensors, so replaying its initialization procedure is not proof of bit-identical starting adapters. Do not start another run automatically based on these results.
