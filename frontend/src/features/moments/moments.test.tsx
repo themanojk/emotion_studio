@@ -180,6 +180,49 @@ test("a running job can be cancelled, and a failed one started again", async () 
   );
 });
 
+test("a running job lists every step, each with its time, and the time left", async () => {
+  const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString();
+  const stage = (key: string, label: string, more: object = {}) => ({
+    key,
+    label,
+    started_at: null,
+    ended_at: null,
+    skipped: false,
+    ...more,
+  });
+  data = page([], {
+    runs: [
+      {
+        id: 7,
+        kind: "split",
+        status: "running",
+        step: "finding who speaks (segmentation 3/10)",
+        pct: 25,
+        error: null,
+        started_at: ago(400),
+        finished_at: null,
+        stages: [
+          stage("laugh", "Listening for laughter", { started_at: ago(300), ended_at: ago(240) }),
+          stage("audio", "Reading the recording", { skipped: true }),
+          stage("speakers", "Finding who speaks", { started_at: ago(240) }),
+          stage("asr", "Loading the speech recogniser"),
+        ],
+      } as Page["runs"][number],
+    ],
+  });
+  renderPage();
+  const steps = await screen.findByRole("list", { name: "Steps" });
+  const rows = within(steps).getAllByRole("listitem");
+  expect(rows.map((r) => r.dataset.state)).toEqual(["done", "skipped", "running", "waiting"]);
+  expect(rows[0]?.textContent).toContain("1 min 00 s");
+  expect(rows[1]?.textContent).toContain("not needed");
+  expect(rows[2]?.textContent).toMatch(/segmentation 3\/10.*4 min 0\d s/);
+  // 5 min for the first 25%: about 15 min to go
+  expect(screen.getByRole("status").textContent).toMatch(
+    /5 min 0\d s so far · about 15 min \d\d s left/,
+  );
+});
+
 test("a disabled Build says why", async () => {
   data = page([
     moment(1, 1029, 0.097, {

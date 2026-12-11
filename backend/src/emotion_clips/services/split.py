@@ -77,7 +77,7 @@ def run_split(run_id: int) -> None:
             tenant_id = project.tenant_id
 
         def scoring(step: str, pct: int | None = None) -> None:
-            report(step, None if pct is None else round(pct * 0.2))
+            report(f"laughter: {step}", None if pct is None else round(pct * 0.2))
 
         probs = _scores(src, scoring)
         report("reading the audio", 20)

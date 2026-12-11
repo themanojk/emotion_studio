@@ -1611,6 +1611,31 @@ export interface components {
              * @description scan: new candidates; split: new clips
              */
             added?: number | null;
+            /**
+             * Stages
+             * @description every step, with its times
+             */
+            stages?: components["schemas"]["RunStage"][];
+        };
+        /**
+         * RunStage
+         * @description One step of a job, in the order the job takes them.
+         */
+        RunStage: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Started At */
+            started_at?: string | null;
+            /** Ended At */
+            ended_at?: string | null;
+            /**
+             * Skipped
+             * @description not needed this time (a later step started first)
+             * @default false
+             */
+            skipped: boolean;
         };
         /** SourceBlock */
         SourceBlock: {

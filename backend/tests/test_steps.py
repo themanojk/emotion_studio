@@ -1,0 +1,67 @@
+"""A job's steps: listed up front, timed, moving forward only, skipped when not needed."""
+
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import select
+
+from emotion_clips.db import Moment, session_scope
+from emotion_clips.services import moments as svc
+from emotion_clips.services.steps import Tracker, build_pct
+from test_api_review import MK
+from test_moments import api, scores  # noqa: F401  (fixture)
+from test_package import built
+
+T0 = datetime(2026, 12, 11, tzinfo=UTC)
+
+
+def at(s):
+    return T0 + timedelta(seconds=s)
+
+
+def test_steps_move_forward_and_are_timed():
+    t = Tracker("split")
+    assert [s["label"] for s in t.out()][:3] == [
+        "Listening for laughter",
+        "Reading the recording",
+        "Finding who speaks",
+    ]
+    t.see("laughter: using cached scores", at(0))
+    t.see("reading the audio", at(2))
+    t.see("who speaks: using the saved result", at(5))
+    t.see("reading the audio", at(6))  # an earlier step's words: still finding who speaks
+    t.see("transcribing and cutting: 5 of 100 stretches", at(65))  # no recogniser load reported
+    t.finish(at(125))
+    out = {s["key"]: s for s in t.out()}
+    assert (out["audio"]["started_at"], out["audio"]["ended_at"]) == (at(2).isoformat(), at(5).isoformat())
+    assert out["speakers"]["ended_at"] == at(65).isoformat()
+    assert out["asr"]["skipped"] and not out["approve"]["skipped"]  # approve: not reached
+    assert out["transcribe"]["ended_at"] == at(125).isoformat()
+
+
+def test_a_build_reports_a_share_of_its_work():
+    assert [
+        build_pct(s) for s in ("laughter x.wav", "diarization part 2/4 (1 of 2 min)", "clip 34/34 at 1:00")
+    ] == [3, 33, 99]
+    assert build_pct("something else") is None
+
+
+def test_a_scan_keeps_its_steps_and_their_times(api, url, tmp_path, monkeypatch):  # noqa: F811
+    built(url, tmp_path)
+    with session_scope(url) as s:
+        src = s.scalar(select(Moment.source_id))
+    api.put(f"/api/v1/sources/{src}/rights", json={"status": "approved", "evidence_ref": "synthetic-test"})
+    run = api.post(f"/api/v1/sources/{src}/scan", headers=MK).json()
+    assert [s["key"] for s in run["stages"]] == ["audio", "model", "listen", "save"]  # listed while queued
+    assert not any(s["started_at"] for s in run["stages"])
+
+    def fake(source, report):
+        report("listening for laughter: 1 of 1 min", 50)
+        return {"laugh": scores(), "music": scores(), "crowd": scores()}
+
+    monkeypatch.setattr(svc, "_scores", fake)
+    svc.run_scan(run["id"])
+    done = next(r for r in api.get(f"/api/v1/sources/{src}/moments").json()["runs"] if r["id"] == run["id"])
+    stages = {s["key"]: s for s in done["stages"]}
+    assert stages["audio"]["skipped"] and stages["model"]["skipped"]
+    assert stages["listen"]["started_at"] and stages["listen"]["ended_at"]
+    assert stages["save"]["ended_at"] and done["pct"] == 100

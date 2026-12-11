@@ -11,9 +11,10 @@ from sqlalchemy import select
 from ..core.settings import get_settings
 from ..db.models import Clip, Run
 from ..services import moments as svc
+from ..services.steps import Tracker
 from . import auth
 from .deps import SessionDep
-from .schemas import DecisionEdit, MomentClip, MomentOut, MomentsPage, RunOut, SourceOut
+from .schemas import DecisionEdit, MomentClip, MomentOut, MomentsPage, RunOut, RunStage, SourceOut
 
 router = APIRouter(prefix="/api/v1", tags=["moments"])
 
@@ -47,6 +48,8 @@ def run_out(r: Run) -> RunOut:
         finished_at=r.finished_at,
         found=r.params.get("found"),
         added=r.params.get("added"),
+        # a queued job lists the steps ahead of it too
+        stages=[RunStage(**x) for x in p.get("stages") or Tracker(r.kind).out()],
     )
 
 

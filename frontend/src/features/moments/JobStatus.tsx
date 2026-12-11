@@ -6,6 +6,8 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 
+import { elapsed, jobTimes, stagesOf, useNow } from "./jobTime";
+import { JobSteps } from "./JobSteps";
 import { runProgress } from "./progress";
 
 type Props = { run: Run; sourceId: number };
@@ -59,6 +61,11 @@ export function JobStatus({ run, sourceId }: Props) {
           <span>{run.error ?? "No reason was recorded; see data/logs."}</span>
           <JobActions run={run} sourceId={sourceId} />
         </AlertDescription>
+        {stagesOf(run).some((s) => s.started_at) && (
+          <div className="col-start-2 mt-2">
+            <JobSteps run={run} />
+          </div>
+        )}
       </Alert>
     );
   if (run.status === "queued")
@@ -73,25 +80,43 @@ export function JobStatus({ run, sourceId }: Props) {
             <code className="rounded bg-muted px-1 text-xs">make worker-service-status</code>). A
             job the worker never received is sent again by itself.
           </p>
+          {stagesOf(run).length > 0 && (
+            <div className="mt-3">
+              <JobSteps run={run} />
+            </div>
+          )}
           <div className="mt-2">
             <JobActions run={run} sourceId={sourceId} />
           </div>
         </AlertDescription>
       </Alert>
     );
-  const { pct, text } = runProgress(run);
+  return <Running run={run} sourceId={sourceId} />;
+}
+
+/** A running job: an overall bar with time spent and a rough time left, then every step. */
+function Running({ run, sourceId }: Props) {
+  const now = useNow(true);
+  const { pct } = runProgress(run);
+  const times = jobTimes(run, now);
+  // time left from the pace so far; only once there is enough of it to go on
+  const left =
+    times && pct != null && pct >= 5 && pct < 100 ? (times.spent * (100 - pct)) / pct : null;
   return (
-    <div role="status" className="space-y-2 rounded-lg border bg-card p-4">
-      <div className="flex items-center justify-between gap-3 text-sm">
+    <div role="status" className="space-y-3 rounded-lg border bg-card p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
         <span className="flex items-center gap-2 font-medium">
           <LoaderCircleIcon aria-hidden className="size-4 animate-spin text-primary" />
           {NAME[run.kind]}
+          {pct != null && <span className="tabular-nums text-muted-foreground">{pct}%</span>}
         </span>
         <span className="flex items-center gap-3 text-muted-foreground">
-          <span>
-            {text}
-            {pct != null && ` · ${pct}%`}
-          </span>
+          {times && (
+            <span className="tabular-nums">
+              {elapsed(times.spent)} so far
+              {left != null && ` · about ${elapsed(left)} left`}
+            </span>
+          )}
           <JobActions run={run} sourceId={sourceId} />
         </span>
       </div>
@@ -103,6 +128,7 @@ export function JobStatus({ run, sourceId }: Props) {
           <div className="h-full w-1/3 animate-pulse rounded-full bg-primary" />
         </div>
       )}
+      {stagesOf(run).length > 0 && <JobSteps run={run} now={now} />}
     </div>
   );
 }

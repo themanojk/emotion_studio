@@ -41,6 +41,7 @@ from ..db.models import (
 )
 from ..db.repo import finish_run, start_run
 from .clips import ClipNotFoundError, require_writer
+from .steps import Tracker, build_pct
 
 logger = logging.getLogger(__name__)
 
@@ -384,7 +385,16 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
         assert src is not None
         s.expunge_all()
     last = [0.0]
-    shown: dict[str, Any] = {"step": "starting", "pct": 0}
+    steps = Tracker(kind)  # every step of the job, timed (services/steps.py)
+    shown: dict[str, Any] = {"step": "starting", "pct": 0, "stages": steps.out()}
+
+    def keep_steps() -> None:  # the steps' times stay on the run after it ends, however it ends
+        steps.finish()
+        with session_scope() as s2:
+            r = s2.get(Run, run_id)
+            if r is not None:
+                r.progress = {**(r.progress or {}), "stages": steps.out()}
+
     stop = threading.Event()
     # every line the job logs says which run and recording it is about, and how long each stage took
     ctx = bind_context(run=run_id, source=src.seq, job=_JOB_NAMES.get(kind, kind))
@@ -416,8 +426,12 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
         if cancelled:  # stop at the next step; the work done so far is kept
             raise JobCancelledError(cancelled[0])
         log_step(step, pct)
-        shown.update(step=step, pct=pct)
-        if not force and time.monotonic() - last[0] < 1.0:
+        before = steps.at
+        steps.see(step)
+        if pct is None and kind == BUILD:
+            pct = build_pct(step)
+        shown.update(step=step, pct=pct, stages=steps.out())
+        if not force and steps.at == before and time.monotonic() - last[0] < 1.0:
             return
         last[0] = time.monotonic()
         stamp()
@@ -445,11 +459,13 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
     except JobCancelledError as e:
         logger.info("%s run %s %s after %.0f s", kind, run_id, e, time.perf_counter() - t0)
         stop.set()
+        keep_steps()
         reset_context(ctx)
         return
     except Exception as e:
         logger.exception("%s run %s failed after %.0f s", kind, run_id, time.perf_counter() - t0)
         stop.set()
+        keep_steps()
         with session_scope() as s2:
             r = s2.get(Run, run_id)
             if r is not None and r.status == RUNNING:  # a cancelled run keeps its own reason
@@ -460,7 +476,8 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
     with session_scope() as s2:
         r = s2.get(Run, run_id)
         if r is not None:
-            r.progress = {"step": "done", "pct": 100}
+            steps.finish()
+            r.progress = {"step": "done", "pct": 100, "stages": steps.out()}
             if r.status == RUNNING:
                 finish_run(r)
     if stage[0]:

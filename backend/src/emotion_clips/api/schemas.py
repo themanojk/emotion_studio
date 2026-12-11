@@ -231,6 +231,16 @@ class MomentOut(BaseModel):
     clips: list[MomentClip]
 
 
+class RunStage(BaseModel):
+    """One step of a job, in the order the job takes them."""
+
+    key: str
+    label: str
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    skipped: bool = Field(False, description="not needed this time (a later step started first)")
+
+
 class RunOut(BaseModel):
     id: int
     kind: Literal["find", "build", "split", "export", "import"]
@@ -242,6 +252,7 @@ class RunOut(BaseModel):
     finished_at: datetime | None
     found: int | None = Field(None, description="scan: candidates found")
     added: int | None = Field(None, description="scan: new candidates; split: new clips")
+    stages: list[RunStage] = Field(default_factory=list, description="every step, with its times")
 
 
 class MomentsPage(BaseModel):
