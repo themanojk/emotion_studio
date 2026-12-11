@@ -1637,6 +1637,12 @@ export interface components {
       machine?: string | null;
       /** Jobs At Once */
       jobs_at_once: number;
+      /**
+       * Analysis
+       * @description a CPU machine that analyses too (Remote CPU jobs)
+       * @default false
+       */
+      analysis: boolean;
       /** Requested At */
       requested_at?: string | null;
       /**
@@ -1823,11 +1829,11 @@ export interface components {
       job: "analyse" | "find" | "split";
       /**
        * Where
-       * @description gpu: on rented machines (analyse or split; costs money, owners and admins)
+       * @description gpu: on rented machines (analyse or split; costs money, owners and admins); cpu: the same on a rented CPU machine only (slower)
        * @default here
        * @enum {string}
        */
-      where: "here" | "gpu";
+      where: "here" | "gpu" | "cpu";
     };
     /** ProcessResult */
     ProcessResult: {
@@ -2431,11 +2437,11 @@ export interface components {
       ahead?: number | null;
       /**
        * Where
-       * @description here: this Mac's workers; gpu: rented machines (GPU, and CPU for a split)
+       * @description here: this Mac's workers; gpu: rented machines (GPU, and CPU for a split); cpu: a rented CPU machine does all of it
        * @default here
        * @enum {string}
        */
-      where: "here" | "gpu";
+      where: "here" | "gpu" | "cpu";
     };
     /**
      * RunStage

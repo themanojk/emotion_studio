@@ -61,6 +61,7 @@ function RunEntry({ run, sourceId }: { run: Run; sourceId: number }) {
           <span className="font-medium">{NAME[run.kind]}</span>
           <RunBadge run={run} />
           {run.where === "gpu" && <Badge variant="outline">Remote GPU</Badge>}
+          {run.where === "cpu" && <Badge variant="outline">Remote CPU</Badge>}
         </div>
         <span className="text-xs tabular-nums text-muted-foreground">
           {dayTime(run.started_at)}

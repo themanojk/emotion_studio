@@ -250,6 +250,7 @@ class Machine(BaseModel):
     phase: str = Field(description="starting, installing, working, idle, stopping, stopped or failed")
     machine: str | None = Field(None, description="the GPU type, or its CPU cores")
     jobs_at_once: int
+    analysis: bool = Field(False, description="a CPU machine that analyses too (Remote CPU jobs)")
     requested_at: str | None = None
     ready_at: str | None = Field(None, description="when it finished setting up and began its queue")
     ended_at: str | None = None

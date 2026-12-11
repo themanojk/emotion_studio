@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from emotion_clips.core.media import local_media
 from emotion_clips.core.remote_contract import JobSpec
+from emotion_clips.core.settings import get_settings
 from emotion_clips.db import Source, session_scope
 from emotion_clips.db.models import Clip, RemoteMediaJob, Tenant
 from emotion_clips.services import remote_jobs as jobs
@@ -362,3 +363,56 @@ def test_another_coordinator_cannot_double_queue_or_transcribe_an_analysis(api, 
     job = tick(url, job.id, store, pods)
     assert job.status == "completed" and job.state["stage"] == "gpu"  # an analysis: no CPU part
     assert _lane(url, cpu_id).state["items"][0]["cancelled"]
+
+
+def test_remote_cpu_does_a_whole_split_on_one_cpu_machine(api, url, source, shared):  # noqa: F811
+    """ "Remote CPU": no GPU at all. One shared CPU machine, with the analysis's models too, finds
+    who speaks when on its cores, then makes the clip list; a split here's CPU machines aren't it."""
+    store, pods = shared, Pods()
+    (made,) = api.post(
+        "/api/v1/sources/process", json={"source_ids": [source], "job": "split", "where": "cpu"}, headers=MK
+    ).json()
+    assert made["error"] is None and made["run"]["where"] == "cpu"
+    run_id = made["run"]["id"]
+    job = _job(url, run_id)
+    assert job.spec["options"]["device"] == "cpu" and job.state["machine"] == "cpu"
+    _sync(url, run_id, store)
+    page = _page(api, source)
+    assert page["stages"][0]["label"] == "Waiting for a CPU machine" and page["where"] == "cpu"
+
+    job = tick(url, job.id, store, pods)
+    machine = job.state["gpu"]["lane"]  # the analysis: on the CPU machine
+    lane = tick(url, machine, store, pods)
+    assert lane.state["stage"] == "cpu" and lane.state["analysis"]
+    (created,) = pods.created
+    assert "cpu" in created and "gpu" not in created
+    command = created["entrypoint"]
+    assert command[command.index("--stage") + 1] == "cpu" and command[command.index("--jobs") + 1] == "1"
+    assert created["env"]["EMOTION_ANALYSIS_THREADS"] == str(get_settings().runpod_cpu_cores)
+    queue = store.read_json(f"{lane.spec['output_uri']}/queue.json")
+    first = queue["items"][0]["args"]
+    assert queue["items"][0]["stage"] == "gpu" and first[first.index("--stage") + 1] == "gpu"
+
+    _machine(store, _lane(url, machine), running=[1])
+    _gpu_done(store, job, _steps(store, job, ["Downloading source", "Speaker analysis: embeddings"]))
+    job = tick(url, job.id, store, pods)
+    assert job.state["stage"] == "cpu" and job.status == "queued"
+    # the clip list on the same machine, right after (no second machine, no handing over)
+    job = tick(url, job.id, store, pods)
+    assert job.state["cpu"]["lane"] == machine and job.state["cpu"]["seq"] == 2
+    assert len(pods.created) == 1
+    shown = api.get("/api/v1/remote-jobs/machines").json()
+    assert [(m["stage"], m["analysis"], m["jobs_at_once"]) for m in shown] == [("cpu", True, 1)]
+
+    _clip_list(store, job, run_id, source)
+    assert tick(url, job.id, store, pods).status == "completed"
+    _sync(url, run_id, store)
+    page = _page(api, source)
+    assert page["status"] == "done", page["error"]
+    labels = [s["label"] for s in page["stages"] if s["started_at"]]
+    assert "Waiting for a GPU" not in labels and "Starting the CPU machine" in labels
+
+    # a split on the rented GPU meanwhile gets the usual machines, not this one
+    with session_scope(url) as s:
+        row = s.get_one(RemoteMediaJob, job.id)
+        assert lanes.open_lane(s, s.get_one(Tenant, row.project_id), "cpu", row).id != machine

@@ -176,6 +176,13 @@ when the project approves automatically). The Library job lists both machines' s
 needs the GPU's frame scores, so it needs a bundle that sends `scores.npz` and has the `--split`
 stage: publish one first. Find laughs always runs on this Mac.
 
+**Remote CPU** (the Library's third choice, `where: "cpu"`): an analysis or a split with no GPU.
+The job's spec asks for `options.device = "cpu"`, and both its stages go to one shared CPU machine
+that also installs the analysis's packages (`EMOTION_EXTRAS=remote-cpu,remote-gpu`, plus the HF
+token) and runs one recording at a time on all its cores (`EMOTION_ANALYSIS_THREADS`). Finding who
+speaks when takes roughly 3 to 5 times as long as on the GPU, at about the same hourly price; it
+needs the shared machines on. Its steps say "CPU machine" (plans `analyse@cpu`, `split@cpu`).
+
 **Shared machines** (`EMOTION_CLIPS_REMOTE_SHARED_MACHINES`, on by default;
 `services/remote_lanes.py`). Library jobs don't get a machine each: the team has one GPU machine
 and one CPU machine (a "lane" each: a `remote_media_jobs` row with `state.lane`), started when there

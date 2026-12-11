@@ -55,9 +55,12 @@ try:
         archive.extractall(root, filter="data")
     os.chdir(root / "backend")
     step("Installing Python dependencies")
-    extra = "remote-gpu" if os.environ["EMOTION_STAGE"] == "gpu" else "remote-cpu"
-    # only that stage's packages: not the default groups (dev tools, the whole local model set)
-    subprocess.run(["uv", "sync", "--frozen", "--no-default-groups", "--extra", extra], check=True)
+    extras = os.environ.get("EMOTION_EXTRAS") or (
+        "remote-gpu" if os.environ["EMOTION_STAGE"] == "gpu" else "remote-cpu"
+    )
+    # only the packages its work needs: not the default groups (dev tools, the local model set)
+    flags = [f for extra in extras.split(",") for f in ("--extra", extra)]
+    subprocess.run(["uv", "sync", "--frozen", "--no-default-groups", *flags], check=True)
     progress.finish("completed")
     stop_heartbeat.set()
     thread.join(timeout=12)
@@ -100,8 +103,11 @@ def bundle_worker(root: Path, store: RemoteStorage) -> Artifact:
         return store.put_file(uri, path, "application/gzip")
 
 
-def bootstrap_payload(command: list[str], stage: str, progress_uri: str) -> dict[str, Any]:
-    """Use secret references and a short-lived signed source-code URL, never embed key material."""
+def bootstrap_payload(
+    command: list[str], stage: str, progress_uri: str, extras: list[str] | None = None
+) -> dict[str, Any]:
+    """`extras`: the worker's optional packages to install (by default the stage's own).
+    Use secret references and a short-lived signed source-code URL, never embed key material."""
     import json
 
     settings = get_settings()
@@ -117,6 +123,7 @@ def bootstrap_payload(command: list[str], stage: str, progress_uri: str) -> dict
             "EMOTION_PROGRESS_URL": RemoteStorage().progress_url(progress_uri),
             "EMOTION_BUNDLE_SHA256": settings.runpod_bundle_sha256,
             "EMOTION_STAGE": stage,
+            **({"EMOTION_EXTRAS": ",".join(extras)} if extras else {}),
             "EMOTION_STAGE_ARGS": json.dumps(command[3:]),
             "EMOTION_CLIPS_HOME": "/app",
             "EMOTION_CLIPS_DATA_DIR": "/workspace/data",
@@ -125,7 +132,7 @@ def bootstrap_payload(command: list[str], stage: str, progress_uri: str) -> dict
             + " }}",
             **(
                 {"HF_TOKEN": "{{ RUNPOD_SECRET_" + str(settings.runpod_hf_secret_name) + " }}"}
-                if stage == "gpu"
+                if stage == "gpu" or "remote-gpu" in (extras or [])
                 else {}
             ),
         },

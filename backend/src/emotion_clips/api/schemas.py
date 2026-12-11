@@ -291,9 +291,10 @@ class RunOut(BaseModel):
         default_factory=list, description="what the job did, a timestamped line per step"
     )
     ahead: int | None = Field(None, description="queued: jobs waiting before this one")
-    where: Literal["here", "gpu"] = Field(
+    where: Literal["here", "gpu", "cpu"] = Field(
         "here",
-        description="here: this Mac's workers; gpu: rented machines (GPU, and CPU for a split)",
+        description="here: this Mac's workers; gpu: rented machines (GPU, and CPU for a split); "
+        "cpu: a rented CPU machine does all of it",
     )
 
 
@@ -308,8 +309,10 @@ class SourceRuns(BaseModel):
 class ProcessRequest(BaseModel):
     source_ids: list[int] = Field(min_length=1, max_length=100)
     job: Literal["analyse", "find", "split"]
-    where: Literal["here", "gpu"] = Field(
-        "here", description="gpu: on rented machines (analyse or split; costs money, owners and admins)"
+    where: Literal["here", "gpu", "cpu"] = Field(
+        "here",
+        description="gpu: on rented machines (analyse or split; costs money, owners and admins); "
+        "cpu: the same on a rented CPU machine only (slower)",
     )
 
 

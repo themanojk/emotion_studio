@@ -44,18 +44,28 @@ from .moments import (
     get_source,
     require_source_permission,
 )
-from .steps import GPU_ANALYSE, GPU_SPLIT, Tracker
+from .steps import CPU_ANALYSE, CPU_SPLIT, GPU_ANALYSE, GPU_SPLIT, Tracker
 
 logger = logging.getLogger(__name__)
 
 GPU = "gpu"
 CPU = "cpu"
 PLAN = {ANALYSE: GPU_ANALYSE, SPLIT: GPU_SPLIT}
+CPU_PLAN = {ANALYSE: CPU_ANALYSE, SPLIT: CPU_SPLIT}
 LOG_LINES = 300
 
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def on_cpu(run: Run) -> bool:
+    """A "Remote CPU" job: its analysis on a rented CPU machine, not a GPU."""
+    return (run.params or {}).get("machine") == CPU
+
+
+def plan_of(run: Run) -> str:
+    return (CPU_PLAN if on_cpu(run) else PLAN)[run.kind]
 
 
 def start_remote_analysis(
@@ -66,10 +76,17 @@ def start_remote_analysis(
 
 
 def start_remote(
-    s: Session, tenant: Tenant, source_id: int, user: User | None, kind: str, store: Any = None
+    s: Session,
+    tenant: Tenant,
+    source_id: int,
+    user: User | None,
+    kind: str,
+    store: Any = None,
+    machine: str = GPU,
 ) -> Run:
-    """Queue an analysis (GPU) or a split by speaker (GPU, then a CPU machine) on rented machines.
-    It costs money: owners and admins only."""
+    """Queue an analysis (GPU) or a split by speaker (GPU, then a CPU machine) on rented machines;
+    with machine="cpu", all of it on a rented CPU machine (slower, no GPU needed). It costs money:
+    owners and admins only."""
     from .analysis import diarization_args
     from .library import _owner_or_admin
     from .remote_jobs import configuration_blockers, create_job, start_job
@@ -80,7 +97,9 @@ def start_remote(
     src = get_source(s, tenant, source_id)
     require_source_permission(src)
     if not (src.path or "").startswith("gs://"):
-        raise UserError(f"{src.file_name} is only on this Mac; a remote GPU can't read it")
+        raise UserError(f"{src.file_name} is only on this Mac; a rented machine can't read it")
+    if machine == CPU and not get_settings().remote_shared_machines:
+        raise UserError("Remote CPU runs on the shared machines, which are switched off")
     blockers = configuration_blockers()
     if blockers:
         raise UserError("Remote processing isn't set up: " + ", ".join(blockers))
@@ -88,10 +107,12 @@ def start_remote(
     if running is not None:
         raise UserError(f"{src.file_name} already has a job {running.status} (run {running.id})")
     speakers = len(src.upload_speakers) or None
-    run = start_run(s, kind, src, {"by": user.handle if user else None, "speakers": speakers, "where": GPU})
+    params = {"by": user.handle if user else None, "speakers": speakers, "where": GPU}  # where: rented
+    run = start_run(s, kind, src, {**params, **({"machine": CPU} if machine == CPU else {})})
     run.status = QUEUED
-    tracker = Tracker(PLAN[kind])
-    run.progress = {"step": "waiting for a GPU", "pct": 0, "stages": tracker.out(), "at": _now().isoformat()}
+    tracker = Tracker(plan_of(run))
+    waiting = "waiting for a CPU machine" if machine == CPU else "waiting for a GPU"
+    run.progress = {"step": waiting, "pct": 0, "stages": tracker.out(), "at": _now().isoformat()}
     s.flush()
     job = create_job(
         s,
@@ -103,6 +124,7 @@ def start_remote(
         reprocess=True,
         library=True,
         num_speakers=speakers,
+        device="cpu" if machine == CPU else "cuda",
     )
     if kind == SPLIT:  # what the CPU machine needs to make the same clip list a split here makes
         store = store or RemoteStorage()
@@ -121,6 +143,8 @@ def start_remote(
         job.state = {**job.state, "mode": "split", "run_id": run.id}
     else:
         job.state = {**job.state, "only": GPU, "run_id": run.id}
+    if machine == CPU:  # both stages on one shared CPU machine (services/remote_lanes.machine_kind)
+        job.state = {**job.state, "machine": CPU}
     if get_settings().remote_shared_machines:  # one GPU and one CPU machine for all recordings
         job.state = {**job.state, "lanes": True}
     start_job(job)
@@ -156,10 +180,12 @@ def resume_remote(s: Session, tenant: Tenant, old: Run, user: User | None) -> Ru
     running = _busy(s, src)
     if running is not None:
         raise UserError(f"{src.file_name} already has a job {running.status} (run {running.id})")
-    params = {k: v for k, v in (old.params or {}).items() if k in ("speakers", "where", "remote_job")}
+    params = {
+        k: v for k, v in (old.params or {}).items() if k in ("speakers", "where", "machine", "remote_job")
+    }
     run = start_run(s, SPLIT, src, {**params, "by": user.handle if user else None, "resumed_from": old.id})
     run.status = QUEUED
-    run.progress = {"step": "starting a CPU machine", "pct": 0, "stages": Tracker(GPU_SPLIT).out()}
+    run.progress = {"step": "starting a CPU machine", "pct": 0, "stages": Tracker(plan_of(run)).out()}
     s.flush()
     store = RemoteStorage()
     uri = f"{job.spec['output_uri']}/{SPLIT_SETTINGS}"
@@ -175,10 +201,12 @@ def resume_remote(s: Session, tenant: Tenant, old: Run, user: User | None) -> Ru
 def _events(run: Run, job: RemoteMediaJob) -> list[tuple[str, str]]:
     """(when, what) in order: the coordinator's own steps around each machine's steps."""
     resumed = (run.params or {}).get("resumed_from")
+    cpu = on_cpu(run)
     if resumed:  # the GPU part was done by an earlier run: only the CPU machine's steps are this run's
-        out = [(run.started_at.isoformat(), f"Using the GPU's results from run {resumed}")]
+        what = "analysis" if cpu else "GPU's results"
+        out = [(run.started_at.isoformat(), f"Using the {what} from run {resumed}")]
     else:
-        out = [(run.started_at.isoformat(), "Waiting for a GPU")]
+        out = [(run.started_at.isoformat(), "Waiting for a CPU machine" if cpu else "Waiting for a GPU")]
     for stage in (CPU,) if resumed else (GPU, CPU):
         details: dict[str, Any] = job.state.get(stage, {})
         machine = stage.upper()
@@ -208,12 +236,13 @@ def _lane_events(job: RemoteMediaJob, stage: str, details: dict[str, Any]) -> li
     lane = s.get(RemoteMediaJob, details["lane"]) if s is not None else None
     if lane is None or not queued:
         return out
-    machine: dict[str, Any] = lane.state.get(stage, {})
+    kind = str(lane.state.get("stage", stage))  # the machine's: a CPU one may analyse too
+    machine: dict[str, Any] = lane.state.get(kind, {})
     since = _when(queued)
     if machine.get("attempted_at") and _when(machine["attempted_at"]) >= since:
-        name = machine.get("gpu_type") if stage == GPU else None
+        name = machine.get("gpu_type") if kind == GPU else None
         out.append(
-            (machine["attempted_at"], f"Starting the {stage.upper()} machine{f' ({name})' if name else ''}")
+            (machine["attempted_at"], f"Starting the {kind.upper()} machine{f' ({name})' if name else ''}")
         )
         out += [
             (step["started_at"], str(step["name"]))
@@ -229,20 +258,21 @@ def _when(at: str) -> datetime:
 
 
 def _show(run: Run, job: RemoteMediaJob, extra: list[tuple[str, str]] | None = None) -> Tracker:
-    tracker = Tracker(PLAN[run.kind])
+    tracker = Tracker(plan_of(run))
     log: list[dict[str, str]] = []
     for at, text in [*_events(run, job), *(extra or [])]:
         when = _when(at)
         tracker.see(text, when)
         if len(log) < LOG_LINES:
             log.append({"at": when.isoformat(), "text": text})
-    current = tracker.plan[tracker.at].label if tracker.at >= 0 else "Waiting for a GPU"
+    current = tracker.plan[max(0, tracker.at)].label
     detail = (job.progress or {}).get("step")
     stage = str(job.state.get("stage", GPU))
     mine: dict[str, Any] = job.state.get(stage, {})
     if mine.get("lane") and not mine.get("started_at") and mine.get("ahead"):
         # in line on a shared machine: whatever the machine did meanwhile isn't this job's step
-        current, detail = f"Waiting for the {stage.upper()} machine", (job.progress or {}).get("step")
+        kind = CPU if on_cpu(run) else stage
+        current, detail = f"Waiting for the {kind.upper()} machine", (job.progress or {}).get("step")
     run.progress = {
         "step": f"{current}: {detail}" if detail and detail.lower() != current.lower() else current,
         "pct": round(100 * max(0, tracker.at) / len(tracker.plan)),

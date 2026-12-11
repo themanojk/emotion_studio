@@ -80,6 +80,7 @@ def create_job(
     reprocess: bool = False,
     library: bool = False,
     num_speakers: int | None = None,
+    device: str = "cuda",
 ) -> RemoteMediaJob:
     """Prepare a draft and pin source generation; creating a draft never provisions compute."""
     if not authorized:
@@ -113,6 +114,7 @@ def create_job(
         cpu_workers=min(settings.remote_cpu_workers, settings.runpod_cpu_cores),
         categories_sha256=digest_file(settings.categories_path),
         **({"num_speakers": num_speakers} if num_speakers else {}),
+        **({"device": device} if device != "cuda" else {}),
     )
     key = hashlib.sha256(
         json.dumps({"source": source.model_dump(), "options": options.model_dump()}, sort_keys=True).encode()
@@ -378,9 +380,16 @@ def pod_payload(spec: JobSpec, stage: str, details: dict[str, Any], state: dict[
 
 
 def machine_payload(
-    command: list[str], stage: str, name: str, progress_uri: str, lifetime_seconds: int
+    command: list[str],
+    stage: str,
+    name: str,
+    progress_uri: str,
+    lifetime_seconds: int,
+    *,
+    analysis: bool = False,
 ) -> dict[str, Any]:
-    """A pod running `command` (after installing the worker): RunPod removes it at `stopAt`."""
+    """A pod running `command` (after installing the worker): RunPod removes it at `stopAt`.
+    `analysis`: a CPU machine that also analyses (who speaks when, the sounds) on its cores."""
     settings = get_settings()
     deadline = datetime.now(UTC) + timedelta(seconds=lifetime_seconds)
     payload: dict[str, Any] = {
@@ -402,10 +411,13 @@ def machine_payload(
     if settings.gcs_project:
         payload["env"]["EMOTION_CLIPS_GCS_PROJECT"] = settings.gcs_project
     if settings.runpod_bootstrap:
-        boot = bootstrap_payload(command, stage, progress_uri)
+        extras = ["remote-cpu", "remote-gpu"] if analysis else None
+        boot = bootstrap_payload(command, stage, progress_uri, extras)
         payload.pop("templateId")
         payload["env"].update(boot.pop("env"))
         payload.update(boot)
+    if analysis:
+        payload["env"]["EMOTION_ANALYSIS_THREADS"] = str(settings.runpod_cpu_cores)
     if settings.runpod_data_centers:
         payload["dataCenterIds"] = settings.runpod_data_centers
     payload["gpu" if stage == "gpu" else "cpu"] = (

@@ -58,7 +58,9 @@ function MachineCard({ m, now }: { m: Machine; now: number }) {
     <Card className="gap-3 p-4" aria-label={`${m.stage.toUpperCase()} machine`}>
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <Icon aria-hidden className="size-4 text-muted-foreground" />
-        <span className="font-medium">{m.stage.toUpperCase()} machine</span>
+        <span className="font-medium">
+          {m.stage.toUpperCase()} machine{m.analysis && " (analyses too)"}
+        </span>
         {m.machine && <span className="text-xs text-muted-foreground">{m.machine}</span>}
         <Badge variant={m.phase === "failed" ? "destructive" : ended ? "outline" : "secondary"}>
           {PHASE[m.phase] ?? m.phase}

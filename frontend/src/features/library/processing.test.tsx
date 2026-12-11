@@ -109,6 +109,14 @@ test("pick several recordings and process them together", async () => {
     { source_ids: [3, 1], job: "split", where: "gpu" },
     expect.anything(),
   );
+  // or all of it on a rented CPU machine, no GPU
+  await userEvent.click(screen.getByRole("radio", { name: "Remote CPU" }));
+  expect(within(bar).getByRole("button", { name: "Find laughs" })).toBeDisabled();
+  await userEvent.click(within(bar).getByRole("button", { name: "Split by speaker" }));
+  expect(mutate).toHaveBeenLastCalledWith(
+    { source_ids: [3, 1], job: "split", where: "cpu" },
+    expect.anything(),
+  );
 });
 
 test("a finished job keeps its steps and a timestamped log", async () => {
@@ -203,6 +211,7 @@ test("the shared machines show what each is doing and its queue in order", () =>
       phase: "working",
       machine: "NVIDIA RTX PRO 4000 Blackwell",
       jobs_at_once: 1,
+      analysis: false,
       requested_at: at(10),
       ready_at: at(7),
       ended_at: null,

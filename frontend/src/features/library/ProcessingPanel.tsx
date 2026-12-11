@@ -43,6 +43,7 @@ function Row({
               <span className="text-muted-foreground">
                 {NAME[run.kind]}
                 {run.where === "gpu" && " · Remote GPU"}
+                {run.where === "cpu" && " · Remote CPU"}
               </span>
               <RunBadge run={run} />
               {current && <span className="truncate text-muted-foreground">{current}</span>}

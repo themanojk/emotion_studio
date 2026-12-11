@@ -25,6 +25,8 @@ class Step:
 
 GPU_ANALYSE = "analyse@gpu"  # an analysis on a rented GPU (services/remote_library.py)
 GPU_SPLIT = "split@gpu"  # a split: the analysis on a rented GPU, the clip list on a CPU machine
+CPU_ANALYSE = "analyse@cpu"  # an analysis on a rented CPU machine ("Remote CPU")
+CPU_SPLIT = "split@cpu"  # a split all on one rented CPU machine: the analysis, then the clip list
 
 PLANS: dict[str, list[Step]] = {
     # the pod's own step names (bootstrap, then services/remote_stages.analyze), grouped
@@ -112,6 +114,27 @@ PLANS: dict[str, list[Step]] = {
         Step("approve", "Approving automatically", ("approving",)),
     ],
 }
+
+
+def _on_cpu(plan: list[Step]) -> list[Step]:
+    """A rented-GPU plan with its analysis on a CPU machine: the same steps, named for that."""
+    swap = {
+        "wait": Step("wait", "Waiting for a CPU machine", ("waiting for a cpu machine",)),
+        "start": Step("start", "Starting the CPU machine", ("starting the cpu machine",)),
+        "remove": Step("remove", "Removing the CPU machine", ("removing the cpu machine",)),
+    }
+    out = [swap.get(step.key, step) for step in plan]
+    if any(step.key == "cpu_wait" for step in plan):  # one machine does both: no handing over
+        out = [
+            Step("check", "Checking the analysis", step.starts) if step.key == "check" else step
+            for step in out
+            if step.key != "remove"
+        ]
+    return out
+
+
+PLANS[CPU_ANALYSE] = _on_cpu(PLANS[GPU_ANALYSE])
+PLANS[CPU_SPLIT] = _on_cpu(PLANS[GPU_SPLIT])
 
 
 def _iso(t: datetime | None) -> str | None:

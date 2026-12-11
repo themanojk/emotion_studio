@@ -181,8 +181,11 @@ def analyze(spec: JobSpec, store: RemoteStorage, folder: Path, reporter: Reporte
     from ..pipeline.detect import SED_FPS, SED_SR, SoundDetector, detect_laughs
     from ..pipeline.speakers import PyannoteDiarizer
 
-    if not torch.cuda.is_available():
+    device = spec.options.device
+    if device == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("GPU stage requires CUDA; refusing silent CPU fallback")
+    if device == "cpu":  # a CPU machine's analysis: all its cores (the pod pins the BLAS pools to 1)
+        torch.set_num_threads(int(os.environ.get("EMOTION_ANALYSIS_THREADS") or os.cpu_count() or 1))
     settings = get_settings()
     if digest_file(settings.categories_path) != spec.options.categories_sha256:
         raise ValueError("Container category configuration differs from the submitted job")
@@ -195,7 +198,7 @@ def analyze(spec: JobSpec, store: RemoteStorage, folder: Path, reporter: Reporte
     audio, rate = sf.read(pcm, dtype="float32")
     duration_ms = round(len(audio) * 1000 / rate)
     reporter.report("Loading speaker model", force=True, duration_ms=duration_ms)
-    diarizer = PyannoteDiarizer(spec.options.diarization_model, settings.hf_token, "cuda")
+    diarizer = PyannoteDiarizer(spec.options.diarization_model, settings.hf_token, device)
 
     def hook(
         step_name: str,
@@ -230,10 +233,11 @@ def analyze(spec: JobSpec, store: RemoteStorage, folder: Path, reporter: Reporte
     ]
     # Release speaker inference memory before loading CNN14.
     del diarizer, audio
-    torch.cuda.empty_cache()
+    if device == "cuda":
+        torch.cuda.empty_cache()
     reporter.report("Loading event model", force=True, duration_ms=duration_ms)
     categories = event_categories()
-    detector = SoundDetector("cuda", categories)
+    detector = SoundDetector(device, categories)
     event_pcm = folder / "events.wav"
     decode_audio(source, event_pcm, SED_SR)
     events: list[Interval] = []

@@ -74,7 +74,7 @@ export function LibraryPage() {
     : !remote.data
       ? "Checking the remote GPU setup…"
       : null;
-  const onGpu = where === "gpu";
+  const onGpu = where !== "here"; // on rented machines: a GPU, or a CPU machine only
   const known = useMemo(() => new Set(data?.map((s) => s.id)), [data]);
   // in the panel: what's being processed now, what was sent together, and what's picked
   const busy = data
@@ -105,7 +105,7 @@ export function LibraryPage() {
           if (only == null) setSelected(new Set());
           if (queued.length > 0)
             toast.success(
-              `${JOB_WORDS[job]}${at === "gpu" ? " on a remote GPU" : ""}: ${queued.length} recording${queued.length === 1 ? "" : "s"} queued`,
+              `${JOB_WORDS[job]}${at === "gpu" ? " on a remote GPU" : at === "cpu" ? " on a remote CPU machine" : ""}: ${queued.length} recording${queued.length === 1 ? "" : "s"} queued`,
             );
           for (const r of refused) {
             const name = data?.find((s) => s.id === r.source_id)?.file_name ?? `#${r.source_id}`;
@@ -157,6 +157,16 @@ export function LibraryPage() {
             >
               Remote GPU
             </ToggleGroupItem>
+            <ToggleGroupItem
+              value="cpu"
+              disabled={gpuBlocked != null}
+              title={
+                gpuBlocked?.replace("Remote GPU", "Remote processing") ??
+                "On one rented CPU machine, no GPU: it finds who speaks when on its cores (3 to 5 times slower than a GPU, about the same price), then for a split makes the clips too. Recordings take turns on it. Costs money (owners and admins)."
+              }
+            >
+              Remote CPU
+            </ToggleGroupItem>
           </ToggleGroup>
           <Button
             size="sm"
@@ -180,9 +190,11 @@ export function LibraryPage() {
             variant="outline"
             disabled={process.isPending}
             title={
-              onGpu
+              where === "gpu"
                 ? "Who speaks when on a GPU, then a CPU machine transcribes and cuts the clips; they come into the Library"
-                : undefined
+                : where === "cpu"
+                  ? "Who speaks when, then the transcribing and cutting, all on one rented CPU machine; the clips come into the Library"
+                  : undefined
             }
             onClick={() => run("split")}
           >

@@ -68,7 +68,13 @@ def run_out(r: Run) -> RunOut:
         stages=[RunStage(**x) for x in p.get("stages") or Tracker(r.kind).out()],
         source_id=r.source_id,
         log=[RunLogLine(**x) for x in p.get("log") or []],
-        where="gpu" if (r.params or {}).get("where") == "gpu" else "here",
+        where=(
+            "here"
+            if (r.params or {}).get("where") != "gpu"
+            else "cpu"
+            if (r.params or {}).get("machine") == "cpu"
+            else "gpu"
+        ),
     )
 
 
@@ -213,15 +219,16 @@ def process_sources(
     from ..services.analysis import start_analysis
 
     start = {"find": svc.start_scan, "split": queue_split, "analyse": start_analysis}[body.job]
-    if body.where == "gpu":
+    if body.where in ("gpu", "cpu"):
         if body.job == "find":
             raise UserError("Find laughs runs on this Mac (it takes seconds once the audio is analysed)")
+        machine = body.where
         from ..services.remote_library import start_remote
 
         kind = {"analyse": ANALYSE, "split": SPLIT}[body.job]
 
         def on_gpu(s_: Session, t_: Tenant, source_id: int, user_: User | None, _enqueue: object) -> Run:
-            run = start_remote(s_, t_, source_id, user_, kind)
+            run = start_remote(s_, t_, source_id, user_, kind, machine=machine)
             s_.commit()
             return run
 

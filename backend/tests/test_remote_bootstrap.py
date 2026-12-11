@@ -63,3 +63,8 @@ def test_direct_install_payload_uses_secret_references_and_exec_arguments(monkey
     assert payload["env"]["EMOTION_CLIPS_REMOTE_ADC_JSON"] == "{{ RUNPOD_SECRET_gcs }}"
     assert payload["env"]["HF_TOKEN"] == "{{ RUNPOD_SECRET_hf }}"
     assert "HF_TOKEN" not in bootstrap.bootstrap_payload(command, "cpu", "gs://x/bootstrap.json")["env"]
+    # a CPU machine that analyses too: both stages' packages, and the token the speaker model needs
+    both = bootstrap.bootstrap_payload(command, "cpu", "gs://x/bootstrap.json", ["remote-cpu", "remote-gpu"])
+    assert both["env"]["EMOTION_EXTRAS"] == "remote-cpu,remote-gpu"
+    assert both["env"]["HF_TOKEN"] == "{{ RUNPOD_SECRET_hf }}"
+    assert '"--extra", extra' in both["entrypoint"][2] and "EMOTION_EXTRAS" in both["entrypoint"][2]

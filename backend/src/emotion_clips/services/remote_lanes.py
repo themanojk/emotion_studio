@@ -62,9 +62,16 @@ def _at(value: str) -> datetime | None:
     return at if at.tzinfo else at.replace(tzinfo=UTC)
 
 
-def jobs_at_once(stage: str) -> int:
-    """Recordings a machine works on at once: one on the GPU (it has one card), a few on the CPU."""
-    return get_settings().remote_lane_cpu_jobs if stage == "cpu" else 1
+def jobs_at_once(stage: str, analysis: bool = False) -> int:
+    """Recordings a machine works on at once: one on the GPU (it has one card), a few on the CPU;
+    one on a CPU machine that analyses too (an analysis takes all its cores)."""
+    return get_settings().remote_lane_cpu_jobs if stage == "cpu" and not analysis else 1
+
+
+def machine_kind(state: dict[str, Any], stage: str) -> tuple[str, bool]:
+    """The shared machine a recording's stage runs on: (its kind, whether it analyses on CPU). A
+    "Remote CPU" job (state machine="cpu") does both its stages on one CPU machine."""
+    return ("cpu", True) if state.get("machine") == "cpu" else (stage, False)
 
 
 # ---------------------------------------------------------------- on the machine
@@ -208,8 +215,11 @@ def accepting(lane: RemoteMediaJob) -> bool:
     return not (stop_at and (stop_at - _now()).total_seconds() < settings.remote_stage_timeout_seconds + 300)
 
 
-def open_lane(s: Session, tenant: Tenant, stage: str, member: RemoteMediaJob) -> RemoteMediaJob:
-    """The team's machine for `stage` that takes new work, or a new one (started on the next pass)."""
+def open_lane(
+    s: Session, tenant: Tenant, stage: str, member: RemoteMediaJob, analysis: bool = False
+) -> RemoteMediaJob:
+    """The team's machine for `stage` that takes new work, or a new one (started on the next pass).
+    `analysis`: a CPU machine with the analysis's models too (a "Remote CPU" job's)."""
     from .remote_jobs import TERMINAL
 
     rows = s.scalars(
@@ -219,7 +229,12 @@ def open_lane(s: Session, tenant: Tenant, stage: str, member: RemoteMediaJob) ->
         .order_by(RemoteMediaJob.created_at)
     )
     for lane in rows:
-        if lane.state.get("lane") and lane.state.get("stage") == stage and accepting(lane):
+        if (
+            lane.state.get("lane")
+            and lane.state.get("stage") == stage
+            and bool(lane.state.get("analysis")) == analysis
+            and accepting(lane)
+        ):
             return lane
     identity = uuid.uuid4().hex
     lane = RemoteMediaJob(
@@ -228,7 +243,14 @@ def open_lane(s: Session, tenant: Tenant, stage: str, member: RemoteMediaJob) ->
         request_key=f"lane-{identity}",
         status="queued",
         spec={"output_uri": str(member.spec["output_uri"]).rsplit("/", 1)[0] + f"/lane-{identity}"},
-        state={"lane": True, "stage": stage, stage: {"attempt": 1}, "items": [], "accepting": True},
+        state={
+            "lane": True,
+            "stage": stage,
+            stage: {"attempt": 1},
+            "items": [],
+            "accepting": True,
+            **({"analysis": True} if analysis else {}),
+        },
         progress={},
     )
     s.add(lane)
@@ -245,17 +267,32 @@ def _publish_queue(store: Any, lane: RemoteMediaJob, state: dict[str, Any]) -> N
         state["published"] = mark
 
 
-def enqueue(store: Any, lane: RemoteMediaJob, job: RemoteMediaJob, args: list[str], root: str) -> int:
+def enqueue(
+    store: Any,
+    lane: RemoteMediaJob,
+    job: RemoteMediaJob,
+    args: list[str],
+    root: str,
+    stage: str | None = None,
+) -> int:
     """Put a recording's stage at the end of a lane's queue; its number there."""
     state = copy.deepcopy(lane.state)
+    stage = stage or str(job.state.get("stage") or "")
     finished = (lane.progress or {}).get("finished", {})
     for item in state["items"]:
         # already queued and not done (another coordinator overwrote the job's notes, say): one
-        # entry per recording, so the machine never does the same work twice
-        if item["job"] == job.id and not item.get("cancelled") and str(item["seq"]) not in finished:
+        # entry per recording's stage, so the machine never does the same work twice
+        if (
+            item["job"] == job.id
+            and item.get("stage", stage) == stage
+            and not item.get("cancelled")
+            and str(item["seq"]) not in finished
+        ):
             return int(item["seq"])
     seq = len(state["items"]) + 1
-    state["items"].append({"seq": seq, "job": job.id, "args": args, "root": root, "queued_at": _iso()})
+    state["items"].append(
+        {"seq": seq, "job": job.id, "stage": stage, "args": args, "root": root, "queued_at": _iso()}
+    )
     _publish_queue(store, lane, state)
     lane.state = state
     return seq
@@ -289,10 +326,16 @@ def lane_payload(lane: RemoteMediaJob, details: dict[str, Any]) -> dict[str, Any
     stage = str(lane.state["stage"])
     until = _now() + timedelta(seconds=settings.remote_lane_max_seconds - 120)
     command = ["python", "-m", "emotion_clips.worker.remote", "lane", "--root", lane_root(lane)]
-    command += ["--stage", stage, "--jobs", str(jobs_at_once(stage))]
+    analysis = bool(lane.state.get("analysis"))
+    command += ["--stage", stage, "--jobs", str(jobs_at_once(stage, analysis))]
     command += ["--idle", str(settings.remote_lane_idle_seconds), "--until", _iso(until)]
     return machine_payload(
-        command, stage, details["name"], f"{lane_root(lane)}/bootstrap.json", settings.remote_lane_max_seconds
+        command,
+        stage,
+        details["name"],
+        f"{lane_root(lane)}/bootstrap.json",
+        settings.remote_lane_max_seconds,
+        analysis=analysis,
     )
 
 
@@ -409,7 +452,7 @@ def step_in_lane(
             details.setdefault("ended_at", now_iso())
             job.status = "cancelled"
         return
-    machine = f"The shared {stage.upper()} machine"
+    machine = f"The shared {machine_kind(state, stage)[0].upper()} machine"
     began_at = _at(details["started_at"]) if details.get("started_at") else None
     if (
         began_at
@@ -441,8 +484,9 @@ def step_in_lane(
             job.status = "completed"
         return
     if lane is None:
-        lane = open_lane(s, tenant, stage, job)
-        seq = enqueue(store, lane, job, stage_args(spec, stage, details, state), root)
+        kind, analysis = machine_kind(state, stage)
+        lane = open_lane(s, tenant, kind, job, analysis)
+        seq = enqueue(store, lane, job, stage_args(spec, stage, details, state), root, stage)
         details.update(lane=lane.id, seq=seq)
         details.setdefault("queued_at", now_iso())
     if details.get("started_at"):
@@ -511,7 +555,9 @@ def machines(s: Session, tenant: Tenant) -> list[dict[str, Any]]:
             member = s.get(RemoteMediaJob, item["job"])
             run = s.get(Run, member.state.get("run_id")) if member is not None else None
             src = s.get(Source, run.source_id) if run is not None and run.source_id else None
-            mine: dict[str, Any] = member.state.get(stage, {}) if member is not None else {}
+            # the recording's own stage there (a CPU machine that analyses runs both)
+            own = str(item.get("stage") or stage)
+            mine: dict[str, Any] = member.state.get(own, {}) if member is not None else {}
             if item.get("cancelled") and key not in running:
                 state, step = "cancelled", None
             elif key in finished or mine.get("ended_at"):
@@ -560,7 +606,8 @@ def machines(s: Session, tenant: Tenant) -> list[dict[str, Any]]:
                 or (
                     f"{details.get('allocated_cores')} CPU cores" if details.get("allocated_cores") else None
                 ),
-                "jobs_at_once": jobs_at_once(stage),
+                "jobs_at_once": jobs_at_once(stage, bool(lane.state.get("analysis"))),
+                "analysis": bool(lane.state.get("analysis")),
                 "requested_at": details.get("attempted_at"),
                 "ready_at": status.get("started_at"),
                 "ended_at": details.get("ended_at"),

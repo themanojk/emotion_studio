@@ -53,6 +53,8 @@ class AnalysisOptions(Contract):
     boundary_guard_ms: int = Field(default=100, ge=0, le=1000)
     cpu_workers: int = Field(default=4, ge=1, le=32)
     categories_sha256: str
+    # where the analysis (who speaks when, the sound scores) runs: a GPU, or a CPU machine's cores
+    device: Literal["cuda", "cpu"] = "cuda"
 
     @model_validator(mode="after")
     def lengths(self) -> AnalysisOptions:
