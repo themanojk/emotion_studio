@@ -12,7 +12,7 @@ from sqlalchemy import select
 from emotion_clips.core.media import local_media
 from emotion_clips.core.remote_contract import JobSpec
 from emotion_clips.db import Source, session_scope
-from emotion_clips.db.models import Clip, RemoteMediaJob
+from emotion_clips.db.models import Clip, RemoteMediaJob, Tenant
 from emotion_clips.services import remote_jobs as jobs
 from emotion_clips.services import remote_lanes as lanes
 from emotion_clips.services import remote_library as lib
@@ -331,3 +331,34 @@ def test_the_machine_runs_its_queue_in_turn_then_stops_when_idle(monkeypatch, tm
     lanes.run_lane(root, "gpu", 1, 180, now[0] + timedelta(minutes=30), store=store2,
                    start=lambda a: procs2.append(a), clock=lambda: now[0], sleep=lambda _: None)  # fmt: skip
     assert not procs2 and store2.read_json(f"{root}/lane.json")["stopped_at"]
+
+
+def test_another_coordinator_cannot_double_queue_or_transcribe_an_analysis(api, url, source, shared):  # noqa: F811
+    """An older copy of the app on the same database: it overwrites a recording's notes (so this
+    one would queue it again) and moves a finished analysis on to a CPU stage."""
+    store, pods = shared, Pods()
+    (made,) = api.post(
+        "/api/v1/sources/process", json={"source_ids": [source], "job": "analyse", "where": "gpu"}, headers=MK
+    ).json()
+    run_id = made["run"]["id"]
+    job = tick(url, _job(url, run_id).id, store, pods)
+    gpu = job.state["gpu"]["lane"]
+    with session_scope(url) as s:  # its place in the queue, forgotten
+        row = s.get_one(RemoteMediaJob, job.id)
+        row.state = {**row.state, "gpu": {"attempt": 1, "pod_id": "theirs"}}
+    job = tick(url, job.id, store, pods)
+    assert job.state["gpu"]["seq"] == 1 and len(_lane(url, gpu).state["items"]) == 1  # not queued twice
+
+    _machine(store, _lane(url, gpu), running=[1])
+    _gpu_done(store, job, _steps(store, job, ["Downloading source"]))
+    assert tick(url, job.id, store, pods).status == "completed"
+    with session_scope(url) as s:  # ... and moved on to a CPU stage, which this one then queued
+        row = s.get_one(RemoteMediaJob, job.id)
+        cpu = lanes.open_lane(s, s.get_one(Tenant, row.project_id), "cpu", row)
+        seq = lanes.enqueue(store, cpu, row, ["stage"], "root")
+        row.state = {**row.state, "stage": "cpu", "cpu": {"attempt": 1, "lane": cpu.id, "seq": seq}}
+        row.status = "queued"
+        cpu_id = cpu.id
+    job = tick(url, job.id, store, pods)
+    assert job.status == "completed" and job.state["stage"] == "gpu"  # an analysis: no CPU part
+    assert _lane(url, cpu_id).state["items"][0]["cancelled"]

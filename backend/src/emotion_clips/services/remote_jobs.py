@@ -445,6 +445,22 @@ def reconcile(
     if job.status in TERMINAL:
         return job
     store, provider = store or RemoteStorage(), provider or RunPod()
+    if (
+        job.state.get("only") == "gpu"
+        and job.state.get("stage") == "cpu"
+        and job.state.get("gpu", {}).get("verified")
+    ):
+        # an analysis ends with its verified GPU part; an older coordinator on the same database
+        # moves it on to a CPU stage anyway: take back anything queued for that, and finish it
+        cpu = job.state.get("cpu") or {}
+        lane = s.get(RemoteMediaJob, cpu["lane"]) if cpu.get("lane") else None
+        if lane is not None and cpu.get("seq") and lane.status not in TERMINAL:
+            from .remote_lanes import cancel_item
+
+            cancel_item(store, lane, int(cpu["seq"]))
+        job.state = {**job.state, "stage": "gpu"}
+        job.status, job.error = "completed", None
+        return job
     if job.state.get("lane"):  # a shared machine (services/remote_lanes.py)
         from .remote_lanes import reconcile_lane
 

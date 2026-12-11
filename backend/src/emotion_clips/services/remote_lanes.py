@@ -248,6 +248,12 @@ def _publish_queue(store: Any, lane: RemoteMediaJob, state: dict[str, Any]) -> N
 def enqueue(store: Any, lane: RemoteMediaJob, job: RemoteMediaJob, args: list[str], root: str) -> int:
     """Put a recording's stage at the end of a lane's queue; its number there."""
     state = copy.deepcopy(lane.state)
+    finished = (lane.progress or {}).get("finished", {})
+    for item in state["items"]:
+        # already queued and not done (another coordinator overwrote the job's notes, say): one
+        # entry per recording, so the machine never does the same work twice
+        if item["job"] == job.id and not item.get("cancelled") and str(item["seq"]) not in finished:
+            return int(item["seq"])
     seq = len(state["items"]) + 1
     state["items"].append({"seq": seq, "job": job.id, "args": args, "root": root, "queued_at": _iso()})
     _publish_queue(store, lane, state)
