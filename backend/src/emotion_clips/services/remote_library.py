@@ -422,7 +422,8 @@ def sync_all(store: Any = None) -> int:
     for job_id in ids:
         try:
             with session_scope() as s:
-                job = s.get_one(RemoteMediaJob, job_id)
+                # locked: the coordinator's own pass runs alongside (worker/remote.py)
+                job = s.get_one(RemoteMediaJob, job_id, with_for_update=True)
                 sync(s, job, store)
                 run = s.get(Run, job.state.get("run_id"))
                 if run is None or (run.status not in (QUEUED, RUNNING) and job.status in TERMINAL):

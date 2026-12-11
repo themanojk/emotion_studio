@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import threading
 import time
 from typing import Literal, cast
 
@@ -72,11 +73,27 @@ def main() -> None:
         return
     from ..services.remote_library import sync_all
 
+    if args.once:
+        reconcile_all()
+        sync_all()
+        return
+    # Library jobs (their steps, and their results once verified) in a thread of their own:
+    # bringing a split's clips in takes minutes, and the machines mustn't wait for it (a shared
+    # machine with nothing new queued stops itself)
+    threading.Thread(target=_sync_forever, name="library-sync", daemon=True).start()
     while True:
         reconcile_all()
-        sync_all()  # Library analyses on a GPU: their steps, and their results once verified
-        if args.once:
-            return
+        time.sleep(get_settings().remote_poll_seconds)
+
+
+def _sync_forever() -> None:
+    from ..services.remote_library import sync_all
+
+    while True:
+        try:
+            sync_all()
+        except Exception as exc:  # one bad pass mustn't end the Library's updates
+            logger.error("Library sync pass failed (%s)", type(exc).__name__)
         time.sleep(get_settings().remote_poll_seconds)
 
 
