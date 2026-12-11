@@ -428,3 +428,57 @@ def test_a_gpu_job_spec_leaves_the_device_unsaid():
     assert again.device == "cuda"
     cpu = AnalysisOptions(diarization_model="m", vosk_model="v", categories_sha256="x", device="cpu")
     assert AnalysisOptions.model_validate(cpu.model_dump(mode="json")).device == "cpu"
+
+
+def test_a_split_after_a_remote_analysis_reuses_it(api, url, source, shared):  # noqa: F811
+    """Analysed on a rented machine already: the split makes only the clip list, from that
+    analysis (the same remote job), with no GPU and no analysis again."""
+    store, pods = shared, Pods()
+    (made,) = api.post(
+        "/api/v1/sources/process", json={"source_ids": [source], "job": "analyse", "where": "gpu"}, headers=MK
+    ).json()
+    analysed = made["run"]["id"]
+    job = tick(url, _job(url, analysed).id, store, pods)
+    gpu = job.state["gpu"]["lane"]
+    _machine(store, _lane(url, gpu), running=[1])
+    _gpu_done(store, job, _steps(store, job, ["Downloading source"]))
+    assert tick(url, job.id, store, pods).status == "completed"
+    _sync(url, analysed, store)
+    assert _page(api, source)["status"] == "done"
+
+    (made,) = api.post(
+        "/api/v1/sources/process", json={"source_ids": [source], "job": "split", "where": "cpu"}, headers=MK
+    ).json()
+    assert made["error"] is None
+    split = made["run"]["id"]
+    again = _job(url, split)
+    assert again.id == job.id and again.state["stage"] == "cpu" and again.state["cpu"]["attempt"] == 1
+    assert "only" not in again.state and "machine" not in again.state  # the usual CPU machine
+    again = tick(url, again.id, store, pods)
+    cpu = again.state["cpu"]["lane"]
+    assert cpu != gpu and not _lane(url, cpu).state.get("analysis")
+    (item,) = store.read_json(f"{_lane(url, cpu).spec['output_uri']}/queue.json")["items"]
+    assert item["stage"] == "cpu" and "--split" in item["args"]
+    assert len(_lane(url, gpu).state["items"]) == 1  # the GPU machine got nothing new
+
+    _clip_list(store, again, split, source)
+    assert tick(url, again.id, store, pods).status == "completed"
+    _sync(url, split, store)
+    page = _page(api, source)
+    assert page["status"] == "done", page["error"]
+    assert page["log"][0]["text"] == f"Using the analysis from run {analysed}"
+    assert page["log"][-1]["text"] == "Done: 2 clips from 2 voices (2 new)"
+    started = {s["key"] for s in page["stages"] if s["started_at"]}
+    assert not started & {"start", "speakers", "sounds"}  # nothing analysed again
+
+
+def test_the_clip_list_after_an_analysis_gets_a_folder_of_its_own():
+    """An analysis another coordinator once sent to a CPU machine (its files in cpu/attempt-1):
+    the split's clip list is attempt 2, so those files are never taken for it."""
+    job = RemoteMediaJob(
+        state={"stage": "cpu", "only": "gpu", "gpu": {"verified": True}, "cpu": {"attempt": 1, "seq": 3}},
+        status="completed",
+    )
+    lib._clip_list_next(job)
+    assert job.state["stage"] == "cpu" and job.state["cpu"] == {"attempt": 2}
+    assert job.state["history"][0]["seq"] == 3 and "only" not in job.state and job.status == "queued"

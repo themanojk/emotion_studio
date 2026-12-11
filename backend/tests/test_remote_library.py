@@ -320,6 +320,6 @@ def test_try_again_after_the_cpu_machine_failed_keeps_the_gpu_result(api, url, s
     assert "cpu" in pods.created[-1] and "gpu" not in pods.created[-1]
     _sync(url, again["id"], store)
     page = api.get("/api/v1/runs", params={"source": source}).json()[0]["runs"][0]
-    assert page["log"][0]["text"] == f"Using the GPU's results from run {first}"
+    assert page["log"][0]["text"] == f"Using the analysis from run {first}"
     started = {s["key"] for s in page["stages"] if s["started_at"]}
     assert "cpu_start" in started and not started & {"wait", "start", "speakers", "sounds"}

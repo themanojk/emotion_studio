@@ -107,25 +107,34 @@ def start_remote(
     if running is not None:
         raise UserError(f"{src.file_name} already has a job {running.status} (run {running.id})")
     speakers = len(src.upload_speakers) or None
+    # a split of a recording already analysed on a rented machine: only the clip list is left
+    reused = _reusable_analysis(s, src, speakers) if kind == SPLIT else None
     params = {"by": user.handle if user else None, "speakers": speakers, "where": GPU}  # where: rented
-    run = start_run(s, kind, src, {**params, **({"machine": CPU} if machine == CPU else {})})
+    if machine == CPU:
+        params["machine"] = CPU
+    if reused is not None:
+        params["resumed_from"] = reused[0].id
+    run = start_run(s, kind, src, params)
     run.status = QUEUED
     tracker = Tracker(plan_of(run))
     waiting = "waiting for a CPU machine" if machine == CPU else "waiting for a GPU"
     run.progress = {"step": waiting, "pct": 0, "stages": tracker.out(), "at": _now().isoformat()}
     s.flush()
-    job = create_job(
-        s,
-        tenant,
-        str(src.path),
-        src.project_id,
-        True,
-        store,
-        reprocess=True,
-        library=True,
-        num_speakers=speakers,
-        device="cpu" if machine == CPU else "cuda",
-    )
+    if reused is not None:
+        job = reused[1]
+    else:
+        job = create_job(
+            s,
+            tenant,
+            str(src.path),
+            src.project_id,
+            True,
+            store,
+            reprocess=True,
+            library=True,
+            num_speakers=speakers,
+            device="cpu" if machine == CPU else "cuda",
+        )
     if kind == SPLIT:  # what the CPU machine needs to make the same clip list a split here makes
         store = store or RemoteStorage()
         args = diarization_args(speakers)
@@ -143,15 +152,68 @@ def start_remote(
         job.state = {**job.state, "mode": "split", "run_id": run.id}
     else:
         job.state = {**job.state, "only": GPU, "run_id": run.id}
-    if machine == CPU:  # both stages on one shared CPU machine (services/remote_lanes.machine_kind)
+    if machine == CPU and reused is None:  # both stages on one shared CPU machine (remote_lanes)
         job.state = {**job.state, "machine": CPU}
     if get_settings().remote_shared_machines:  # one GPU and one CPU machine for all recordings
         job.state = {**job.state, "lanes": True}
-    start_job(job)
+    if reused is not None:
+        _clip_list_next(job)
+    else:
+        start_job(job)
     run.params = {**run.params, "remote_job": job.id}
     s.flush()
     logger.info("Queued the remote %s of %s (run %s, remote job %s)", kind, src.file_name, run.id, job.id)
     return run
+
+
+def _reusable_analysis(s: Session, src: Source, speakers: int | None) -> tuple[Run, RemoteMediaJob] | None:
+    """The latest analysis of this recording done on a rented machine whose verified result a
+    split can carry on from: the same audio, the same number of voices, the same models."""
+    from ..core.media import digest_file
+    from ..core.remote_contract import AnalysisOptions, canonical_gcs_uri
+    from ..core.settings import get_settings
+
+    settings = get_settings()
+    try:
+        uri = canonical_gcs_uri(str(src.path), settings.gcs_bucket)
+    except ValueError:
+        return None
+    voices = speakers or AnalysisOptions.model_fields["num_speakers"].default
+    categories = digest_file(settings.categories_path)
+    done = s.scalars(
+        select(Run)
+        .where(Run.source_id == src.id, Run.kind == ANALYSE, Run.status == "done")
+        .order_by(Run.id.desc())
+    )
+    for run in done:
+        job = s.get(RemoteMediaJob, (run.params or {}).get("remote_job"))
+        if (
+            job is None
+            or job.status != "completed"
+            or job.state.get("only") != GPU
+            or not job.state.get(GPU, {}).get("verified")
+        ):
+            continue
+        spec = JobSpec.model_validate(job.spec)
+        if (
+            spec.source.uri == uri
+            and spec.options.num_speakers == voices
+            and spec.options.diarization_model == settings.remote_diarization_model
+            and spec.options.categories_sha256 == categories
+        ):
+            return run, job
+    return None
+
+
+def _clip_list_next(job: RemoteMediaJob) -> None:
+    """Carry an analysed recording's remote job on to its clip list: a new CPU attempt (the folder
+    of any earlier one keeps its files), its verified analysis kept as it is."""
+    state = {k: v for k, v in job.state.items() if k not in ("only", "synced", "failure", "machine")}
+    before = state.get(CPU) or {}
+    if before:
+        state.setdefault("history", []).append({"stage": CPU, **before})
+    state["stage"], state[CPU] = CPU, {"attempt": int(before.get("attempt", 0)) + 1}
+    job.state, job.status, job.error, job.progress = state, "queued", None, {}
 
 
 def resume_remote(s: Session, tenant: Tenant, old: Run, user: User | None) -> Run | None:
@@ -203,8 +265,7 @@ def _events(run: Run, job: RemoteMediaJob) -> list[tuple[str, str]]:
     resumed = (run.params or {}).get("resumed_from")
     cpu = on_cpu(run)
     if resumed:  # the GPU part was done by an earlier run: only the CPU machine's steps are this run's
-        what = "analysis" if cpu else "GPU's results"
-        out = [(run.started_at.isoformat(), f"Using the {what} from run {resumed}")]
+        out = [(run.started_at.isoformat(), f"Using the analysis from run {resumed}")]
     else:
         out = [(run.started_at.isoformat(), "Waiting for a CPU machine" if cpu else "Waiting for a GPU")]
     for stage in (CPU,) if resumed else (GPU, CPU):
