@@ -278,7 +278,12 @@ def process_file(
 
     # ---- who speaks when, and who is who
     y16 = resample(y, sr, EMB_SR)
-    raw = diarize_around(y16, total, laughs, ctx, args)
+    saved = getattr(args, "saved_turns", None)
+    if saved and Path(saved).is_file():  # the recording was analysed: who speaks is known already
+        logger.info("step: diarization: using the saved analysis")
+        raw = [(float(a), float(b), f"W1_{lab}") for a, b, lab in json.loads(Path(saved).read_text())]
+    else:
+        raw = diarize_around(y16, total, laughs, ctx, args)
     local: dict[str, list[tuple[float, float]]] = {}
     for a, b, lab in raw:
         if b - a > 0.05:

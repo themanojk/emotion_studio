@@ -190,3 +190,55 @@ def test_a_laugh_just_after_the_words_stays_in_the_clip():
     words = _words([(0.3, 1.0), (1.1, 2.0), (2.1, 3.8)])
     ((a, b, _),) = cut_at_pauses(words, 0.0, 5.9, o, [laugh])
     assert (round(a, 2), round(b, 2)) == (0.15, 5.9)  # the laugh, up to B's turn
+
+
+def test_a_split_plan_is_made_the_same_way_here_and_on_a_rented_machine():
+    """plan_split: voices by talk time, names, transcripts once per stretch, clip rows with ids."""
+    from emotion_clips.pipeline.split import plan_split, stretch_key
+
+    class Words:
+        name = "vosk"
+        calls = 0
+
+        def words(self, y, sr):
+            Words.calls += 1
+            n = len(y) / sr
+            return _words([(t, t + 0.4) for t in np.arange(0.1, n - 0.5, 0.5)])
+
+    sr = 16000
+    y = np.zeros(sr * 40, dtype=np.float32)
+    raw = [(0.0, 9.0, "B"), (10.0, 34.0, "A"), (35.0, 40.0, "B")]  # A talks most: voice 1
+    heard_now = []
+    plan = plan_split(
+        raw,
+        y,
+        sr,
+        _probs(40, laugh_at=[(12.0, 12.6)]),
+        source_id=7,
+        run_id=3,
+        names=["Voice 1 of #7", "Voice 2 of #7"],
+        detect={"threshold": 0.07, "min_laugh": 0.3, "merge_gap": 0.3},
+        asr=Words(),
+        threads=2,
+        report=lambda *_: None,
+        heard={},
+        on_heard=lambda key, words: heard_now.append(key),
+    )
+    assert plan.voices == ["src7-voice1", "src7-voice2"]
+    assert [t["speaker"] for t in plan.turns] == ["src7-voice2", "src7-voice1", "src7-voice2"]
+    assert plan.rows and all(r["id"].startswith("split3_") for r in plan.rows)
+    assert {r["speaker_name"] for r in plan.rows if r["speaker"] == "src7-voice1"} == {"Voice 1 of #7"}
+    assert plan.stats["clips"] == len(plan.rows) and plan.stats.get("laughing", 0) >= 1
+    assert len(heard_now) == Words.calls  # each stretch is heard once, and kept
+
+    # an earlier attempt's transcripts are reused: nothing is heard again
+    before = Words.calls
+    again = plan_split(
+        raw, y, sr, _probs(40, laugh_at=[(12.0, 12.6)]), source_id=7, run_id=3,
+        names=["Voice 1 of #7", "Voice 2 of #7"],
+        detect={"threshold": 0.07, "min_laugh": 0.3, "merge_gap": 0.3}, asr=Words(), threads=2,
+        report=lambda *_: None,
+        heard={k: _words([(t, t + 0.4) for t in np.arange(0.1, 30, 0.5)]) for k in heard_now},
+    )  # fmt: skip
+    assert Words.calls == before and again.voices == plan.voices
+    assert all(stretch_key({"speaker": "x", "start": 1, "end": 2}) == "x@1.00-2.00" for _ in [0])

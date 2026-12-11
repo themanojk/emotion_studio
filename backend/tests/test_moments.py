@@ -151,11 +151,13 @@ def test_a_build_started_by_the_app_keeps_its_moments(url, tmp_path, monkeypatch
         run = start_run(s, "build", src)
         run.params = {"moments": [1.5], "category": "laugh"}
         run_id = run.id
-    args = parse_args(["--input", str(wav), "--run-id", str(run_id)])
+    # as the app's build runs it: with the scan's saved scores (a path, stored as text)
+    args = parse_args(["--input", str(wav), "--run-id", str(run_id), "--saved-scores", str(tmp_path)])
     DBHook(args).begin(wav, None)
     with session_scope(url) as s:
         params = s.get(Run, run_id).params
     assert params["moments"] == [1.5] and "asr" in params  # the app's kept, the CLI's added
+    assert params["saved_scores"] == str(tmp_path)
 
 
 def test_a_job_whose_worker_went_quiet_can_be_started_again(api, url, tmp_path):

@@ -33,6 +33,15 @@ def test_upload_registers_once_without_queuing_a_scan(api, tmp_path, data_dir): 
     assert "already been uploaded" in again.json()["detail"]
     assert not api.sent  # known audio: no second scan
 
+    import hashlib
+
+    known = api.post("/api/v1/sources/check", json={"sha256": hashlib.sha256(wav).hexdigest()}).json()
+    assert known["source"]["id"] == body["source"]["id"]
+    assert api.post("/api/v1/sources/check", json={"sha256": "0" * 64}).json() == {"source": None}
+    assert api.post("/api/v1/sources/check", json={"sha256": "not-a-hash"}).status_code == 422
+    # the upload was moved into the cache, not copied: no stray temporary folders are left
+    assert [p.name for p in (data_dir / "sources").iterdir() if p.is_dir()] == []
+
     bad = api.post("/api/v1/sources", files={"file": ("notes.txt", b"hello", "text/plain")})
     assert bad.status_code == 422 and "not an audio file" in bad.json()["detail"]
     viewer = api.post("/api/v1/sources", files={"file": ("x.wav", wav, "audio/wav")}, headers=VIEWER)
@@ -206,3 +215,16 @@ def test_edit_recording_speakers_preserves_clip_reviews_and_checks_access(api, u
             (clip.id, clip.speaker_id, clip.speaker_status, clip.revision) for clip in s.scalars(select(Clip))
         ] == before
     assert not api.sent
+
+
+def test_dashboard_shows_progress_per_recording_speaker_and_reviewer(api, url, tmp_path):  # noqa: F811
+    built(url, tmp_path)
+    with session_scope(url) as s:
+        approve_fully(s, s.scalar(select(Clip).where(Clip.seq == 1)))
+    d = api.get("/api/v1/dashboard").json()
+    (rec,) = d["recordings"]
+    assert rec["clips"] == 3 and rec["approved"] == 1 and rec["eligible"] == 1
+    assert sum(sp["clips"] for sp in d["speakers"]) <= 3
+    assert any(r["approved"] == 1 for r in d["reviewers"])
+    assert len(d["activity"]) == 14 and sum(x["people"] + x["machine"] for x in d["activity"]) >= 1
+    assert d["spot_checks"] == {"waiting": 0, "confirmed": 0, "rejected": 0}

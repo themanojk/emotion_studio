@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
@@ -237,6 +238,32 @@ def _link_moments(
     return out
 
 
+NEAR_DUPLICATE = 0.8  # overlap / union of two spans at or above which they are one moment
+
+
+class _Overlaps:
+    """Clips of one recording by span, to find one that covers nearly the same audio."""
+
+    def __init__(self, clips: Iterable[Clip] = ()) -> None:
+        self.clips: list[Clip] = []
+        for c in clips:
+            self.add(c)
+
+    def add(self, c: Clip) -> None:
+        self.clips.append(c)
+
+    def match(self, start: float, end: float) -> Clip | None:
+        best, best_iou = None, NEAR_DUPLICATE
+        for c in self.clips:  # a few thousand per recording at most: a scan is fine
+            inter = min(end, c.end_s) - max(start, c.start_s)
+            if inter <= 0:
+                continue
+            iou = inter / (max(end, c.end_s) - min(start, c.start_s))
+            if iou >= best_iou and (best is None or iou > best_iou):
+                best, best_iou = c, iou
+        return best
+
+
 def record_build(
     s: Session,
     source: Source,
@@ -257,6 +284,7 @@ def record_build(
         "updated": 0,
         "kept_reviewed": 0,
         "duplicates": 0,
+        "near_duplicates": 0,
         "removed": 0,
         "with_suggestion": 0,
     }
@@ -277,6 +305,7 @@ def record_build(
     speakers: dict[tuple[Any, Any], Speaker | None] = {}
     # the recording's clips so far, read once: a query per row is a round trip per clip
     existing: dict[Any, Clip] = {}
+    earlier: list[Clip] = []
     for old in s.scalars(
         select(Clip)
         .where(Clip.source_id == source.id)
@@ -284,6 +313,8 @@ def record_build(
         .order_by(Clip.id.desc())
     ):
         existing[old.uid] = existing[(old.start_s, old.end_s)] = old  # the oldest wins, as before
+        earlier.append(old)
+    near = _Overlaps(reversed(earlier))  # oldest first, so the oldest wins a tie
     for r in rows:
         start_ms, end_ms = round(float(r["source_start"]) * 1000), round(float(r["source_end"]) * 1000)
         start, end = start_ms / 1000, end_ms / 1000
@@ -307,6 +338,12 @@ def record_build(
         # a speaker split covers all speech: its laughs are tags on clips, not moments to answer
         moments = [] if r.get("kind") == "split" else _link_moments(s, source, r, category, run_id, speaker)
         c = existing.get(uid) or existing.get((start, end))
+        if c is None and (c := near.match(start, end)) is not None:
+            # the same moment cut a little differently (a rebuild with other settings, a moved
+            # pause): keep the clip already there, and its review, instead of adding a twin
+            counts["near_duplicates"] += 1
+            claimed.append(c)
+            continue
         if c is not None:
             counts["kept_reviewed" if not untouched(c) else "duplicates"] += 1
             claimed.append(c)
@@ -316,6 +353,7 @@ def record_build(
         s.add(c)
         counts["new"] += 1
         claimed.append(c)
+        near.add(c)
         # rights were decided for the recording, by a person: the clip carries that decision
         c.rights_status, c.rights_evidence_ref = source.rights_status, source.rights_evidence_ref
         c.rights_scope, c.rights_expiry = source.rights_scope, source.rights_expiry

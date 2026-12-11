@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, uploadWithProgress } from "./client";
+import { api, fileSha256, uploadWithProgress } from "./client";
 import type { components, operations } from "./schema";
 
 export type Schemas = components["schemas"];
@@ -8,6 +8,7 @@ export type DatasetStats = Schemas["DatasetStats"];
 export type Source = Schemas["SourceOut"];
 export type User = Schemas["UserOut"];
 export type ClipSummary = Schemas["ClipSummary"];
+export type Machine = Schemas["Machine"];
 export type ClipDetail = Schemas["ClipDetail"];
 export type ClipRecord = Schemas["Record"];
 export type SpanIn = Schemas["SpanIn"];
@@ -21,6 +22,16 @@ export function useRemoteJobs() {
     refetchInterval: 5000,
     refetchIntervalInBackground: true,
     queryFn: () => unwrap(api.GET("/api/v1/remote-jobs")),
+  });
+}
+
+/** The shared GPU and CPU machines (working, or stopped in the last half hour) and their queues. */
+export function useMachines() {
+  return useQuery({
+    queryKey: ["remote-machines"],
+    refetchInterval: (q) =>
+      q.state.data?.some((m) => !["stopped", "failed"].includes(m.phase)) ? 5000 : 30000,
+    queryFn: () => unwrap(api.GET("/api/v1/remote-jobs/machines")),
   });
 }
 
@@ -116,10 +127,23 @@ export function useStats(project?: string) {
   });
 }
 
+/** The dashboard's working view: recordings, speakers, reviewers, activity, jobs. */
+export function useDashboard(project?: string) {
+  return useQuery({
+    queryKey: ["dashboard", project],
+    queryFn: () => unwrap(api.GET("/api/v1/dashboard", { params: { query: { project } } })),
+  });
+}
+
 export function useSources() {
   return useQuery({
     queryKey: ["sources"],
     queryFn: () => unwrap(api.GET("/api/v1/sources")),
+    // while a recording is being processed, keep its progress current
+    refetchInterval: (q) =>
+      q.state.data?.some((s) => s.progress?.state === "queued" || s.progress?.state === "running")
+        ? 3000
+        : false,
   });
 }
 
@@ -300,20 +324,43 @@ export function useDecide(sourceId: number) {
 }
 
 /** Queue a scan, a build or a speaker split of a recording. */
-export function useStartJob(sourceId: number, kind: "scan" | "build" | "split") {
+export function useStartJob(sourceId: number, kind: "analyse" | "scan" | "build" | "split") {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => {
       const params = { params: { path: { source_id: sourceId } } };
       return unwrap(
-        kind === "scan"
-          ? api.POST("/api/v1/sources/{source_id}/scan", params)
-          : kind === "split"
-            ? api.POST("/api/v1/sources/{source_id}/split", params)
-            : api.POST("/api/v1/sources/{source_id}/build", params),
+        kind === "analyse"
+          ? api.POST("/api/v1/sources/{source_id}/analyse", params)
+          : kind === "scan"
+            ? api.POST("/api/v1/sources/{source_id}/scan", params)
+            : kind === "split"
+              ? api.POST("/api/v1/sources/{source_id}/split", params)
+              : api.POST("/api/v1/sources/{source_id}/build", params),
       );
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: ["moments", sourceId] }),
+  });
+}
+
+/** Cancel a queued or running job, or start a failed one again. */
+export function useJobAction(sourceId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ runId, action }: { runId: number; action: "cancel" | "retry" }) => {
+      const params = { params: { path: { run_id: runId } } };
+      return unwrap(
+        action === "cancel"
+          ? api.POST("/api/v1/runs/{run_id}/cancel", params)
+          : api.POST("/api/v1/runs/{run_id}/retry", params),
+      );
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["moments", sourceId] });
+      void qc.invalidateQueries({ queryKey: ["runs"] });
+      void qc.invalidateQueries({ queryKey: ["sources"] });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
+    },
   });
 }
 
@@ -324,7 +371,7 @@ export type ExportScope = Schemas["ExportCreate"]["scope"];
 export function useUpload() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({
+    mutationFn: async ({
       file,
       onProgress,
       ...details
@@ -337,6 +384,15 @@ export function useUpload() {
       speaker_ids?: number[];
       speaker_names?: string[];
     }) => {
+      // a recording already in the library is recognised before it is sent, not after
+      const sha256 = await fileSha256(file);
+      if (sha256) {
+        const known = await unwrap(api.POST("/api/v1/sources/check", { body: { sha256 } }));
+        if (known.source)
+          throw new Error(
+            `This audio has already been uploaded (recording #${known.source.id}, ${known.source.file_name})`,
+          );
+      }
       let form: FormData;
       return unwrap(
         api.POST("/api/v1/sources", {
@@ -594,5 +650,36 @@ export function useEvaluateCheckpoints() {
     mutationFn: (body: Schemas["EvaluationCreate"]) =>
       unwrap(api.POST("/api/v1/training/evaluations", { body })),
     onSuccess: () => client.invalidateQueries({ queryKey: ["training-jobs"] }),
+  });
+}
+
+export type SourceRuns = Schemas["SourceRuns"];
+export type ProcessJob = Schemas["ProcessRequest"]["job"];
+export type Where = Schemas["ProcessRequest"]["where"];
+
+/** The jobs of some recordings, newest first, with step times and a timestamped log; polled
+ * every 2 s while any is waiting or running. */
+export function useRuns(sourceIds: number[], limit = 10) {
+  const ids = [...new Set(sourceIds)].sort((a, b) => a - b);
+  return useQuery({
+    queryKey: ["runs", ids, limit],
+    enabled: ids.length > 0,
+    placeholderData: keepPreviousData,
+    queryFn: () => unwrap(api.GET("/api/v1/runs", { params: { query: { source: ids, limit } } })),
+    refetchInterval: (q) => (q.state.data?.some((x) => busy(x.runs)) ? 2000 : false),
+  });
+}
+
+/** Queue the same job for many recordings; each result says if it was queued or why not. */
+export function useProcessMany() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { source_ids: number[]; job: ProcessJob; where: Where }) =>
+      unwrap(api.POST("/api/v1/sources/process", { body })),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["sources"] });
+      void qc.invalidateQueries({ queryKey: ["runs"] });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
+    },
   });
 }

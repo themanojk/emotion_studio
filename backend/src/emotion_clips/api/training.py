@@ -9,9 +9,10 @@ from fastapi import APIRouter, Header
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from ..db.repo import get_tenant
 from ..services import training as svc
-from ..services.clips import require_writer, resolve_user
+from ..services.clips import require_writer
+from ..services.library import _owner_or_admin as owner_or_admin
+from . import auth
 from .deps import SessionDep
 
 router = APIRouter(prefix="/api/v1/training", tags=["voice training"])
@@ -115,7 +116,7 @@ class TrainingCapabilities(BaseModel):
 @router.get("/recordings", response_model=list[TrainingRecording])
 def recordings(s: SessionDep, project_id: int, tenant: str | None = None) -> list[TrainingRecording]:
     """List recordings with eligible speakers and completed training history."""
-    return [TrainingRecording.model_validate(v) for v in svc.catalog(s, get_tenant(s, tenant), project_id)]
+    return [TrainingRecording.model_validate(v) for v in svc.catalog(s, auth.tenant(s, tenant), project_id)]
 
 
 @router.get("/capabilities", response_model=TrainingCapabilities)
@@ -129,7 +130,7 @@ def jobs(s: SessionDep, project_id: int, tenant: str | None = None) -> list[Trai
     """List tenant-scoped training and evaluation jobs."""
     return [
         TrainingJobOut.model_validate(svc.job_out(j))
-        for j in svc.list_jobs(s, get_tenant(s, tenant), project_id)
+        for j in svc.list_jobs(s, auth.tenant(s, tenant), project_id)
     ]
 
 
@@ -138,8 +139,8 @@ def prepare(
     body: TrainingPrepare, s: SessionDep, x_user: UserHandle = None, tenant: str | None = None
 ) -> TrainingJobOut:
     """Freeze selected clips and queue preparation without paid allocation."""
-    org = get_tenant(s, tenant)
-    require_writer(resolve_user(s, org, x_user))
+    org = auth.tenant(s, tenant)
+    require_writer(auth.user(s, org, x_user))
     return TrainingJobOut.model_validate(svc.job_out(svc.prepare(s, org, body.model_dump())))
 
 
@@ -152,15 +153,16 @@ def action(
     tenant: str | None = None,
 ) -> TrainingJobOut:
     """Explicitly launch, cancel or prepare recovery of an owned job."""
-    org = get_tenant(s, tenant)
-    require_writer(resolve_user(s, org, x_user))
+    org = auth.tenant(s, tenant)
+    actor = auth.user(s, org, x_user)
+    owner_or_admin(actor) if action == "start" else require_writer(actor)
     return TrainingJobOut.model_validate(svc.job_out(svc.action(s, org, job_id, action)))
 
 
 @router.get("/checkpoints", response_model=list[CheckpointOut])
 def checkpoints(s: SessionDep, project_id: int, tenant: str | None = None) -> list[CheckpointOut]:
     """List checkpoint contents, originating recordings and verification state."""
-    return [CheckpointOut.model_validate(v) for v in svc.checkpoints(s, get_tenant(s, tenant), project_id)]
+    return [CheckpointOut.model_validate(v) for v in svc.checkpoints(s, auth.tenant(s, tenant), project_id)]
 
 
 @router.post("/evaluations", response_model=TrainingJobOut, status_code=201)
@@ -168,8 +170,9 @@ def evaluate(
     body: EvaluationCreate, s: SessionDep, x_user: UserHandle = None, tenant: str | None = None
 ) -> TrainingJobOut:
     """Start an explicitly requested local or paid cloud checkpoint comparison."""
-    org = get_tenant(s, tenant)
-    require_writer(resolve_user(s, org, x_user))
+    org = auth.tenant(s, tenant)
+    actor = auth.user(s, org, x_user)
+    owner_or_admin(actor) if body.environment == "cloud" else require_writer(actor)
     return TrainingJobOut.model_validate(
         svc.job_out(svc.evaluate(s, org, body.checkpoint_ids, body.environment, body.texts))
     )
@@ -180,7 +183,7 @@ def sample(
     job_id: str, index: int, s: SessionDep, tenant: str | None = None
 ) -> RedirectResponse | FileResponse:
     """Serve only a listed sample owned by the requesting tenant."""
-    path = svc.sample_path(s, get_tenant(s, tenant), job_id, index)
+    path = svc.sample_path(s, auth.tenant(s, tenant), job_id, index)
     if path.startswith("https://"):
         return RedirectResponse(path, status_code=307)
     return FileResponse(path, media_type="audio/wav")

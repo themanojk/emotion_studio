@@ -44,6 +44,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/dashboard": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Dashboard
+     * @description Progress per recording and speaker, emotion found, reviewers, daily activity, recent jobs.
+     */
+    get: operations["dashboard_api_v1_dashboard_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/sources": {
     parameters: {
       query?: never;
@@ -370,6 +390,107 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/runs/{run_id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Cancel Run
+     * @description Stop a queued or running job (a running one stops at its next step; saved work stays).
+     */
+    post: operations["cancel_run_api_v1_runs__run_id__cancel_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/runs/{run_id}/retry": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Retry Run
+     * @description Start a failed or cancelled job again with the same settings.
+     */
+    post: operations["retry_run_api_v1_runs__run_id__retry_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/runs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Runs
+     * @description The jobs of some recordings, newest first, with each step's times and a timestamped log.
+     */
+    get: operations["list_runs_api_v1_runs_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sources/process": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Process Sources
+     * @description Queue the same job for many recordings; each that can't be queued says why.
+     */
+    post: operations["process_sources_api_v1_sources_process_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sources/{source_id}/analyse": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Start Analysis
+     * @description Queue the analysis of a recording: who speaks when across all of it, and the sound scores.
+     *     Saved once; finding laughs, building clips and splitting by speaker reuse it.
+     */
+    post: operations["start_analysis_api_v1_sources__source_id__analyse_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/sources/{source_id}/scan": {
     parameters: {
       query?: never;
@@ -425,6 +546,27 @@ export interface paths {
      *     laughing and smiling suggested (approved automatically if the project says so).
      */
     post: operations["start_split_api_v1_sources__source_id__split_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sources/check": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Check Upload
+     * @description Is a file with these bytes already in the library? Asked before an upload, so a known
+     *     recording is never sent again (the upload itself checks too).
+     */
+    post: operations["check_upload_api_v1_sources_check_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -660,6 +802,26 @@ export interface paths {
      * @description This speaker is the same voice as `into_id`: its clips move there and it is retired.
      */
     post: operations["merge_speaker_api_v1_speakers__speaker_id__merge_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/remote-jobs/machines": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Machines
+     * @description The shared machines working now or stopped in the last half hour, with their queues.
+     */
+    get: operations["list_machines_api_v1_remote_jobs_machines_get"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -1126,6 +1288,139 @@ export interface components {
        */
       verbatim_text: string | null;
     };
+    /** Dashboard */
+    Dashboard: {
+      /** Recordings */
+      recordings: components["schemas"]["DashboardRecording"][];
+      /** Speakers */
+      speakers: components["schemas"]["DashboardSpeaker"][];
+      /** Reviewers */
+      reviewers: components["schemas"]["DashboardReviewer"][];
+      /**
+       * Activity
+       * @description clip changes per day, the last two weeks
+       */
+      activity: components["schemas"]["DashboardDay"][];
+      /**
+       * Runs
+       * @description the latest jobs
+       */
+      runs: components["schemas"]["DashboardRun"][];
+      /** Spot Checks */
+      spot_checks: {
+        [key: string]: number;
+      };
+      /**
+       * Emotion
+       * @description the whole project, per emotional label
+       */
+      emotion: {
+        [key: string]: components["schemas"]["EmotionCount"];
+      };
+    };
+    /** DashboardDay */
+    DashboardDay: {
+      /** Day */
+      day: string;
+      /** People */
+      people: number;
+      /** Machine */
+      machine: number;
+    };
+    /** DashboardRecording */
+    DashboardRecording: {
+      /** Id */
+      id: number;
+      /** Seq */
+      seq: number;
+      /** File Name */
+      file_name: string;
+      /** Hours */
+      hours: number;
+      /** Clips */
+      clips: number;
+      /** Approved */
+      approved: number;
+      /** Rejected */
+      rejected: number;
+      /** Eligible */
+      eligible: number;
+      /** Clip Hours */
+      clip_hours: number;
+      /**
+       * Emotion
+       * @description per emotional delivery label
+       */
+      emotion: {
+        [key: string]: components["schemas"]["EmotionCount"];
+      };
+    };
+    /** DashboardReviewer */
+    DashboardReviewer: {
+      /** Handle */
+      handle: string;
+      /** Name */
+      name: string;
+      /**
+       * Machine
+       * @description the automatic reviewer
+       */
+      machine: boolean;
+      /**
+       * Approved
+       * @description clips whose approval is theirs
+       */
+      approved: number;
+      /**
+       * Labels
+       * @description delivery spans they set
+       */
+      labels: number;
+      /**
+       * Changes
+       * @description clip revisions they made
+       */
+      changes: number;
+      /** Last Active */
+      last_active: string | null;
+    };
+    /** DashboardRun */
+    DashboardRun: {
+      /** Id */
+      id: number;
+      /** Kind */
+      kind: string;
+      /** Status */
+      status: string;
+      /** Recording */
+      recording: string | null;
+      /** Source Id */
+      source_id: number | null;
+      /**
+       * Started At
+       * Format: date-time
+       */
+      started_at: string;
+      /** Minutes */
+      minutes: number | null;
+      /** Error */
+      error: string | null;
+    };
+    /** DashboardSpeaker */
+    DashboardSpeaker: {
+      /** Id */
+      id: number;
+      /** Name */
+      name: string;
+      /** Clips */
+      clips: number;
+      /** Approved */
+      approved: number;
+      /** Emotion */
+      emotion: {
+        [key: string]: components["schemas"]["EmotionCount"];
+      };
+    };
     /**
      * DatasetStats
      * @description Hours as the collection rules count them: unions of intervals, unknown is not neutral.
@@ -1188,6 +1483,13 @@ export interface components {
       machine_suggestions: components["schemas"]["Suggestion"][];
       /** Reviewed Spans */
       reviewed_spans: components["schemas"]["ReviewedSpan"][];
+    };
+    /** EmotionCount */
+    EmotionCount: {
+      /** Clips */
+      clips: number;
+      /** Seconds */
+      seconds: number;
     };
     /** EvaluationCreate */
     EvaluationCreate: {
@@ -1314,6 +1616,99 @@ export interface components {
       /** Script Policy */
       script_policy: string;
     };
+    /**
+     * Machine
+     * @description A shared GPU or CPU machine that works through the Library's remote jobs in turn.
+     */
+    Machine: {
+      /** Id */
+      id: string;
+      /** Stage */
+      stage: string;
+      /**
+       * Phase
+       * @description starting, installing, working, idle, stopping, stopped or failed
+       */
+      phase: string;
+      /**
+       * Machine
+       * @description the GPU type, or its CPU cores
+       */
+      machine?: string | null;
+      /** Jobs At Once */
+      jobs_at_once: number;
+      /** Requested At */
+      requested_at?: string | null;
+      /**
+       * Ready At
+       * @description when it finished setting up and began its queue
+       */
+      ready_at?: string | null;
+      /** Ended At */
+      ended_at?: string | null;
+      /**
+       * Seconds
+       * @description how long it has been (or was) rented
+       */
+      seconds: number;
+      /** Hourly Usd */
+      hourly_usd?: number | null;
+      /**
+       * Cost Usd
+       * @description an estimate: time rented × the quoted hourly price
+       */
+      cost_usd: number;
+      /** Setup */
+      setup: components["schemas"]["MachineStep"][];
+      /**
+       * Stops At
+       * @description idle: when it stops unless more work arrives
+       */
+      stops_at?: string | null;
+      /** Error */
+      error?: string | null;
+      /** Items */
+      items: components["schemas"]["MachineItem"][];
+    };
+    /**
+     * MachineItem
+     * @description A recording in a shared machine's queue.
+     */
+    MachineItem: {
+      /** Seq */
+      seq: number;
+      /** Run Id */
+      run_id?: number | null;
+      /** Source Id */
+      source_id?: number | null;
+      /** File Name */
+      file_name: string;
+      /**
+       * State
+       * @description waiting, working, done, failed, cancelled or not reached
+       */
+      state: string;
+      /**
+       * Step
+       * @description what the machine is doing for it now, or why it failed
+       */
+      step?: string | null;
+      /** Queued At */
+      queued_at?: string | null;
+      /** Started At */
+      started_at?: string | null;
+      /** Ended At */
+      ended_at?: string | null;
+    };
+    /** MachineStep */
+    MachineStep: {
+      /** Name */
+      name: string;
+      /** Started At */
+      started_at?: string | null;
+      /** Ended At */
+      ended_at?: string | null;
+    };
     /** MergeResult */
     MergeResult: {
       into: components["schemas"]["SpeakerOut"];
@@ -1372,6 +1767,19 @@ export interface components {
       crowd: number | null;
       /** Clips */
       clips: components["schemas"]["MomentClip"][];
+      /**
+       * Voice
+       * @description suggested: which voice laughs (1 talks most), from the analysis; not reviewed
+       */
+      voice?: number | null;
+      /** Voice Confidence */
+      voice_confidence?: number | null;
+      /**
+       * Voice Ambiguous
+       * @description two voices are about as likely
+       * @default false
+       */
+      voice_ambiguous: boolean;
     };
     /** MomentsPage */
     MomentsPage: {
@@ -1389,9 +1797,48 @@ export interface components {
       to_build: number;
       /**
        * Runs
-       * @description the last scan and the last build, newest first
+       * @description the last job of each kind, newest first
        */
       runs: components["schemas"]["RunOut"][];
+      /**
+       * Analysed
+       * @description who speaks when and the sound scores are saved
+       * @default false
+       */
+      analysed: boolean;
+      /**
+       * Voices
+       * @description voices the analysis found
+       */
+      voices?: number | null;
+    };
+    /** ProcessRequest */
+    ProcessRequest: {
+      /** Source Ids */
+      source_ids: number[];
+      /**
+       * Job
+       * @enum {string}
+       */
+      job: "analyse" | "find" | "split";
+      /**
+       * Where
+       * @description gpu: on rented machines (analyse or split; costs money, owners and admins)
+       * @default here
+       * @enum {string}
+       */
+      where: "here" | "gpu";
+    };
+    /** ProcessResult */
+    ProcessResult: {
+      /** Source Id */
+      source_id: number;
+      run?: components["schemas"]["RunOut"] | null;
+      /**
+       * Error
+       * @description why this recording was not queued
+       */
+      error?: string | null;
     };
     /** ProjectSettings */
     ProjectSettings: {
@@ -1915,15 +2362,30 @@ export interface components {
       /** Clips Changed */
       clips_changed: number;
     };
+    /**
+     * RunLogLine
+     * @description One timestamped line of what a job did.
+     */
+    RunLogLine: {
+      /**
+       * At
+       * Format: date-time
+       */
+      at: string;
+      /** Text */
+      text: string;
+    };
     /** RunOut */
     RunOut: {
       /** Id */
       id: number;
+      /** Source Id */
+      source_id?: number | null;
       /**
        * Kind
        * @enum {string}
        */
-      kind: "find" | "build" | "split" | "export" | "import";
+      kind: "analyse" | "find" | "build" | "split" | "export" | "import";
       /**
        * Status
        * @enum {string}
@@ -1952,6 +2414,48 @@ export interface components {
        * @description scan: new candidates; split: new clips
        */
       added?: number | null;
+      /**
+       * Stages
+       * @description every step, with its times
+       */
+      stages?: components["schemas"]["RunStage"][];
+      /**
+       * Log
+       * @description what the job did, a timestamped line per step
+       */
+      log?: components["schemas"]["RunLogLine"][];
+      /**
+       * Ahead
+       * @description queued: jobs waiting before this one
+       */
+      ahead?: number | null;
+      /**
+       * Where
+       * @description here: this Mac's workers; gpu: rented machines (GPU, and CPU for a split)
+       * @default here
+       * @enum {string}
+       */
+      where: "here" | "gpu";
+    };
+    /**
+     * RunStage
+     * @description One step of a job, in the order the job takes them.
+     */
+    RunStage: {
+      /** Key */
+      key: string;
+      /** Label */
+      label: string;
+      /** Started At */
+      started_at?: string | null;
+      /** Ended At */
+      ended_at?: string | null;
+      /**
+       * Skipped
+       * @description not needed this time (a later step started first)
+       * @default false
+       */
+      skipped: boolean;
     };
     /** SourceBlock */
     SourceBlock: {
@@ -2008,6 +2512,59 @@ export interface components {
       rights_status: "pending" | "approved" | "rejected";
       /** Rights Evidence Ref */
       rights_evidence_ref: string | null;
+      /** @description in the library list only */
+      progress?: components["schemas"]["SourceProgress"] | null;
+    };
+    /**
+     * SourceProgress
+     * @description How far a recording has got: its latest job, and what it has produced so far.
+     */
+    SourceProgress: {
+      /**
+       * State
+       * @description new: never processed; else the state of its latest scan, build or split
+       * @enum {string}
+       */
+      state: "new" | "queued" | "running" | "done" | "failed";
+      /** Job */
+      job?: ("analyse" | "find" | "build" | "split") | null;
+      /** Pct */
+      pct?: number | null;
+      /** Step */
+      step?: string | null;
+      /** Error */
+      error?: string | null;
+      /** Finished At */
+      finished_at?: string | null;
+      /**
+       * Moments
+       * @description candidate moments found
+       * @default 0
+       */
+      moments: number;
+      /**
+       * Unanswered
+       * @description moments still waiting for a Yes or No
+       * @default 0
+       */
+      unanswered: number;
+      /**
+       * Clips
+       * @description current clips cut from it
+       * @default 0
+       */
+      clips: number;
+      /**
+       * Analysed
+       * @description who speaks when and the sound scores are saved
+       * @default false
+       */
+      analysed: boolean;
+      /**
+       * Done
+       * @description jobs that have finished on it at least once
+       */
+      done?: ("analyse" | "find" | "build" | "split")[];
     };
     /**
      * SourceRightsEdit
@@ -2031,6 +2588,18 @@ export interface components {
       source: components["schemas"]["SourceOut"];
       /** Clips Changed */
       clips_changed: number;
+    };
+    /**
+     * SourceRuns
+     * @description A recording's jobs, newest first.
+     */
+    SourceRuns: {
+      /** Source Id */
+      source_id: number;
+      /** File Name */
+      file_name: string;
+      /** Runs */
+      runs: components["schemas"]["RunOut"][];
     };
     /** SourceSpeakersEdit */
     SourceSpeakersEdit: {
@@ -2333,6 +2902,19 @@ export interface components {
       /** Languages */
       languages?: ("hi" | "en")[] | null;
     };
+    /** UploadCheck */
+    UploadCheck: {
+      /**
+       * Sha256
+       * @description SHA-256 of the file's bytes
+       */
+      sha256: string;
+    };
+    /** UploadCheckResult */
+    UploadCheckResult: {
+      /** @description the recording with exactly these bytes, if any */
+      source: components["schemas"]["SourceOut"] | null;
+    };
     /** UploadResult */
     UploadResult: {
       source: components["schemas"]["SourceOut"];
@@ -2441,6 +3023,38 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["DatasetStats"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  dashboard_api_v1_dashboard_get: {
+    parameters: {
+      query?: {
+        project?: string | null;
+        tenant?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Dashboard"];
         };
       };
       /** @description Validation Error */
@@ -3098,6 +3712,181 @@ export interface operations {
       };
     };
   };
+  cancel_run_api_v1_runs__run_id__cancel_post: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path: {
+        run_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RunOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  retry_run_api_v1_runs__run_id__retry_post: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path: {
+        run_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RunOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_runs_api_v1_runs_get: {
+    parameters: {
+      query: {
+        source: number[];
+        limit?: number;
+        tenant?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SourceRuns"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  process_sources_api_v1_sources_process_post: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProcessRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProcessResult"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  start_analysis_api_v1_sources__source_id__analyse_post: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path: {
+        source_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RunOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   start_scan_api_v1_sources__source_id__scan_post: {
     parameters: {
       query?: {
@@ -3190,6 +3979,41 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["RunOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  check_upload_api_v1_sources_check_post: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UploadCheck"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UploadCheckResult"];
         };
       };
       /** @description Validation Error */
@@ -3690,6 +4514,37 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["MergeResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_machines_api_v1_remote_jobs_machines_get: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Machine"][];
         };
       };
       /** @description Validation Error */

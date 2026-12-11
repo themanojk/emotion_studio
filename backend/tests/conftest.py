@@ -13,6 +13,7 @@ from emotion_clips.api.main import create_app
 from emotion_clips.core.settings import get_settings
 from emotion_clips.db import session_scope, upgrade
 from emotion_clips.db.repo import seed, sync_categories
+from emotion_clips.db.session import connect
 
 
 @pytest.fixture(autouse=True)
@@ -35,8 +36,10 @@ def url(tmp_path):
     pg = os.environ.get("EMOTION_CLIPS_TEST_PG")
     if pg:
         schema = "t_" + uuid.uuid4().hex[:10]
-        with create_engine(pg).begin() as c:
+        admin = create_engine(pg)
+        with admin.begin() as c:
             c.execute(text(f"CREATE SCHEMA {schema}"))
+        admin.dispose()
         sep = "&" if "?" in pg else "?"
         u = f"{pg}{sep}options=-csearch_path%3D{schema}"
     else:
@@ -45,7 +48,9 @@ def url(tmp_path):
     with session_scope(u) as s:
         seed(s)
         sync_categories(s)
-    return u
+    yield u
+    # each test has its own database: close its connections, or a long Postgres run runs out
+    connect(u).dispose()
 
 
 @pytest.fixture

@@ -5,7 +5,9 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import logging
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -21,6 +23,8 @@ from ..core.runpod import RunPod, RunPodError
 from ..core.settings import get_settings
 from ..db.models import Project, RemoteMediaJob, Tenant
 from .remote_stages import validate_result
+
+logger = logging.getLogger(__name__)
 
 TERMINAL = {"draft", "completed", "failed", "cancelled", "batched"}
 
@@ -74,6 +78,8 @@ def create_job(
     store: RemoteStorage | None = None,
     *,
     reprocess: bool = False,
+    library: bool = False,
+    num_speakers: int | None = None,
 ) -> RemoteMediaJob:
     """Prepare a draft and pin source generation; creating a draft never provisions compute."""
     if not authorized:
@@ -86,7 +92,19 @@ def create_job(
     settings = get_settings()
     store = store or RemoteStorage()
     try:
-        source = store.pin(canonical_gcs_uri(source_uri, settings.gcs_bucket))
+        uri = canonical_gcs_uri(source_uri, settings.gcs_bucket)
+    except ValueError as exc:
+        raise UserError(str(exc)) from exc
+    # only the shared recording folder: never another team's uploads or anyone's outputs. A
+    # Library recording (library=True) was looked up in this team's own sources by the caller.
+    folder = f"gs://{settings.gcs_bucket}/{settings.remote_recording_prefix.strip('/')}/"
+    if library:
+        if "/../" in uri:
+            raise UserError("Not a recording path")
+    elif not uri.startswith(folder) or "/../" in uri[len(folder) - 1 :]:
+        raise UserError(f"Only recordings in {folder} can be processed remotely")
+    try:
+        source = store.pin(uri)
     except ValueError as exc:
         raise UserError(str(exc)) from exc
     options = AnalysisOptions(
@@ -94,6 +112,7 @@ def create_job(
         vosk_model=settings.remote_vosk_model,
         cpu_workers=min(settings.remote_cpu_workers, settings.runpod_cpu_cores),
         categories_sha256=digest_file(settings.categories_path),
+        **({"num_speakers": num_speakers} if num_speakers else {}),
     )
     key = hashlib.sha256(
         json.dumps({"source": source.model_dump(), "options": options.model_dump()}, sort_keys=True).encode()
@@ -324,6 +343,7 @@ def start_job(job: RemoteMediaJob) -> None:
         state.setdefault("history", []).append({"stage": stage, **previous})
     state[stage] = {"attempt": previous.get("attempt", 0) + 1}
     state.pop("failure", None)
+    state.pop("rejected_gpu_types", None)  # capacity changes: a new start may try every GPU again
     job.state, job.status, job.error = state, "queued", None
     job.progress = {}
 
@@ -337,26 +357,34 @@ def cancel_job(job: RemoteMediaJob) -> None:
     job.status = "cancelled" if job.status == "draft" else "cancelling"
 
 
+def stage_args(spec: JobSpec, stage: str, details: dict[str, Any], state: dict[str, Any]) -> list[str]:
+    """The worker's arguments for one recording's stage (on its own machine or a shared one)."""
+    args = ["stage", "--spec", f"{spec.output_uri}/spec.json", "--stage", stage]
+    args += ["--attempt", str(details["attempt"])]
+    if stage == "cpu":
+        args += ["--analysis-result", f"{stage_root(spec, 'gpu', state['gpu'])}/done.json"]
+        if state.get("mode") == "split":  # a Library split: the same clip list a split here makes
+            args.append("--split")
+    return args
+
+
 def pod_payload(spec: JobSpec, stage: str, details: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
     """Use prepared templates for images/secrets; only non-secret job arguments travel here."""
+    command = ["python", "-m", "emotion_clips.worker.remote", *stage_args(spec, stage, details, state)]
+    progress = f"{stage_root(spec, stage, details)}/bootstrap.json"
+    return machine_payload(
+        command, stage, details["name"], progress, get_settings().remote_stage_timeout_seconds
+    )
+
+
+def machine_payload(
+    command: list[str], stage: str, name: str, progress_uri: str, lifetime_seconds: int
+) -> dict[str, Any]:
+    """A pod running `command` (after installing the worker): RunPod removes it at `stopAt`."""
     settings = get_settings()
-    deadline = datetime.now(UTC) + timedelta(seconds=settings.remote_stage_timeout_seconds)
-    command = [
-        "python",
-        "-m",
-        "emotion_clips.worker.remote",
-        "stage",
-        "--spec",
-        f"{spec.output_uri}/spec.json",
-        "--stage",
-        stage,
-        "--attempt",
-        str(details["attempt"]),
-    ]
-    if stage == "cpu":
-        command += ["--analysis-result", f"{stage_root(spec, 'gpu', state['gpu'])}/done.json"]
+    deadline = datetime.now(UTC) + timedelta(seconds=lifetime_seconds)
     payload: dict[str, Any] = {
-        "name": details["name"],
+        "name": name,
         "templateId": settings.runpod_gpu_template if stage == "gpu" else settings.runpod_cpu_template,
         "entrypoint": command,
         "cmd": [],
@@ -374,7 +402,7 @@ def pod_payload(spec: JobSpec, stage: str, details: dict[str, Any], state: dict[
     if settings.gcs_project:
         payload["env"]["EMOTION_CLIPS_GCS_PROJECT"] = settings.gcs_project
     if settings.runpod_bootstrap:
-        boot = bootstrap_payload(command, stage)
+        boot = bootstrap_payload(command, stage, progress_uri)
         payload.pop("templateId")
         payload["env"].update(boot.pop("env"))
         payload.update(boot)
@@ -417,6 +445,10 @@ def reconcile(
     if job.status in TERMINAL:
         return job
     store, provider = store or RemoteStorage(), provider or RunPod()
+    if job.state.get("lane"):  # a shared machine (services/remote_lanes.py)
+        from .remote_lanes import reconcile_lane
+
+        return reconcile_lane(s, tenant, job, store, provider)
 
     def finish() -> RemoteMediaJob:
         if job.state.get("members"):
@@ -457,6 +489,12 @@ def reconcile(
             details["processing_seconds"] = done["elapsed_seconds"]
     if failed and not details.get("verified"):
         state["failure"] = f"{stage.upper()} stage failed ({failed.get('error_type', 'unknown')})"
+    if state.get("lanes"):  # a Library job on the shared machines: no machine of its own
+        from .remote_lanes import step_in_lane
+
+        step_in_lane(s, tenant, job, state, stage, details, spec, root, store)
+        job.state = state
+        return finish()
     pod = provider.get(details["pod_id"]) if details.get("pod_id") else provider.find(details["name"])
     if pod:
         details["pod_id"] = pod["id"]
@@ -484,7 +522,7 @@ def reconcile(
             provider.terminate(pod["id"], details["name"])
             details["termination_requested_at"] = now_iso()
             job.status = "cancelling" if job.status == "cancelling" else "cleaning_up"
-        elif attempted and not details.get("pod_id"):
+        elif attempted and not details.get("pod_id") and not _never_created(attempted):
             # A timed-out POST might have created a pod that is not visible yet. Never assume absent.
             job.error = "Creation outcome unresolved; inspect RunPod and reconcile the owned pod"
         else:
@@ -493,6 +531,8 @@ def reconcile(
                 job.status = "cancelled"
             elif state.get("failure"):
                 job.status, job.error = "failed", state["failure"]
+            elif stage == "gpu" and state.get("only") == "gpu":  # an analysis: no CPU stage
+                job.status = "completed"
             elif stage == "gpu":
                 state["stage"], state["cpu"] = "cpu", {"attempt": 1}
                 job.status, job.progress = "queued", {}
@@ -504,8 +544,31 @@ def reconcile(
         job.status = "reconciling"
         job.error = "Waiting to reconcile pod creation; no duplicate pod will be launched"
     else:
-        # Serialize paid jobs within a tenant, including across coordinator processes.
-        s.scalar(select(Tenant).where(Tenant.id == tenant.id).with_for_update())
+        job = launch(s, tenant, job, state, stage, lambda: pod_payload(spec, stage, details, state), provider)
+        return finish()
+    job.state = state
+    return finish()
+
+
+def launch(
+    s: Session,
+    tenant: Tenant,
+    job: RemoteMediaJob,
+    state: dict[str, Any],
+    stage: str,
+    payload_for: Callable[[], dict[str, Any]],
+    provider: RunPod,
+    *,
+    serialize: bool = True,
+) -> RemoteMediaJob:
+    """Quote, then create the pod for a job's stage (or a shared machine). The launch intent is
+    saved before the POST, so a lost response never launches a second pod. `serialize`: wait while
+    another of the team's recordings has a machine of its own."""
+    job_id = job.id
+    details = state[stage]
+    # Serialize paid jobs within a tenant, including across coordinator processes.
+    s.scalar(select(Tenant).where(Tenant.id == tenant.id).with_for_update())
+    if serialize:
         other = s.scalar(
             select(RemoteMediaJob.id)
             .join(Project)
@@ -522,86 +585,137 @@ def reconcile(
             job.status = "queued"
             job.progress = {"step": "Queued behind another recording", "updated_at": now_iso()}
             job.state = state
-            return finish()
-        settings = get_settings()
-        if settings.runpod_gpu_candidates and stage == "gpu":
-            catalog = provider.request("GET", "/catalog/gpus?include=AVAILABILITY&product=POD")
-            eligible = [
-                g
-                for g in catalog["gpus"]
-                if g["id"] in settings.runpod_gpu_candidates
-                and g.get("secure")
-                and g.get("availability") in {"LOW", "MEDIUM", "HIGH"}
-                and g.get("price", {}).get("secure", float("inf")) <= settings.runpod_max_gpu_hourly_usd
-                and g["id"] not in state.get("rejected_gpu_types", [])
-            ]
-            if not eligible:
-                job.status, job.error = (
-                    "failed",
-                    "No approved GPU is currently available within the price limit",
-                )
-                job.state = state
-                return finish()
-            chosen = min(eligible, key=lambda item: item["price"]["secure"])
-            details["gpu_type"], details["quoted_hourly_usd"] = chosen["id"], chosen["price"]["secure"]
-        if settings.runpod_gpu_candidates and stage == "cpu":
-            catalog = provider.request("GET", "/catalog/cpus")
-            chosen = next(c for c in catalog["cpus"] if c["id"] == settings.runpod_cpu_type)
-            price = chosen["price"]["securePerVcpu"] * settings.runpod_cpu_cores
-            if price > settings.runpod_max_cpu_hourly_usd + 0.000001:
-                job.status, job.error = "failed", "CPU quote exceeds the approved hourly limit"
-                job.state = state
-                return finish()
-            details["quoted_hourly_usd"] = price
-        details["attempted_at"] = now_iso()
-        job.state, job.status = state, "launching"
-        # Other coordinators now see attempted_at, even if this process dies during POST.
-        s.commit()
-        try:
-            payload = pod_payload(spec, stage, details, state)
-            if stage == "gpu" and details.get("gpu_type"):
-                payload["gpu"]["id"] = details["gpu_type"]
-            created = provider.create(payload)
-        except RunPodError as exc:
-            job = get_job(s, tenant, job_id, lock=True)
-            if exc.capacity and stage == "gpu" and settings.runpod_gpu_candidates:
-                state = copy.deepcopy(job.state)
-                rejected = state[stage]
-                rejected["ended_at"] = now_iso()
-                state.setdefault("rejected_gpu_types", []).append(rejected["gpu_type"])
-                state.setdefault("history", []).append({"stage": stage, **rejected})
-                state[stage] = {"attempt": rejected["attempt"] + 1}
-                job.state, job.status = state, "queued"
-                job.error = "GPU capacity unavailable; trying the next approved GPU within the price limit"
-                return finish()
-            if exc.status in {400, 402, 403, 404, 409, 422}:
-                state = copy.deepcopy(job.state)
-                state[stage]["ended_at"] = now_iso()
-                job.state, job.status = state, "failed"
-                job.error = f"RunPod rejected placement (HTTP {exc.status}); no replacement was launched"
-                return finish()
-            job.error = "Pod creation response unavailable. Reconcile in RunPod before retrying."
-            return finish()
-        job = get_job(s, tenant, job_id, lock=True)
-        state = copy.deepcopy(job.state)
-        state[stage]["pod_id"] = created["id"]
-        state[stage]["provider_status"] = created.get("status", "PROVISIONING")
-        state[stage]["stop_at"] = created.get("stopAt", payload["stopAt"])
-        if stage == "cpu":
-            state[stage]["allocated_cores"] = (created.get("cpu") or {}).get(
-                "vcpuCount", settings.runpod_cpu_cores
+            return job
+    settings = get_settings()
+    # the price limits always apply: with no candidates listed, to the one configured GPU
+    candidates = settings.runpod_gpu_candidates or [settings.runpod_gpu_type]
+    if stage == "gpu":
+        catalog = provider.request("GET", "/catalog/gpus?include=AVAILABILITY&product=POD")
+        eligible = [
+            g
+            for g in catalog["gpus"]
+            if g["id"] in candidates
+            and g.get("secure")
+            and g.get("availability") in {"LOW", "MEDIUM", "HIGH"}
+            and g.get("price", {}).get("secure", float("inf")) <= settings.runpod_max_gpu_hourly_usd
+            and g["id"] not in state.get("rejected_gpu_types", [])
+        ]
+        if not eligible:
+            job.status, job.error = (
+                "failed",
+                "No approved GPU is currently available within the price limit",
             )
-        if job.status != "cancelling":
-            job.status = "running"
-        if settings.runpod_bootstrap:
-            job.progress = {"step": "Installing worker and models", "updated_at": now_iso()}
-        job.error = None
+            job.state = state
+            return job
+        chosen = min(eligible, key=lambda item: item["price"]["secure"])
+        details["gpu_type"], details["quoted_hourly_usd"] = chosen["id"], chosen["price"]["secure"]
+    if stage == "cpu":
+        catalog = provider.request("GET", "/catalog/cpus")
+        chosen = next((c for c in catalog["cpus"] if c["id"] == settings.runpod_cpu_type), None)
+        if chosen is None:
+            job.status, job.error = "failed", "The configured CPU type is not offered by RunPod"
+            job.state = state
+            return job
+        price = chosen["price"]["securePerVcpu"] * settings.runpod_cpu_cores
+        if price > settings.runpod_max_cpu_hourly_usd + 0.000001:
+            job.status, job.error = "failed", "CPU quote exceeds the approved hourly limit"
+            job.state = state
+            return job
+        details["quoted_hourly_usd"] = price
+    try:  # signing links etc.: nothing is launched yet, so a failure here ends cleanly
+        payload = payload_for()
+    except Exception as exc:
+        logger.error("run %s: could not prepare the %s pod (%s)", job.id, stage, type(exc).__name__)
+        job.status, job.error = (
+            "failed",
+            f"Could not prepare the {stage.upper()} pod ({type(exc).__name__})",
+        )
+        job.state = state
+        return job
+    if stage == "gpu" and details.get("gpu_type"):
+        payload["gpu"]["id"] = details["gpu_type"]
+    details["attempted_at"] = now_iso()
+    job.state, job.status = state, "launching"
+    # Other coordinators now see attempted_at, even if this process dies during POST.
+    s.commit()
+    try:
+        created = provider.create(payload)
+    except RunPodError as exc:
+        job = get_job(s, tenant, job_id, lock=True)
+        if exc.capacity and stage == "gpu":
+            state = copy.deepcopy(job.state)
+            rejected = state[stage]
+            rejected["ended_at"] = now_iso()
+            state.setdefault("rejected_gpu_types", []).append(rejected["gpu_type"])
+            state.setdefault("history", []).append({"stage": stage, **rejected})
+            state[stage] = {"attempt": rejected["attempt"] + 1}
+            job.state, job.status = state, "queued"
+            job.error = "GPU capacity unavailable; trying the next approved GPU within the price limit"
+            return job
+        if exc.status in {400, 402, 403, 404, 409, 422}:
+            state = copy.deepcopy(job.state)
+            state[stage]["ended_at"] = now_iso()
+            job.state, job.status = state, "failed"
+            job.error = f"RunPod rejected placement (HTTP {exc.status}); no replacement was launched"
+            return job
+        job.error = "Pod creation response unavailable. Reconcile in RunPod before retrying."
+        return job
+    job = get_job(s, tenant, job_id, lock=True)
+    state = copy.deepcopy(job.state)
+    state[stage]["pod_id"] = created["id"]
+    state[stage]["provider_status"] = created.get("status", "PROVISIONING")
+    state[stage]["stop_at"] = created.get("stopAt", payload["stopAt"])
+    if stage == "cpu":
+        state[stage]["allocated_cores"] = (created.get("cpu") or {}).get(
+            "vcpuCount", settings.runpod_cpu_cores
+        )
+    if job.status != "cancelling":
+        job.status = "running"
+    if settings.runpod_bootstrap:
+        job.progress = {"step": "Installing worker and models", "updated_at": now_iso()}
+    job.error = None
     job.state = state
-    return finish()
+    return job
+
+
+def reconcile_all(store: RemoteStorage | None = None, provider: RunPod | None = None) -> int:
+    """One coordinator pass over every team's open jobs (not only the default team's), each in
+    its own transaction; one job's failure doesn't stop the others. Returns the jobs looked at."""
+    from ..db import session_scope
+
+    with session_scope() as s:
+        ids = list(
+            s.execute(
+                select(Project.tenant_id, RemoteMediaJob.id)
+                .join(Project)
+                .where(RemoteMediaJob.status.not_in(TERMINAL))
+            ).tuples()
+        )
+    for tenant_id, job_id in ids:
+        try:
+            with session_scope() as s:
+                reconcile(s, s.get_one(Tenant, tenant_id), job_id, store, provider)
+        except Exception as exc:
+            # Never print provider payloads, which can contain injected secrets.
+            logger.error(
+                "Coordinator step failed for job %s (%s); will reconcile", job_id, type(exc).__name__
+            )
+    return len(ids)
+
+
+# a pod RunPod still doesn't list (by its unique name) this long after its stage's time limit
+# was never created: the job may end, so it no longer holds up the team's other jobs
+CREATION_GRACE_S = 900
+
+
+def _never_created(attempted: str) -> bool:
+    waited = (datetime.now(UTC) - datetime.fromisoformat(attempted)).total_seconds()
+    return waited > get_settings().remote_stage_timeout_seconds + CREATION_GRACE_S
 
 
 def elapsed_seconds(details: dict[str, Any]) -> float:
-    """Allocation wall time estimate; not provider billing or GPU utilization."""
+    """Allocation wall time estimate; not provider billing or GPU utilization. A recording on a
+    shared machine has no machine of its own (its lane's row has the machine's time)."""
     start = details.get("started_at") or details.get("attempted_at")
     if not details.get("pod_id"):
         return 0.0

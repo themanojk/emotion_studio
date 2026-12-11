@@ -21,6 +21,8 @@ vi.mock("@/api/client", async (importOriginal) => {
 });
 
 type Call = { method: string; path: string; body: unknown };
+// SHA-256 of the bytes "KNOWN": a file the library already has
+const KNOWN = "04472bcb3649fa65cbe169a7966b6bbdadd645dc820bab126473d72171dcb879";
 let calls: Call[] = [];
 
 const json = (b: unknown, status = 200) =>
@@ -72,6 +74,11 @@ beforeEach(() => {
           clips_left: {},
         });
       if (path === "/api/v1/sources" && request.method === "GET") return json([]);
+      if (path === "/api/v1/sources/check")
+        return json({
+          source:
+            (body as { sha256: string }).sha256 === KNOWN ? { id: 7, file_name: "old.mp3" } : null,
+        });
       if (path === "/api/v1/speakers")
         return json([{ id: 5, key: "spk_1", name: "Zakir", clips: 25, confirmed: 25 }]);
       if (path === "/api/v1/sources")
@@ -139,7 +146,11 @@ test("upload sends the file and opens the recording's page", async () => {
   await userEvent.upload(await screen.findByLabelText("Recordings to upload"), file);
   await userEvent.click(screen.getByRole("button", { name: "Upload" }));
   expect(await screen.findByText("recording page")).toBeInTheDocument();
-  const sent = calls.find((c) => c.method === "POST")?.body as string;
+  const check = calls.find((c) => c.path === "/api/v1/sources/check")?.body as { sha256: string };
+  // the SHA-256 of "RIFF", worked out in the browser before anything is sent
+  expect(check.sha256).toBe("a40ff3d5900fb7698b8c865041347cb49eccedc8f93945f89629ad104aaecce4");
+  const sent = calls.find((c) => c.path === "/api/v1/sources" && c.method === "POST")
+    ?.body as string;
   // Inspect the serialized multipart payload without crossing jsdom/Node File brands.
   expect(sent).toContain('name="permission"');
   expect(sent).toContain("true");
@@ -205,4 +216,15 @@ test("several recordings upload one after another and you stay in Library", asyn
     ),
   );
   expect(screen.queryByText("recording page")).not.toBeInTheDocument();
+});
+
+test("a recording already in the library is recognised before it is sent", async () => {
+  renderAt("/library");
+  await userEvent.click(screen.getByRole("button", { name: "Upload recordings" }));
+  await userEvent.selectOptions(screen.getByLabelText("Recording source"), "other");
+  const file = new File(["KNOWN"], "again.mp3", { type: "audio/mpeg" });
+  await userEvent.upload(await screen.findByLabelText("Recordings to upload"), file);
+  await userEvent.click(screen.getByRole("button", { name: "Upload" }));
+  expect(await screen.findByText(/already been uploaded \(recording #7/)).toBeInTheDocument();
+  expect(calls.filter((c) => c.path === "/api/v1/sources" && c.method === "POST")).toHaveLength(0);
 });

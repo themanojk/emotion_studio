@@ -1,9 +1,9 @@
-import { HammerIcon, RadarIcon, SparklesIcon, UsersIcon } from "lucide-react";
+import { AudioLinesIcon, HammerIcon, RadarIcon, SparklesIcon, UsersIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { toast } from "sonner";
 
-import { useDecide, useMoments, useStartJob, type MomentDecision } from "@/api/hooks";
+import { useClips, useDecide, useMoments, useStartJob, type MomentDecision } from "@/api/hooks";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
@@ -16,6 +16,7 @@ import { isTyping } from "@/lib/isTyping";
 import { JobStatus } from "./JobStatus";
 import { MomentList } from "./MomentList";
 import { MomentPlayer } from "./MomentPlayer";
+import { RecordingClips } from "./RecordingClips";
 import { byStrength, nextPending } from "./order";
 import { play } from "./play";
 
@@ -24,9 +25,12 @@ export function MomentsPage() {
   const sourceId = Number(useParams().sourceId);
   const { data, isPending, error } = useMoments(sourceId);
   const decide = useDecide(sourceId);
+  const analyse = useStartJob(sourceId, "analyse");
   const scan = useStartJob(sourceId, "scan");
   const build = useStartJob(sourceId, "build");
   const split = useStartJob(sourceId, "split");
+  const clips = useClips({ source_id: sourceId });
+  const hasClips = (clips.data?.total ?? 0) > 0;
   const [chosen, setChosen] = useState<number | null>(null);
   const [autoplay, setAutoplay] = useState(false);
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -47,11 +51,13 @@ export function MomentsPage() {
     const key = `${lastRun.id}:${lastRun.status}`;
     if (seen.current && seen.current !== key && lastRun.status === "done")
       toast.success(
-        lastRun.kind === "find"
-          ? `Scan done: ${lastRun.added ?? 0} new moments to listen to`
-          : lastRun.kind === "split"
-            ? `Split done: ${lastRun.added ?? 0} new speaker clips`
-            : "Clips built: they are in Review",
+        lastRun.kind === "analyse"
+          ? "Analysis done: Find laughs now takes seconds"
+          : lastRun.kind === "find"
+            ? `Scan done: ${lastRun.added ?? 0} new moments to listen to`
+            : lastRun.kind === "split"
+              ? `Split done: ${lastRun.added ?? 0} new speaker clips`
+              : "Clips built: they are in Review",
       );
     seen.current = key;
   }, [lastRun]);
@@ -111,9 +117,19 @@ export function MomentsPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const analyseButton = (
+    <SaveButton
+      saving={analyse.isPending}
+      disabled={running != null}
+      title="Who speaks when across the whole recording, and the laughter scores: worked out once, then Find laughs, Build and Split reuse them"
+      onClick={() => analyse.mutate(undefined, { onError: (e) => toast.error(e.message) })}
+    >
+      <AudioLinesIcon aria-hidden /> Analyse audio
+    </SaveButton>
+  );
   const scanButton = (
     <SaveButton
-      variant={list.length ? "outline" : "default"}
+      variant={list.length || !data?.analysed ? "outline" : "default"}
       saving={scan.isPending}
       disabled={running != null}
       onClick={() => scan.mutate(undefined, { onError: (e) => toast.error(e.message) })}
@@ -166,12 +182,21 @@ export function MomentsPage() {
         }
         actions={
           <>
+            {data && !data.analysed && analyseButton}
             {scanButton}
             {splitButton}
             {buildButton}
           </>
         }
       />
+      {data && (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <AudioLinesIcon aria-hidden className="size-4" />
+          {data.analysed
+            ? `Analysed: ${data.voices ?? 0} voice${data.voices === 1 ? "" : "s"} found. Each moment shows who most likely laughs (a suggestion).`
+            : "Not analysed yet. Analyse audio first: who speaks when and the laughter scores are worked out once, then finding laughs takes seconds and each laugh gets a likely speaker."}
+        </p>
+      )}
       {buildHint && list.length > 0 && (
         <p role="note" className="text-sm text-muted-foreground">
           {buildHint}{" "}
@@ -183,9 +208,9 @@ export function MomentsPage() {
         </p>
       )}
       {running ? (
-        <JobStatus run={running} />
+        <JobStatus run={running} sourceId={sourceId} />
       ) : (
-        lastRun?.status === "failed" && <JobStatus run={lastRun} />
+        lastRun?.status === "failed" && <JobStatus run={lastRun} sourceId={sourceId} />
       )}
       {lastRun?.kind === "split" && lastRun.status === "done" && !running && (
         <p className="text-sm">
@@ -212,12 +237,14 @@ export function MomentsPage() {
       )}
       <QueryState isPending={isPending} error={error} skeleton={<TableSkeleton rows={6} />}>
         {list.length === 0 ? (
-          <Card>
-            <EmptyState icon={SparklesIcon} title="No moments yet">
-              Scan the recording: the detector listens once (a few minutes for an hour of audio) and
-              lists the moments most likely to be laughter, quiet chuckles included.
-            </EmptyState>
-          </Card>
+          hasClips ? null : (
+            <Card>
+              <EmptyState icon={SparklesIcon} title="No moments yet">
+                Scan the recording: the detector listens once (a few minutes for an hour of audio)
+                and lists the moments most likely to be laughter, quiet chuckles included.
+              </EmptyState>
+            </Card>
+          )
         ) : (
           <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
             <MomentList
@@ -249,6 +276,7 @@ export function MomentsPage() {
           </div>
         )}
       </QueryState>
+      <RecordingClips sourceId={sourceId} />
     </section>
   );
 }

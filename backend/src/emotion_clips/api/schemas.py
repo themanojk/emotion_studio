@@ -40,6 +40,26 @@ class DatasetStats(BaseModel):
     machine_moments: dict[str, int]
 
 
+class SourceProgress(BaseModel):
+    """How far a recording has got: its latest job, and what it has produced so far."""
+
+    state: Literal["new", "queued", "running", "done", "failed"] = Field(
+        description="new: never processed; else the state of its latest scan, build or split"
+    )
+    job: Literal["analyse", "find", "build", "split"] | None = None
+    pct: int | None = None
+    step: str | None = None
+    error: str | None = None
+    finished_at: datetime | None = None
+    moments: int = Field(0, description="candidate moments found")
+    unanswered: int = Field(0, description="moments still waiting for a Yes or No")
+    clips: int = Field(0, description="current clips cut from it")
+    analysed: bool = Field(False, description="who speaks when and the sound scores are saved")
+    done: list[Literal["analyse", "find", "build", "split"]] = Field(
+        default_factory=list, description="jobs that have finished on it at least once"
+    )
+
+
 class SourceOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -58,6 +78,7 @@ class SourceOut(BaseModel):
     added_at: datetime
     rights_status: Literal["pending", "approved", "rejected"]
     rights_evidence_ref: str | None
+    progress: SourceProgress | None = Field(None, description="in the library list only")
 
 
 class YouTubeImport(BaseModel):
@@ -229,11 +250,34 @@ class MomentOut(BaseModel):
     music: float | None
     crowd: float | None
     clips: list[MomentClip]
+    voice: int | None = Field(
+        None, description="suggested: which voice laughs (1 talks most), from the analysis; not reviewed"
+    )
+    voice_confidence: float | None = None
+    voice_ambiguous: bool = Field(False, description="two voices are about as likely")
+
+
+class RunStage(BaseModel):
+    """One step of a job, in the order the job takes them."""
+
+    key: str
+    label: str
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    skipped: bool = Field(False, description="not needed this time (a later step started first)")
+
+
+class RunLogLine(BaseModel):
+    """One timestamped line of what a job did."""
+
+    at: datetime
+    text: str
 
 
 class RunOut(BaseModel):
     id: int
-    kind: Literal["find", "build", "split", "export", "import"]
+    source_id: int | None = None
+    kind: Literal["analyse", "find", "build", "split", "export", "import"]
     status: Literal["queued", "running", "done", "failed"]
     step: str | None
     pct: int | None
@@ -242,6 +286,37 @@ class RunOut(BaseModel):
     finished_at: datetime | None
     found: int | None = Field(None, description="scan: candidates found")
     added: int | None = Field(None, description="scan: new candidates; split: new clips")
+    stages: list[RunStage] = Field(default_factory=list, description="every step, with its times")
+    log: list[RunLogLine] = Field(
+        default_factory=list, description="what the job did, a timestamped line per step"
+    )
+    ahead: int | None = Field(None, description="queued: jobs waiting before this one")
+    where: Literal["here", "gpu"] = Field(
+        "here",
+        description="here: this Mac's workers; gpu: rented machines (GPU, and CPU for a split)",
+    )
+
+
+class SourceRuns(BaseModel):
+    """A recording's jobs, newest first."""
+
+    source_id: int
+    file_name: str
+    runs: list[RunOut]
+
+
+class ProcessRequest(BaseModel):
+    source_ids: list[int] = Field(min_length=1, max_length=100)
+    job: Literal["analyse", "find", "split"]
+    where: Literal["here", "gpu"] = Field(
+        "here", description="gpu: on rented machines (analyse or split; costs money, owners and admins)"
+    )
+
+
+class ProcessResult(BaseModel):
+    source_id: int
+    run: RunOut | None = None
+    error: str | None = Field(None, description="why this recording was not queued")
 
 
 class MomentsPage(BaseModel):
@@ -250,11 +325,21 @@ class MomentsPage(BaseModel):
     threshold: float
     moments: list[MomentOut]
     to_build: int = Field(description="yes answers without a clip yet")
-    runs: list[RunOut] = Field(description="the last scan and the last build, newest first")
+    runs: list[RunOut] = Field(description="the last job of each kind, newest first")
+    analysed: bool = Field(False, description="who speaks when and the sound scores are saved")
+    voices: int | None = Field(None, description="voices the analysis found")
 
 
 class DecisionEdit(BaseModel):
     decision: Literal["pending", "accepted", "rejected"]
+
+
+class UploadCheck(BaseModel):
+    sha256: str = Field(pattern=r"^[0-9a-fA-F]{64}$", description="SHA-256 of the file's bytes")
+
+
+class UploadCheckResult(BaseModel):
+    source: SourceOut | None = Field(description="the recording with exactly these bytes, if any")
 
 
 class UploadResult(BaseModel):
@@ -374,3 +459,66 @@ class ProjectSettingsResult(ProjectSettings):
     clips_left: dict[str, int] = Field(
         default_factory=dict, description="drafts left for a person, by reason"
     )
+
+
+class EmotionCount(BaseModel):
+    clips: int
+    seconds: float
+
+
+class DashboardRecording(BaseModel):
+    id: int
+    seq: int
+    file_name: str
+    hours: float
+    clips: int
+    approved: int
+    rejected: int
+    eligible: int
+    clip_hours: float
+    emotion: dict[str, EmotionCount] = Field(description="per emotional delivery label")
+
+
+class DashboardSpeaker(BaseModel):
+    id: int
+    name: str
+    clips: int
+    approved: int
+    emotion: dict[str, EmotionCount]
+
+
+class DashboardReviewer(BaseModel):
+    handle: str
+    name: str
+    machine: bool = Field(description="the automatic reviewer")
+    approved: int = Field(description="clips whose approval is theirs")
+    labels: int = Field(description="delivery spans they set")
+    changes: int = Field(description="clip revisions they made")
+    last_active: datetime | None
+
+
+class DashboardDay(BaseModel):
+    day: str
+    people: int
+    machine: int
+
+
+class DashboardRun(BaseModel):
+    id: int
+    kind: str
+    status: str
+    recording: str | None
+    source_id: int | None
+    started_at: datetime
+    minutes: float | None
+    error: str | None
+
+
+class Dashboard(BaseModel):
+    recordings: list[DashboardRecording]
+    speakers: list[DashboardSpeaker]
+    reviewers: list[DashboardReviewer]
+    activity: list[DashboardDay] = Field(description="clip changes per day, the last two weeks")
+    runs: list[DashboardRun] = Field(description="the latest jobs")
+    spot_checks: dict[str, int]
+    emotion: dict[str, EmotionCount] = Field(description="the whole project, per emotional label")

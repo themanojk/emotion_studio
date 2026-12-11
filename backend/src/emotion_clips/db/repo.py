@@ -9,7 +9,7 @@ import math
 import subprocess
 from pathlib import Path
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 
 from .. import __version__
@@ -160,6 +160,16 @@ def probe(path: Path) -> dict:
 def lock_project(s: Session, project_id: int) -> None:
     """Serialize source/clip allocation for a project until commit or rollback."""
     s.execute(update(Project).where(Project.id == project_id).values(name=Project.name))
+
+
+def lock_key(s: Session, key: str, project_id: int) -> None:
+    """Serialize work on one thing of a project (e.g. one YouTube video) until commit or rollback,
+    without holding up anything else. SQLite has one writer at a time anyway: there it is the
+    project lock."""
+    if s.get_bind().dialect.name == "postgresql":
+        s.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": key})
+    else:
+        lock_project(s, project_id)
 
 
 def next_source_seq(s: Session, project_id: int) -> int:

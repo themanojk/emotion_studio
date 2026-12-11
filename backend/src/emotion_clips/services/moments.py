@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..core.categories import Category, event_categories
@@ -41,11 +41,13 @@ from ..db.models import (
 )
 from ..db.repo import finish_run, start_run
 from .clips import ClipNotFoundError, require_writer
+from .steps import Tracker, build_pct
 
 logger = logging.getLogger(__name__)
 
-SCAN, BUILD, SPLIT = "find", "build", "split"
-_JOB_NAMES = {SCAN: "scan", BUILD: "build", SPLIT: "speaker split"}
+SCAN, BUILD, SPLIT, ANALYSE = "find", "build", "split", "analyse"
+APP_JOBS = (ANALYSE, SCAN, BUILD, SPLIT)  # the jobs people start from the app
+_JOB_NAMES = {SCAN: "scan", BUILD: "build", SPLIT: "speaker split", ANALYSE: "analysis"}
 QUEUED, RUNNING = "queued", "running"
 SNIPPET_SR = 16000
 SNIPPET_PAD_S = 4.0  # context before and after a moment, so the listener hears what led up to it
@@ -69,11 +71,16 @@ class NothingToBuildError(UserError):
     pass
 
 
+class JobCancelledError(Exception):
+    """Raised inside a job when a person cancelled it; the job stops quietly."""
+
+
 class QueueUnavailableError(UserError):
     pass
 
 
-Enqueue = Callable[[str, int], None]
+# sends a run to the worker; returns the queue's id for the message (None: not trackable)
+Enqueue = Callable[[str, int], "str | None"]
 
 
 def _now() -> datetime:
@@ -236,7 +243,7 @@ def _busy(s: Session, src: Source) -> Run | None:
         .where(
             Run.source_id == src.id,
             Run.status.in_((QUEUED, RUNNING)),
-            Run.kind.in_((SCAN, BUILD, SPLIT)),
+            Run.kind.in_(APP_JOBS),
             Run.progress.is_not(None),  # queued by the app (a terminal run reports no progress)
         )
         .order_by(Run.id.desc())
@@ -244,6 +251,8 @@ def _busy(s: Session, src: Source) -> Run | None:
     )
     if run is None:
         return None
+    if (run.params or {}).get("where") == "gpu":  # the remote coordinator looks after these
+        return run
     beat = (run.progress or {}).get("at")
     if run.status == RUNNING and beat:
         if _now() - datetime.fromisoformat(beat) > SILENT_AFTER:
@@ -260,7 +269,7 @@ def _busy(s: Session, src: Source) -> Run | None:
 def latest_runs(s: Session, src: Source) -> list[Run]:
     """The last scan, build and speaker split of a recording, newest first."""
     out = []
-    for kind in (SCAN, BUILD, SPLIT):
+    for kind in APP_JOBS:
         r = s.scalar(
             select(Run)
             .where(Run.source_id == src.id, Run.kind == kind, Run.progress.is_not(None))
@@ -285,7 +294,7 @@ def _queue(s: Session, src: Source, kind: str, params: dict[str, Any], enqueue: 
     s.flush()
     s.commit()  # the worker must be able to read the source/run before Redis delivers it
     try:
-        enqueue(kind, run.id)
+        sent = enqueue(kind, run.id)
     except Exception as e:
         logger.exception("Could not queue %s run %s", kind, run.id)
         finish_run(run, f"queue unavailable: {e}")
@@ -293,6 +302,8 @@ def _queue(s: Session, src: Source, kind: str, params: dict[str, Any], enqueue: 
         raise QueueUnavailableError(
             "the job queue is not reachable: start Redis with `docker compose up -d redis`"
         ) from e
+    if sent:  # lets the worker notice a message that never arrives (see services/jobs.py)
+        run.params = {**run.params, "message": sent, "sends": 1}
     logger.info("Queued %s run %s for %s", kind, run.id, src.file_name)
     return run
 
@@ -368,13 +379,34 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
         run = s.get(Run, run_id)
         if run is None or run.kind != kind:
             raise LookupError(f"no {kind} run {run_id}")
-        run.status = RUNNING
-        run.progress = {"step": "starting", "pct": 0}
+        # cancelled before the worker got to it: the job stops at its first step
+        cancelled: list[str] = [] if run.status in (QUEUED, RUNNING) else [run.error or "cancelled"]
+        if not cancelled:
+            run.status = RUNNING
+            run.progress = {"step": "starting", "pct": 0}
         src = s.get(Source, run.source_id)
         assert src is not None
         s.expunge_all()
     last = [0.0]
-    shown: dict[str, Any] = {"step": "starting", "pct": 0}
+    steps = Tracker(kind)  # every step of the job, timed (services/steps.py)
+    # a timestamped line for each stage the job enters, kept on the run after it ends
+    log: list[dict[str, str]] = []
+
+    def note(text: str) -> None:
+        if len(log) < LOG_LINES:
+            log.append({"at": _now().isoformat(), "text": text})
+
+    note(f"Started {_JOB_NAMES.get(kind, kind)} of {src.file_name}")
+    shown: dict[str, Any] = {"step": "starting", "pct": 0, "stages": steps.out(), "log": log}
+
+    def keep_steps(end: str) -> None:  # the steps' times stay on the run after it ends, however it ends
+        steps.finish()
+        note(end)
+        with session_scope() as s2:
+            r = s2.get(Run, run_id)
+            if r is not None:
+                r.progress = {**(r.progress or {}), "stages": steps.out(), "log": log}
+
     stop = threading.Event()
     # every line the job logs says which run and recording it is about, and how long each stage took
     ctx = bind_context(run=run_id, source=src.seq, job=_JOB_NAMES.get(kind, kind))
@@ -391,6 +423,7 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
                 logger.info("stage %r took %.1f s", stage[0], time.perf_counter() - stage_t0)
             stage[0], stage_t0 = name, time.perf_counter()
             logger.info("%s%s", step, f" ({pct}%)" if pct is not None else "")
+            note(step[:1].upper() + step[1:])
         else:
             logger.debug("%s%s", step, f" ({pct}%)" if pct is not None else "")
 
@@ -399,14 +432,24 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
             r = s2.get(Run, run_id)
             if r is not None and r.status == RUNNING:
                 r.progress = {**shown, "at": _now().isoformat()}
+            elif r is not None and not cancelled:  # someone pressed Cancel (see jobs.cancel)
+                cancelled.append(r.error or "cancelled")
 
     def report(step: str, pct: int | None = None, force: bool = False) -> None:
+        if cancelled:  # stop at the next step; the work done so far is kept
+            raise JobCancelledError(cancelled[0])
         log_step(step, pct)
-        shown.update(step=step, pct=pct)
-        if not force and time.monotonic() - last[0] < 1.0:
+        before = steps.at
+        steps.see(step)
+        if pct is None and kind == BUILD:
+            pct = build_pct(step)
+        shown.update(step=step, pct=pct, stages=steps.out())
+        if not force and steps.at == before and time.monotonic() - last[0] < 1.0:
             return
         last[0] = time.monotonic()
         stamp()
+        if cancelled:
+            raise JobCancelledError(cancelled[0])
 
     def heartbeat() -> None:  # proves the job is alive, even inside one long step
         while not stop.wait(HEARTBEAT_S):
@@ -415,7 +458,8 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
             except Exception:  # a missed beat is not worth failing the job over
                 logger.debug("heartbeat of run %s failed", run_id, exc_info=True)
 
-    stamp()
+    if not cancelled:
+        stamp()
     beating = threading.Thread(target=heartbeat, name=f"run-{run_id}-heartbeat", daemon=True)
     beating.start()
     try:
@@ -425,12 +469,19 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
 
         require_source_permission(src)
         yield run, src, reporter
+    except JobCancelledError as e:
+        logger.info("%s run %s %s after %.0f s", kind, run_id, e, time.perf_counter() - t0)
+        stop.set()
+        keep_steps(f"Stopped: {e}")
+        reset_context(ctx)
+        return
     except Exception as e:
         logger.exception("%s run %s failed after %.0f s", kind, run_id, time.perf_counter() - t0)
         stop.set()
+        keep_steps(f"Failed: {str(e)[:300]}")
         with session_scope() as s2:
             r = s2.get(Run, run_id)
-            if r is not None:
+            if r is not None and r.status == RUNNING:  # a cancelled run keeps its own reason
                 finish_run(r, str(e)[:2000])
         reset_context(ctx)
         raise
@@ -438,13 +489,18 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
     with session_scope() as s2:
         r = s2.get(Run, run_id)
         if r is not None:
-            r.progress = {"step": "done", "pct": 100}
+            steps.finish()
+            note(f"Done in {(time.perf_counter() - t0) / 60:.1f} min")
+            r.progress = {"step": "done", "pct": 100, "stages": steps.out(), "log": log}
             if r.status == RUNNING:
                 finish_run(r)
     if stage[0]:
         logger.info("stage %r took %.1f s", stage[0], time.perf_counter() - stage_t0)
     logger.info("%s done in %.1f min", _JOB_NAMES.get(kind, kind), (time.perf_counter() - t0) / 60)
     reset_context(ctx)
+
+
+LOG_LINES = 300  # a run's timestamped log stops growing here
 
 
 def run_scan(run_id: int) -> None:
@@ -614,6 +670,7 @@ def run_build(run_id: int) -> None:
             tenant = s.get(Tenant, project.tenant_id)
             assert tenant is not None
             project_name, tenant_slug = project.name, tenant.slug
+            n_speakers = len(s.get_one(Source, src.id).upload_speakers) or None
         at = ",".join(f"{float(t):.2f}" for t in run.params.get("moments", []))
         argv = [
             "--input", str(local_media(src.path)) if src.path else "",
@@ -623,9 +680,15 @@ def run_build(run_id: int) -> None:
             "--tenant", tenant_slug,
             "--run-id", str(run_id),
             "--permission",
+            "--saved-scores", str(cache_dir(src)),
         ]  # fmt: skip
         if run.params.get("by"):
             argv += ["--reviewer", str(run.params["by"])]
+        from .analysis import turns_file
+
+        analysed = turns_file(src, n_speakers)
+        if analysed.is_file():  # who speaks was worked out by an analysis: not again
+            argv += ["--saved-turns", str(analysed)]
         handler = _StepHandler(report)
         root = logging.getLogger("emotion_clips")
         root.addHandler(handler)
@@ -645,3 +708,68 @@ def run_build(run_id: int) -> None:
                 report("approving the new clips automatically", 99)
                 clips = s.scalars(select(Clip).where(Clip.source_id == src.id, Clip.is_current)).all()
                 auto_approve_clips(s, list(clips), project.tenant_id)
+
+
+def source_progress(s: Session, source_ids: list[int]) -> dict[int, dict[str, Any]]:
+    """For the library: per recording, its latest app job (scan, build or split) and what it has
+    produced so far (moments, unanswered ones, current clips). A few grouped queries for all."""
+    if not source_ids:
+        return {}
+    ids = list(source_ids)
+    jobs = APP_JOBS
+    latest: dict[int, int] = dict(
+        s.execute(  # type: ignore[arg-type]
+            select(Run.source_id, func.max(Run.id))
+            .where(Run.source_id.in_(ids), Run.kind.in_(jobs), Run.progress.is_not(None))
+            .group_by(Run.source_id)
+        ).all()
+    )
+    runs = {r.source_id: r for r in s.scalars(select(Run).where(Run.id.in_(list(latest.values()))))}
+    done: dict[int, list[str]] = {}
+    for sid, kind in s.execute(
+        select(Run.source_id, Run.kind)
+        .where(Run.source_id.in_(ids), Run.kind.in_(jobs), Run.status == "done")
+        .distinct()
+    ):
+        if sid is not None:
+            done.setdefault(sid, []).append(kind)
+    moments: dict[int, int] = dict(
+        s.execute(
+            select(Moment.source_id, func.count()).where(Moment.source_id.in_(ids)).group_by(Moment.source_id)
+        ).all()
+    )
+    unanswered: dict[int, int] = dict(
+        s.execute(
+            select(Moment.source_id, func.count())
+            .where(Moment.source_id.in_(ids), Moment.decision == PENDING)
+            .group_by(Moment.source_id)
+        ).all()
+    )
+    clips: dict[int, int] = dict(
+        s.execute(
+            select(Clip.source_id, func.count())
+            .where(Clip.source_id.in_(ids), Clip.is_current)
+            .group_by(Clip.source_id)
+        ).all()
+    )
+    out: dict[int, dict[str, Any]] = {}
+    for sid in ids:
+        run = runs.get(sid)
+        p = (run.progress or {}) if run else {}
+        made = {
+            "moments": moments.get(sid, 0),
+            "unanswered": unanswered.get(sid, 0),
+            "clips": clips.get(sid, 0),
+        }
+        out[sid] = {
+            # clips from the command line (no app job) still count as processed
+            "state": run.status if run else ("done" if made["clips"] or made["moments"] else "new"),
+            "job": run.kind if run else None,
+            "pct": p.get("pct") if run and run.status == RUNNING else None,
+            "step": p.get("step") if run and run.status == RUNNING else None,
+            "error": run.error if run else None,
+            "finished_at": run.finished_at if run else None,
+            "done": sorted(done.get(sid, []), key=jobs.index),
+            **made,
+        }
+    return out

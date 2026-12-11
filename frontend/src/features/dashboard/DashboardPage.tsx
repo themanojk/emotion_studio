@@ -29,6 +29,8 @@ import {
 } from "@/components/ui/table";
 import { duration, labelName } from "@/lib/format";
 
+import { DashboardDetails } from "./DashboardDetails";
+
 type Kpi = { label: string; value: string; hint: string; icon: LucideIcon; accent?: boolean };
 
 /** Dataset numbers counted the way the collection rules ask: raw, candidate, approved and
@@ -146,7 +148,8 @@ export function DashboardPage() {
                     ))}
                   </ul>
                 </div>
-                <div className="grid gap-4 lg:grid-cols-2">
+                <DashboardDetails />
+                <div className="grid gap-4">
                   <Card>
                     <CardHeader>
                       <CardTitle>Reviewed time per delivery label</CardTitle>
@@ -182,51 +185,6 @@ export function DashboardPage() {
                           ))}
                         </TableBody>
                       </Table>
-                    </CardContent>
-                  </Card>
-                  <Card>
-                    <CardHeader>
-                      <CardTitle>Reviewed time per speaker</CardTitle>
-                      <CardDescription>Only speakers a reviewer confirmed.</CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                      {Object.keys(data.by_speaker).length === 0 ? (
-                        <p className="py-6 text-center text-sm text-muted-foreground">
-                          No confirmed speakers yet.
-                        </p>
-                      ) : (
-                        <Table>
-                          <TableHeader>
-                            <TableRow>
-                              <TableHead>Speaker</TableHead>
-                              <TableHead>Label</TableHead>
-                              <TableHead className="text-right">Time</TableHead>
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {Object.entries(data.by_speaker).flatMap(([speaker, labels]) =>
-                              Object.entries(labels).map(([label, hours]) => (
-                                <TableRow key={`${speaker}-${label}`}>
-                                  <TableCell className="font-mono text-xs">
-                                    <span className="block max-w-40 truncate" title={speaker}>
-                                      {speaker}
-                                    </span>
-                                  </TableCell>
-                                  <TableCell>
-                                    <span className="flex items-center gap-2">
-                                      <LabelSwatch label={label} />
-                                      {labelName(label)}
-                                    </span>
-                                  </TableCell>
-                                  <TableCell className="text-right tabular-nums">
-                                    {duration(hours)}
-                                  </TableCell>
-                                </TableRow>
-                              )),
-                            )}
-                          </TableBody>
-                        </Table>
-                      )}
                     </CardContent>
                   </Card>
                 </div>

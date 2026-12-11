@@ -5,10 +5,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libsndfi
 COPY --from=ghcr.io/astral-sh/uv:0.9.17 /uv /usr/local/bin/uv
 WORKDIR /app/backend
 COPY backend/pyproject.toml backend/uv.lock ./
-RUN uv sync --frozen --extra ml --no-dev --no-install-project
+RUN uv sync --frozen --no-default-groups --group ml --no-install-project
 COPY backend/src ./src
 COPY config /app/config
-RUN uv sync --frozen --extra ml --no-dev
+RUN uv sync --frozen --no-default-groups --group ml
 ENV PATH="/app/backend/.venv/bin:$PATH" \
     EMOTION_CLIPS_HOME=/app \
     EMOTION_CLIPS_DATA_DIR=/workspace/data \

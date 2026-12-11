@@ -31,7 +31,7 @@ from .pipeline import asr as asr_mod
 from .pipeline.asr import VoskASR, WhisperASR
 from .pipeline.audio import hhmmss, list_audio, load_audio, pick_device, resample
 from .pipeline.clips import Writer, load_moments, process_file
-from .pipeline.detect import SoundDetector
+from .pipeline.detect import SavedScores, SoundDetector
 from .pipeline.speakers import DEFAULT_DIAR_MODEL, EMB_SR, SpeakerEmbedder, SpeakerRegistry, build_diarizer
 
 logger = logging.getLogger(__name__)
@@ -63,6 +63,9 @@ def parse_args(argv=None):
     g.add_argument("--reviewer", default=os.environ.get("USER"), help="Name stored with marked moments")
     g.add_argument("--no-db", action="store_true", help="Only write the build folder, not the database")
     g.add_argument("--run-id", type=int, help=argparse.SUPPRESS)  # a run queued by the app
+    # the scores a scan saved for this recording: a build from the app doesn't listen again
+    g.add_argument("--saved-scores", type=Path, help=argparse.SUPPRESS)
+    g.add_argument("--saved-turns", type=Path, help=argparse.SUPPRESS)  # an analysis's who-speaks
     g.add_argument(
         "--neutral-ratio",
         type=float,
@@ -232,7 +235,11 @@ def build_main(argv=None) -> None:
         return asr_holder["asr"]
 
     ctx = {
-        "detector": SoundDetector(device),
+        "detector": (
+            SavedScores(args.saved_scores, lambda: SoundDetector(device))
+            if args.saved_scores
+            else SoundDetector(device)
+        ),
         "embedder": embedder,
         "registry": registry,
         "diarizer": build_diarizer(args, embedder, device),
@@ -302,7 +309,12 @@ class DBHook:
         from .db.repo import acting_user, get_tenant, start_run
         from .services.library import save_upload
 
-        params = {k: v for k, v in vars(self.args).items() if k not in ("hf_token",)}
+        # stored as JSON on the run: paths as text
+        params = {
+            k: str(v) if isinstance(v, Path) else v
+            for k, v in vars(self.args).items()
+            if k not in ("hf_token",)
+        }
         with session_scope() as s:
             tenant = get_tenant(s, self.args.tenant)
             run = s.get(Run, self.args.run_id) if self.args.run_id else None

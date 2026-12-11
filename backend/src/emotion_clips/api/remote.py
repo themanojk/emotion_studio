@@ -11,9 +11,10 @@ from sqlalchemy import select
 
 from ..core.settings import get_settings
 from ..db.models import Project, RemoteMediaJob
-from ..db.repo import get_tenant
 from ..services import remote_jobs as svc
-from ..services.clips import require_writer, resolve_user
+from ..services.clips import require_writer
+from ..services.library import _owner_or_admin as owner_or_admin
+from . import auth
 from .deps import SessionDep
 
 router = APIRouter(prefix="/api/v1/remote-jobs", tags=["remote processing"])
@@ -221,9 +222,57 @@ def job_out(job: RemoteMediaJob) -> RemoteJobOut:
     )
 
 
+class MachineStep(BaseModel):
+    name: str
+    started_at: str | None = None
+    ended_at: str | None = None
+
+
+class MachineItem(BaseModel):
+    """A recording in a shared machine's queue."""
+
+    seq: int
+    run_id: int | None = None
+    source_id: int | None = None
+    file_name: str
+    state: str = Field(description="waiting, working, done, failed, cancelled or not reached")
+    step: str | None = Field(None, description="what the machine is doing for it now, or why it failed")
+    queued_at: str | None = None
+    started_at: str | None = None
+    ended_at: str | None = None
+
+
+class Machine(BaseModel):
+    """A shared GPU or CPU machine that works through the Library's remote jobs in turn."""
+
+    id: str
+    stage: str
+    phase: str = Field(description="starting, installing, working, idle, stopping, stopped or failed")
+    machine: str | None = Field(None, description="the GPU type, or its CPU cores")
+    jobs_at_once: int
+    requested_at: str | None = None
+    ready_at: str | None = Field(None, description="when it finished setting up and began its queue")
+    ended_at: str | None = None
+    seconds: int = Field(description="how long it has been (or was) rented")
+    hourly_usd: float | None = None
+    cost_usd: float = Field(description="an estimate: time rented × the quoted hourly price")
+    setup: list[MachineStep]
+    stops_at: str | None = Field(None, description="idle: when it stops unless more work arrives")
+    error: str | None = None
+    items: list[MachineItem]
+
+
+@router.get("/machines", response_model=list[Machine])
+def list_machines(s: SessionDep, tenant: str | None = None) -> list[Machine]:
+    """The shared machines working now or stopped in the last half hour, with their queues."""
+    from ..services.remote_lanes import machines
+
+    return [Machine.model_validate(m) for m in machines(s, auth.tenant(s, tenant))]
+
+
 @router.get("/configuration", response_model=RemoteConfiguration)
 def configuration(s: SessionDep, tenant: str | None = None) -> RemoteConfiguration:
-    organization = get_tenant(s, tenant)
+    organization = auth.tenant(s, tenant)
     projects = s.scalars(select(Project).where(Project.tenant_id == organization.id).order_by(Project.id))
     settings = get_settings()
     return RemoteConfiguration(
@@ -240,7 +289,7 @@ def configuration(s: SessionDep, tenant: str | None = None) -> RemoteConfigurati
 
 @router.get("/recordings", response_model=list[RemoteRecording])
 def recordings(s: SessionDep, project_id: int, tenant: str | None = None) -> list[RemoteRecording]:
-    organization = get_tenant(s, tenant)
+    organization = auth.tenant(s, tenant)
     return [
         RemoteRecording.model_validate(item) for item in svc.recording_catalog(s, organization, project_id)
     ]
@@ -250,8 +299,8 @@ def recordings(s: SessionDep, project_id: int, tenant: str | None = None) -> lis
 def create_batch(
     body: RemoteBatchCreate, s: SessionDep, x_user: UserHandle = None, tenant: str | None = None
 ) -> RemoteJobOut:
-    organization = get_tenant(s, tenant)
-    require_writer(resolve_user(s, organization, x_user))
+    organization = auth.tenant(s, tenant)
+    owner_or_admin(auth.user(s, organization, x_user))  # spends money
     return job_out(svc.create_batch(s, organization, body.job_ids))
 
 
@@ -259,14 +308,14 @@ def create_batch(
 def reprocess_job(
     job_id: str, s: SessionDep, x_user: UserHandle = None, tenant: str | None = None
 ) -> RemoteJobOut:
-    organization = get_tenant(s, tenant)
-    require_writer(resolve_user(s, organization, x_user))
+    organization = auth.tenant(s, tenant)
+    owner_or_admin(auth.user(s, organization, x_user))  # spends money
     return job_out(svc.reprocess_job(s, organization, job_id))
 
 
 @router.get("", response_model=list[RemoteJobOut])
 def list_jobs(s: SessionDep, tenant: str | None = None) -> list[RemoteJobOut]:
-    organization = get_tenant(s, tenant)
+    organization = auth.tenant(s, tenant)
     jobs = s.scalars(
         select(RemoteMediaJob)
         .join(Project)
@@ -274,15 +323,15 @@ def list_jobs(s: SessionDep, tenant: str | None = None) -> list[RemoteJobOut]:
         .order_by(RemoteMediaJob.created_at.desc())
         .limit(100)
     )
-    return [job_out(job) for job in jobs]
+    return [job_out(job) for job in jobs if not job.state.get("lane")]  # not the shared machines
 
 
 @router.post("", response_model=RemoteJobOut, status_code=201)
 def create_job(
     body: RemoteJobCreate, s: SessionDep, x_user: UserHandle = None, tenant: str | None = None
 ) -> RemoteJobOut:
-    organization = get_tenant(s, tenant)
-    require_writer(resolve_user(s, organization, x_user))
+    organization = auth.tenant(s, tenant)
+    require_writer(auth.user(s, organization, x_user))
     return job_out(svc.create_job(s, organization, body.source_uri, body.project_id, body.authorized_media))
 
 
@@ -290,8 +339,8 @@ def create_job(
 def start_job(
     job_id: str, s: SessionDep, x_user: UserHandle = None, tenant: str | None = None
 ) -> RemoteJobOut:
-    organization = get_tenant(s, tenant)
-    require_writer(resolve_user(s, organization, x_user))
+    organization = auth.tenant(s, tenant)
+    owner_or_admin(auth.user(s, organization, x_user))  # spends money
     job = svc.get_job(s, organization, job_id, lock=True)
     svc.start_job(job)
     s.flush()
@@ -302,8 +351,8 @@ def start_job(
 def cancel_job(
     job_id: str, s: SessionDep, x_user: UserHandle = None, tenant: str | None = None
 ) -> RemoteJobOut:
-    organization = get_tenant(s, tenant)
-    require_writer(resolve_user(s, organization, x_user))
+    organization = auth.tenant(s, tenant)
+    require_writer(auth.user(s, organization, x_user))
     job = svc.get_job(s, organization, job_id, lock=True)
     svc.cancel_job(job)
     if job.status == "cancelled" and job.state.get("members"):

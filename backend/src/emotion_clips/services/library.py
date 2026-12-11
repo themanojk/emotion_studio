@@ -3,6 +3,7 @@ reference-package format) into data/exports/, listed and downloadable from the a
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 import shutil
@@ -21,7 +22,7 @@ from ..core.media import local_media, store_file
 from ..core.settings import get_settings
 from ..dataset.package import SCOPES, Only, count_project_clips, export_package, project_clips
 from ..db.models import Clip, Export, Project, Source, SourceVideo, Speaker, Tenant, User
-from ..db.repo import add_source, file_sha256, get_project, lock_project
+from ..db.repo import add_source, file_sha256, get_project, lock_key, lock_project
 from ..pipeline.audio import AUDIO_EXTS
 from ..pipeline.identity import NORMALIZATION, download_youtube, normalized_sha256, snippet_bytes, youtube_id
 from .clips import ClipNotFoundError, ForbiddenError, apply_source_rights, require_writer
@@ -103,27 +104,45 @@ def save_upload(
     if video_id and not (evidence_ref or "").strip():
         raise UploadError("YouTube audio requires an authorization evidence reference")
     proj = get_project(s, project or "default", tenant.slug)
-    lock_project(s, proj.id)
     if video_id and (existing := _video_source(s, proj, video_id)):
         raise DuplicateUploadError(f"This YouTube video has already been uploaded (recording #{existing.id})")
-    declared = [_upload_speaker(s, proj, speaker_id, None) for speaker_id in (speaker_ids or [])]
-    declared += [_upload_speaker(s, proj, None, name) for name in (speaker_names or [])]
-    speakers = list({speaker.id: speaker for speaker in declared if speaker is not None}.values())
     folder = get_settings().data / "sources"
     folder.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=folder) as temporary:
+        # the bytes are hashed as they arrive, and nothing is locked meanwhile: a long upload
+        # holds up nobody, and an exact copy of a known recording is refused before any decoding
         tmp = Path(temporary) / name
-        size = 0
+        size, digest = 0, hashlib.sha256()
         with tmp.open("wb") as out:
             while chunk := stream.read(1 << 20):
                 size += len(chunk)
                 if size > get_settings().upload_max_bytes:
                     raise UploadError("Recording exceeds the configured upload size limit")
+                digest.update(chunk)
                 out.write(chunk)
         if not size:
             raise UploadError(f"{name} is empty")
+        lock_project(s, proj.id)
+        if video_id and (existing := _video_source(s, proj, video_id)):
+            raise DuplicateUploadError(
+                f"This YouTube video has already been uploaded (recording #{existing.id})"
+            )
+        if known := find_upload(s, tenant, digest.hexdigest(), project):
+            raise DuplicateUploadError(f"This audio has already been uploaded (recording #{known.id})")
+        declared = [_upload_speaker(s, proj, speaker_id, None) for speaker_id in (speaker_ids or [])]
+        declared += [_upload_speaker(s, proj, None, name) for name in (speaker_names or [])]
+        speakers = list({speaker.id: speaker for speaker in declared if speaker is not None}.values())
         src, created = _register_media(
-            s, tenant, user, proj, tmp, name, evidence_ref, video_id, reject_duplicates=True
+            s,
+            tenant,
+            user,
+            proj,
+            tmp,
+            name,
+            evidence_ref,
+            video_id,
+            reject_duplicates=True,
+            byte_sha256=digest.hexdigest(),
         )
         if speakers:
             src.upload_speakers = speakers
@@ -140,6 +159,13 @@ def save_upload(
         return src, created
 
 
+def find_upload(s: Session, tenant: Tenant, sha256: str, project: str | None = None) -> Source | None:
+    """The recording with exactly these bytes, if the project has it: lets the app say "already
+    uploaded" before sending a large file at all."""
+    proj = get_project(s, project or "default", tenant.slug)
+    return s.scalar(select(Source).where(Source.project_id == proj.id, Source.sha256 == sha256.lower()))
+
+
 def _register_media(
     s: Session,
     tenant: Tenant,
@@ -150,7 +176,10 @@ def _register_media(
     evidence_ref: str | None,
     video_id: str | None = None,
     reject_duplicates: bool = False,
+    byte_sha256: str | None = None,
 ) -> tuple[Source, bool]:
+    """`byte_sha256`: the file's hash, when the caller already has it. The file may then be moved
+    into the cache (it is the caller's temporary copy), not copied."""
     digest = normalized_sha256(path)
     src = s.scalar(select(Source).where(Source.project_id == proj.id, Source.normalized_sha256 == digest))
     if src is not None and reject_duplicates:
@@ -158,9 +187,11 @@ def _register_media(
     created = False
     if src is None:
         # A full byte hash in the local cache name prevents same-name concurrent uploads clobbering audio.
-        dest = get_settings().data / "sources" / f"{file_sha256(path)}{path.suffix.lower()}"
+        dest = get_settings().data / "sources" / f"{byte_sha256 or file_sha256(path)}{path.suffix.lower()}"
         dest.parent.mkdir(parents=True, exist_ok=True)
-        if not dest.exists():
+        if not dest.exists() and byte_sha256:
+            path.replace(dest)  # same folder, same disk: a rename, not another 4 GB written
+        elif not dest.exists():
             from tempfile import NamedTemporaryFile
 
             with NamedTemporaryFile(dir=dest.parent, delete=False) as cached:
@@ -213,16 +244,20 @@ def import_youtube(
         raise UploadError("YouTube ingestion requires permission and an authorization evidence reference")
     video_id = youtube_id(url)
     proj = get_project(s, project or "default", tenant.slug)
-    lock_project(s, proj.id)
+    # Claim this video only (not the project) through the download: a second request for the same
+    # video waits and then reuses it, while uploads, builds and reviews carry on meanwhile. A
+    # crashed request rolls its claim back.
+    lock_key(s, f"youtube:{proj.id}:{video_id}", proj.id)
     existing = _video_source(s, proj, video_id)
     if existing:
         return existing, False
-    # Hold the database lock through the download and registration. A crashed request rolls back
-    # its claim; a simultaneous request waits and then reuses the committed source without download.
     folder = get_settings().data / "sources"
     folder.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=folder) as temporary:
+        t0 = time.perf_counter()
         path = download_youtube(video_id, Path(temporary))
+        logger.info("youtube %s downloaded in %.0f s", video_id, time.perf_counter() - t0)
+        lock_project(s, proj.id)  # only now, for the short registration
         return _register_media(
             s,
             tenant,

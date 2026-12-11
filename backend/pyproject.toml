@@ -24,6 +24,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Only what a remote (RunPod) worker of one kind needs; see deploy/ and docs/remote-processing.md.
 remote-cpu = [
     "vosk>=0.3.42,<0.3.45; sys_platform == 'darwin'",
     "vosk>=0.3.42; sys_platform != 'darwin'",
@@ -32,7 +33,13 @@ remote-gpu = [
     "librosa>=0.10", "torch>=2.4", "torchlibrosa>=0.1", "matplotlib>=3.8",
     "panns-inference==0.1.1", "pyannote.audio>=4.0",
 ]
-# The models. Heavy (torch); installed on the Mac with `make setup`, skipped in CI.
+
+[project.scripts]
+emotion-clips = "emotion_clips.cli:entry"
+
+[dependency-groups]
+# The models. Heavy (torch). A default group, so every `uv sync` keeps them installed (as an
+# optional extra, a plain `uv sync` removed them and scans failed with "No module named librosa").
 ml = [
     "librosa>=0.10",
     "torch>=2.4",
@@ -46,11 +53,6 @@ ml = [
     "vosk>=0.3.42; sys_platform != 'darwin'",
     "faster-whisper>=1.0",
 ]
-
-[project.scripts]
-emotion-clips = "emotion_clips.cli:entry"
-
-[dependency-groups]
 dev = [
     "pytest>=8.3",
     "pytest-cov>=6",
@@ -60,6 +62,9 @@ dev = [
     "types-pyyaml",
     "pre-commit>=4",
 ]
+
+[tool.uv]
+default-groups = ["dev", "ml"]
 
 [build-system]
 requires = ["hatchling>=1.25"]

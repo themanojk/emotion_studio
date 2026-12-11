@@ -30,9 +30,19 @@ An alternative prebuilt-image Dockerfile is in `deploy/remote-worker.Dockerfile`
 
 ## Processing and recovery
 
-1. GPU allocation selects only configured approved candidates within the live catalog price cap.
-   A confirmed capacity rejection advances to the next candidate. Ambiguous creation responses
-   are reconciled by deterministic pod name; they never blindly launch another pod.
+1. GPU allocation selects only configured approved candidates (`RUNPOD_GPU_CANDIDATES`, else
+   just `RUNPOD_GPU_TYPE`) within the live catalog price cap; a CPU pod is launched only within
+   `RUNPOD_MAX_CPU_HOURLY_USD`. A confirmed capacity rejection advances to the next candidate; a
+   new Start tries every candidate again. Ambiguous creation responses are reconciled by
+   deterministic pod name; they never blindly launch another pod. A creation RunPod still doesn't
+   list 15 min after the stage's time limit is treated as never created, so it can't hold up the
+   team's other jobs. A pod that can't be prepared (e.g. a link can't be signed) fails before
+   anything is launched.
+
+Who may do what: any writer may create drafts and cancel; starting, batching and reprocessing
+spend money and are for owners and admins. Sources must be in the shared recording folder
+(`REMOTE_RECORDING_PREFIX`), never another team's uploads or anyone's outputs. The coordinator
+(`make remote-worker`) looks after every team's jobs.
 2. The pod installs dependencies, verifies the worker archive, downloads/decodes the recording,
    identifies ordinary speaker turns and overlap, and detects configured sound events across the
    complete track. Isolated laughter is retained; uncertain speaker ownership stays null.
@@ -139,3 +149,47 @@ Each recording writes `annotations/<clip-id>.json` and `manifest.jsonl` using th
 to the existing 16 kHz WAVs so this export creates no second audio copy. Native archive is null;
 24 kHz training audio is not claimed. The internal `clips/<id>/record.json` remains a resume checkpoint.
 Only explicit reprocessing produces a separate result set; normal retries keep deterministic paths.
+
+## From the Library
+
+Tick recordings in the Library, choose **Remote GPU** and **Analyse audio**: each recording gets an
+app job (a `runs` row, kind `analyse`, `params.where = "gpu"`) backed by a GPU-only remote job
+(`state.only = "gpu"`, no CPU stage). The coordinator, which `make dev` now starts, copies the
+pod's steps onto that job after every pass (`services/remote_library.sync_all`), so the Library's
+Processing panel and Job history show them: waiting for a GPU, starting the machine, installing,
+downloading, loading models, finding who speaks, scoring sounds, checking, removing the machine,
+bringing the analysis in. Cancel and Try again in the Library act on the remote job.
+
+When the GPU result is verified, the speaker turns (and, from bundles that send `scores.npz`, the
+frame scores) are saved where a local analysis saves them, so Find laughs, Build and Split reuse
+them. Older bundles send no frame scores: Find laughs then scores the sounds on this Mac once.
+Publish a new bundle (above) to get them.
+
+**Split by speaker** with Remote GPU runs the same analysis on a GPU, then a CPU machine
+(`state.mode = "split"`, the stage runs with `--split`). The CPU machine makes the clip list with
+the split's own code (`pipeline/split.plan_split`, shared with a split on this Mac): solo
+stretches, transcribed with Vosk, cut at pauses, laughs and smiles tagged. It reads the settings
+the Library wrote next to the spec (`library-split.json`: run, voice names, detector settings,
+Vosk model; nothing secret) and uploads `metadata.jsonl` and `split.json`. The Library then cuts
+the audio and saves the clips with the import a local split uses (drafts, or approved by "auto"
+when the project approves automatically). The Library job lists both machines' steps. A split
+needs the GPU's frame scores, so it needs a bundle that sends `scores.npz` and has the `--split`
+stage: publish one first. Find laughs always runs on this Mac.
+
+**Shared machines** (`EMOTION_CLIPS_REMOTE_SHARED_MACHINES`, on by default;
+`services/remote_lanes.py`). Library jobs don't get a machine each: the team has one GPU machine
+and one CPU machine (a "lane" each: a `remote_media_jobs` row with `state.lane`), started when there
+is work and removed after `REMOTE_LANE_IDLE_SECONDS` (180) with nothing to do. A lane's machine
+installs the worker once, then runs `worker.remote lane`: it reads its queue (`queue.json` beside
+the jobs' folders, written only by the coordinator), runs each recording's stage as its own process
+(the same `worker.remote stage …` a machine of its own runs), and reports in `lane.json` (what it
+runs, what it finished, a check-in every 5 s). Each recording's progress, result and errors land in
+its own folder as before, so its job reads them as before. The GPU takes one recording at a time,
+the CPU machine `REMOTE_LANE_CPU_JOBS` (2). So several splits are a pipeline: the GPU machine
+analyses recording 2 while the CPU machine makes recording 1's clip list. A machine lives at most
+`REMOTE_LANE_MAX_SECONDS` (4 h; RunPod removes it then) and takes a recording only while it has a
+stage's time limit left. A recording's process that dies without an error (killed for memory) fails
+that recording only; a machine that stops checking in fails the recordings it was working on, and
+recordings it never reached join a new machine. Cancel in the Library takes a recording out of the
+queue, or stops its process. The Remote processing page doesn't list the lanes. With the setting off,
+every recording gets machines of its own, one recording at a time, as before.

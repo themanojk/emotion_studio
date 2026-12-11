@@ -12,10 +12,10 @@ from ..core.media import console_url, signed_url
 from ..dataset.auto import spot_check_tally
 from ..dataset.package import Only
 from ..db.models import Export
-from ..db.repo import get_tenant
 from ..services import clips as clip_svc
 from ..services import library as svc
 from ..services import moments as moment_svc
+from . import auth
 from .deps import SessionDep
 from .schemas import (
     ExportCreate,
@@ -28,6 +28,8 @@ from .schemas import (
     SourceRightsEdit,
     SourceRightsResult,
     SourceSpeakersEdit,
+    UploadCheck,
+    UploadCheckResult,
     UploadResult,
     YouTubeImport,
 )
@@ -35,6 +37,14 @@ from .schemas import (
 router = APIRouter(prefix="/api/v1")
 
 UserHandle = Annotated[str | None, Header(alias="X-User-Handle")]
+
+
+@router.post("/sources/check", response_model=UploadCheckResult, tags=["sources"])
+def check_upload(body: UploadCheck, s: SessionDep, tenant: str | None = None) -> UploadCheckResult:
+    """Is a file with these bytes already in the library? Asked before an upload, so a known
+    recording is never sent again (the upload itself checks too)."""
+    src = svc.find_upload(s, auth.tenant(s, tenant), body.sha256)
+    return UploadCheckResult(source=SourceOut.model_validate(src) if src else None)
 
 
 @router.post("/sources", response_model=UploadResult, status_code=201, tags=["sources"])
@@ -54,8 +64,8 @@ def upload_source(
     tenant: str | None = None,
 ) -> UploadResult:
     """Save a recording; scanning starts only through the explicit scan endpoint."""
-    t = get_tenant(s, tenant)
-    user = clip_svc.resolve_user(s, t, x_user)
+    t = auth.tenant(s, tenant)
+    user = auth.user(s, t, x_user)
     src, created = svc.save_upload(
         s,
         t,
@@ -80,8 +90,8 @@ def import_youtube(
     tenant: str | None = None,
 ) -> UploadResult:
     """Import one authorized YouTube recording, reusing canonical IDs and exact decoded audio."""
-    t = get_tenant(s, tenant)
-    user = clip_svc.resolve_user(s, t, x_user)
+    t = auth.tenant(s, tenant)
+    user = auth.user(s, t, x_user)
     src, created = svc.import_youtube(s, t, user, body.url, body.permission, body.evidence_ref)
     return UploadResult(source=SourceOut.model_validate(src), created=created, scan=None)
 
@@ -95,9 +105,9 @@ def edit_source_speakers(
     tenant: str | None = None,
 ) -> SourceOut:
     """Add/remove participant tags without starting analysis or changing reviewed clips."""
-    t = get_tenant(s, tenant)
+    t = auth.tenant(s, tenant)
     source = svc.set_source_speakers(
-        s, t, clip_svc.resolve_user(s, t, x_user), source_id, body.speaker_ids, body.speaker_names
+        s, t, auth.user(s, t, x_user), source_id, body.speaker_ids, body.speaker_names
     )
     return SourceOut.model_validate(source)
 
@@ -105,7 +115,7 @@ def edit_source_speakers(
 @router.get("/sources/{source_id}/preview", response_class=Response, tags=["sources"])
 def preview_source(source_id: int, s: SessionDep, tenant: str | None = None) -> Response:
     """Play the first 30 seconds without starting a scan."""
-    value = svc.source_preview(s, get_tenant(s, tenant), source_id)
+    value = svc.source_preview(s, auth.tenant(s, tenant), source_id)
     if value.startswith("gs://"):
         return RedirectResponse(signed_url(value), headers={"Cache-Control": "no-store"})
     return FileResponse(value, media_type="audio/wav")
@@ -139,7 +149,7 @@ def list_exports(
 ) -> ExportsPage:
     """Exports so far, newest first, and how many clips each scope would hold now (of one
     recording and/or speaker when given)."""
-    t = get_tenant(s, tenant)
+    t = auth.tenant(s, tenant)
     return ExportsPage(
         exports=[_export(e) for e in svc.list_exports(s, t)],
         counts=svc.scope_counts(s, t, only=Only(source_id, speaker_id)),
@@ -152,8 +162,8 @@ def create_export(
     body: ExportCreate, s: SessionDep, x_user: UserHandle = None, tenant: str | None = None
 ) -> ExportOut:
     """Write a dataset package (manifest.jsonl, annotations, audio, contract, index.html) and its ZIP."""
-    t = get_tenant(s, tenant)
-    user = clip_svc.resolve_user(s, t, x_user)
+    t = auth.tenant(s, tenant)
+    user = auth.user(s, t, x_user)
     return _export(svc.create_export(s, t, user, body.scope, only=Only(body.source_id, body.speaker_id)))
 
 
@@ -163,8 +173,8 @@ def publish_export(
 ) -> ExportOut:
     """Put the package in the bucket unpacked (new exports are put there by themselves), and give
     its gs:// folder: the path to hand a training job."""
-    t = get_tenant(s, tenant)
-    clip_svc.require_writer(clip_svc.resolve_user(s, t, x_user))
+    t = auth.tenant(s, tenant)
+    clip_svc.require_writer(auth.user(s, t, x_user))
     svc.publish_export_folder(s, t, export_id)
     exp = next(e for e in svc.list_exports(s, t) if e.id == export_id)
     return _export(exp)
@@ -173,7 +183,7 @@ def publish_export(
 @router.get("/exports/{export_id}/download", response_class=Response, tags=["exports"])
 def download_export(export_id: int, s: SessionDep, tenant: str | None = None) -> Response:
     """The export as one ZIP."""
-    t = get_tenant(s, tenant)
+    t = auth.tenant(s, tenant)
     remote = svc.export_playback(s, t, export_id)
     if remote:
         return RedirectResponse(remote, headers={"Cache-Control": "no-store"})
@@ -190,9 +200,9 @@ def set_source_rights(
     tenant: str | None = None,
 ) -> SourceRightsResult:
     """Permission to use a recording: saved on the recording and copied to all its clips."""
-    t = get_tenant(s, tenant)
+    t = auth.tenant(s, tenant)
     src = moment_svc.get_source(s, t, source_id)
-    user = clip_svc.resolve_user(s, t, x_user)
+    user = auth.user(s, t, x_user)
     expiry = body.expiry.isoformat() if body.expiry else None
     n = clip_svc.apply_source_rights(
         s, t, src, user, body.status, body.evidence_ref, body.permitted_scope, expiry
@@ -205,7 +215,7 @@ def get_project_settings(
     s: SessionDep, tenant: str | None = None, project: str | None = None
 ) -> ProjectSettings:
     """The project's review rules."""
-    p = svc.project_settings(s, get_tenant(s, tenant), project)
+    p = svc.project_settings(s, auth.tenant(s, tenant), project)
     return ProjectSettings(
         project=p.name,
         require_second_listener=p.require_second_listener,
@@ -224,8 +234,8 @@ def set_project_settings(
 ) -> ProjectSettingsResult:
     """Change the project's review rules (owner or admin); every clip's readiness is rechecked.
     Turning automatic approval on also approves the drafts already waiting."""
-    t = get_tenant(s, tenant)
-    user = clip_svc.resolve_user(s, t, x_user)
+    t = auth.tenant(s, tenant)
+    user = auth.user(s, t, x_user)
     p = svc.project_settings(s, t, project)
     n, approved, left = 0, 0, dict[str, int]()
     if body.require_second_listener is not None:

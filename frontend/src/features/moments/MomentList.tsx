@@ -24,6 +24,7 @@ export function MomentList({ moments, currentId, onPick }: Props) {
           <TableRow className="bg-muted/40 hover:bg-muted/40">
             <TableHead className="pl-4">At</TableHead>
             <TableHead>Score</TableHead>
+            <TableHead title="Suggested from the analysis; not reviewed">Who</TableHead>
             <TableHead>Answer</TableHead>
             <TableHead className="pr-4">Clip</TableHead>
           </TableRow>
@@ -50,6 +51,16 @@ export function MomentList({ moments, currentId, onPick }: Props) {
               </TableCell>
               <TableCell className="tabular-nums text-muted-foreground">
                 {m.score.toFixed(3)}
+              </TableCell>
+              <TableCell
+                className="text-muted-foreground"
+                title={
+                  m.voice_confidence != null
+                    ? `Suggested: ${Math.round(m.voice_confidence * 100)}% sure${m.voice_ambiguous ? ", another voice is about as likely" : ""}`
+                    : undefined
+                }
+              >
+                {m.voice != null ? `Voice ${m.voice}${m.voice_ambiguous ? "?" : ""}` : "—"}
               </TableCell>
               <TableCell>
                 <DecisionBadge decision={m.decision} decidedBy={m.decided_by} />

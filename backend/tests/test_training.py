@@ -400,7 +400,7 @@ def test_shared_processing_session_does_not_break_training_catalog(client, url, 
     assert any(row["file_name"] == "new.mp3" for row in response.json())
     response = client.get("/api/v1/remote-jobs")
     assert response.status_code == 200, response.text
-    assert response.json()[0]["source_uri"] == "Shared processing session"
+    assert response.json() == []  # Shared machines now have their own catalog on main.
 
 
 def test_catalog_duration_counts_only_current_eligible_clips_for_voice(client, url):
@@ -415,3 +415,18 @@ def test_catalog_duration_counts_only_current_eligible_clips_for_voice(client, u
     assert voice["eligible_audio_seconds"] == 6
     assert voice["eligible_clips"] == 1
     assert recordings[body["source_ids"][1]]["speakers"] == []
+
+
+def test_only_owners_and_admins_can_start_paid_training_or_evaluation(client, url, monkeypatch):
+    from types import SimpleNamespace
+    from emotion_clips.api import auth
+
+    body, _ = seed_data(url)
+    monkeypatch.setattr(auth, "user", lambda *args: SimpleNamespace(role="annotator", handle="reviewer"))
+    job = client.post("/api/v1/training/jobs", json=body)
+    assert job.status_code == 201
+    assert client.post(f"/api/v1/training/jobs/{job.json()['id']}/start").status_code == 403
+    response = client.post("/api/v1/training/evaluations", json={
+        "checkpoint_ids": ["c" * 32], "environment": "cloud", "texts": ["Test sentence"],
+    })
+    assert response.status_code == 403

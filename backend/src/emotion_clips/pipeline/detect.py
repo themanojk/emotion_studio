@@ -216,3 +216,26 @@ def candidates(
             out.extend(dict(r, below_threshold=True) for r in laughs_at(prob, [t - 0.5], total))
     out.sort(key=lambda r: -r["peak"])
     return out
+
+
+class SavedScores:
+    """A detector that gives back the scores a scan already saved (<dir>/<name>.npy, one per
+    category plus music and crowd), so a build doesn't listen to the whole recording again.
+    Falls back to the model (loaded only then) when they're missing or don't fit the audio."""
+
+    def __init__(self, folder: Path, make_detector: Callable[[], SoundDetector]) -> None:
+        self.folder = folder
+        self.make_detector = make_detector
+        self._detector: SoundDetector | None = None
+
+    def frame_probs(
+        self, y: np.ndarray, sr: int, progress: Callable[[int, int], None] | None = None
+    ) -> dict[str, np.ndarray]:
+        files = sorted(self.folder.glob("*.npy")) if self.folder.is_dir() else []
+        saved = {f.stem: np.load(f) for f in files}
+        frames = len(y) / sr * SED_FPS
+        if "laugh" in saved and all(abs(len(p) - frames) <= SED_FPS for p in saved.values()):
+            return saved
+        if self._detector is None:
+            self._detector = self.make_detector()
+        return self._detector.frame_probs(y, sr, progress)

@@ -4,16 +4,14 @@ from __future__ import annotations
 
 import argparse
 import logging
+import threading
 import time
 from typing import Literal, cast
 
-from sqlalchemy import select
-
 from ..core.settings import get_settings, remote_adc
 from ..db import session_scope
-from ..db.models import Project, RemoteMediaJob
 from ..db.repo import get_tenant
-from ..services.remote_jobs import TERMINAL, create_job, get_job, reconcile, start_job
+from ..services.remote_jobs import create_job, get_job, reconcile_all, start_job
 from ..services.remote_stages import run_stage
 
 logger = logging.getLogger(__name__)
@@ -36,11 +34,32 @@ def main() -> None:
     stage.add_argument("--stage", required=True, choices=["gpu", "cpu"])
     stage.add_argument("--attempt", required=True, type=int)
     stage.add_argument("--analysis-result", default="")
+    stage.add_argument("--split", action="store_true", help="a Library split: the clip list only")
+    lane = sub.add_parser("lane", help="A shared machine's entry point: its queue's recordings in turn")
+    lane.add_argument("--root", required=True)
+    lane.add_argument("--stage", required=True, choices=["gpu", "cpu"])
+    lane.add_argument("--jobs", type=int, default=1)
+    lane.add_argument("--idle", type=int, default=180)
+    lane.add_argument("--until", required=True, help="stop taking recordings this late (ISO time)")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
     if args.command == "stage":
         with remote_adc():
-            run_stage(args.spec, cast(Literal["gpu", "cpu"], args.stage), args.attempt, args.analysis_result)
+            run_stage(
+                args.spec,
+                cast(Literal["gpu", "cpu"], args.stage),
+                args.attempt,
+                args.analysis_result,
+                split=args.split,
+            )
+        return
+    if args.command == "lane":
+        from datetime import datetime
+
+        from ..services.remote_lanes import run_lane
+
+        with remote_adc():
+            run_lane(args.root, args.stage, args.jobs, args.idle, datetime.fromisoformat(args.until))
         return
     if args.command in {"submit", "start"}:
         with session_scope() as session:
@@ -52,27 +71,29 @@ def main() -> None:
                 start_job(job)
             print(f"{job.id}: {job.status}")
         return
+    from ..services.remote_library import sync_all
+
+    if args.once:
+        reconcile_all()
+        sync_all()
+        return
+    # Library jobs (their steps, and their results once verified) in a thread of their own:
+    # bringing a split's clips in takes minutes, and the machines mustn't wait for it (a shared
+    # machine with nothing new queued stops itself)
+    threading.Thread(target=_sync_forever, name="library-sync", daemon=True).start()
     while True:
-        with session_scope() as session:
-            tenant = get_tenant(session)
-            ids = list(
-                session.scalars(
-                    select(RemoteMediaJob.id)
-                    .join(Project)
-                    .where(Project.tenant_id == tenant.id, RemoteMediaJob.status.not_in(TERMINAL))
-                )
-            )
-        for job_id in ids:
-            try:
-                with session_scope() as session:
-                    reconcile(session, get_tenant(session), job_id)
-            except Exception as exc:
-                # Never print provider payloads, which can contain injected secrets.
-                logger.error(
-                    "Coordinator step failed for job %s (%s); will reconcile", job_id, type(exc).__name__
-                )
-        if args.once:
-            return
+        reconcile_all()
+        time.sleep(get_settings().remote_poll_seconds)
+
+
+def _sync_forever() -> None:
+    from ..services.remote_library import sync_all
+
+    while True:
+        try:
+            sync_all()
+        except Exception as exc:  # one bad pass mustn't end the Library's updates
+            logger.error("Library sync pass failed (%s)", type(exc).__name__)
         time.sleep(get_settings().remote_poll_seconds)
 
 

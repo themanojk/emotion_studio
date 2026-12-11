@@ -13,8 +13,8 @@ from fastapi.responses import FileResponse, RedirectResponse, Response
 
 from ..dataset import review as rv
 from ..db.models import Clip, User
-from ..db.repo import get_tenant
 from ..services import clips as svc
+from . import auth
 from .deps import SessionDep
 from .schemas import (
     ApproveEdit,
@@ -78,7 +78,7 @@ def _summary(c: Clip) -> ClipSummary:
 @router.get("/users", response_model=list[UserOut])
 def list_users(s: SessionDep, tenant: str | None = None) -> list[UserOut]:
     """Active users of the tenant, for the "Reviewing as" picker."""
-    return [UserOut.model_validate(u) for u in svc.list_users(s, get_tenant(s, tenant))]
+    return [UserOut.model_validate(u) for u in svc.list_users(s, auth.tenant(s, tenant))]
 
 
 @router.get("/clips", response_model=ClipPage)
@@ -105,12 +105,12 @@ def list_clips(
         eligible=eligible,
         text=text,
     )
-    total, clips = svc.queue_page(s, get_tenant(s, tenant), f, offset, limit)
+    total, clips = svc.queue_page(s, auth.tenant(s, tenant), f, offset, limit)
     return ClipPage(total=total, items=[_summary(c) for c in clips])
 
 
 def _detail(s: SessionDep, tenant: str | None, clip: Clip, f: svc.QueueFilter | None = None) -> ClipDetail:
-    t = get_tenant(s, tenant)
+    t = auth.tenant(s, tenant)
     return ClipDetail.model_validate(svc.detail(s, t, clip, f or svc.QueueFilter()), from_attributes=True)
 
 
@@ -125,7 +125,7 @@ def get_clip(
 ) -> ClipDetail:
     """One clip with its record, speakers, eligibility gates, revisions and queue neighbours
     (under the same filter as the queue it was opened from)."""
-    clip = svc.get_clip(s, get_tenant(s, tenant), clip_id)
+    clip = svc.get_clip(s, auth.tenant(s, tenant), clip_id)
     return _detail(s, tenant, clip, _filter(project, status, has_suggestion))
 
 
@@ -134,7 +134,7 @@ def clip_audio(
     clip_id: int, s: SessionDep, tenant: str | None = None, kind: Literal["wav", "archive"] = "wav"
 ) -> Response:
     """The clip's derived 24 kHz WAV or its archive FLAC (supports Range requests for seeking)."""
-    clip = svc.get_clip(s, get_tenant(s, tenant), clip_id)
+    clip = svc.get_clip(s, auth.tenant(s, tenant), clip_id)
     remote = svc.playback_url(clip, kind)
     if remote:
         return RedirectResponse(remote, status_code=307, headers={"Cache-Control": "no-store"})
@@ -151,9 +151,9 @@ def _edit(
     revision: int,
     apply: Callable[[Clip, User | None], Clip],
 ) -> ClipDetail:
-    t = get_tenant(s, tenant)
+    t = auth.tenant(s, tenant)
     clip = svc.get_clip(s, t, clip_id)
-    user = svc.resolve_user(s, t, handle)
+    user = auth.user(s, t, handle)
     svc.edit(s, clip, user, revision, apply)
     return _detail(s, tenant, clip)
 
@@ -278,9 +278,9 @@ def put_recording_rights(
     tenant: str | None = None,
 ) -> RightsResult:
     """Rights for the whole recording: applied to every clip cut from this clip's recording."""
-    t = get_tenant(s, tenant)
+    t = auth.tenant(s, tenant)
     clip = svc.get_clip(s, t, clip_id)
-    user = svc.resolve_user(s, t, x_user)
+    user = auth.user(s, t, x_user)
     svc.require_writer(user)
     if body.revision != clip.revision:
         raise svc.StaleRevisionError(

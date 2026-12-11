@@ -1,30 +1,19 @@
 import { AudioLinesIcon, SearchIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 
-import { clipAudioUrl } from "@/api/client";
 import { useClips, useSources, useSpeakers, type ClipFilter, type QueueStatus } from "@/api/hooks";
-import { EligibleBadge } from "@/components/EligibleBadge";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
-import { PlayButton } from "@/components/PlayButton";
 import { QueryState } from "@/components/QueryState";
-import { ReviewStatusBadge } from "@/components/ReviewStatusBadge";
 import { TableSkeleton } from "@/components/TableSkeleton";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { hhmmss, labelName, speakerName } from "@/lib/format";
+import { labelName, speakerName } from "@/lib/format";
 
+import { ClipTable } from "./ClipTable";
 import { clipsFilter, clipsParams } from "./params";
 
 const STATUS_OPTIONS: { value: QueueStatus; label: string }[] = [
@@ -170,77 +159,7 @@ export function ClipsPage() {
                 : "Upload a recording in Library, answer its moments and build clips."}
             </EmptyState>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-muted/40 hover:bg-muted/40">
-                  <TableHead className="w-12 pl-4">
-                    <span className="sr-only">Play</span>
-                  </TableHead>
-                  <TableHead>Clip</TableHead>
-                  <TableHead>Recording</TableHead>
-                  <TableHead>At</TableHead>
-                  <TableHead className="text-right">Length</TableHead>
-                  <TableHead>Speaker</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="pr-4">Text</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {data?.items.map((c) => {
-                  const text = c.verbatim_text ?? c.draft_text;
-                  return (
-                    <TableRow key={c.id} className="relative">
-                      <TableCell className="pl-4">
-                        <PlayButton
-                          src={clipAudioUrl(c.id, "wav")}
-                          label={`clip ${c.display_number}`}
-                        />
-                      </TableCell>
-                      <TableCell className="font-semibold">
-                        <Link
-                          className="rounded-sm text-primary after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                          to={`/review/${c.id}?status=all`}
-                        >
-                          {c.display_number}
-                        </Link>
-                      </TableCell>
-                      <TableCell className="text-muted-foreground">
-                        <span className="block max-w-64 truncate" title={c.source_file}>
-                          {c.source_file}
-                        </span>
-                      </TableCell>
-                      <TableCell className="tabular-nums">{hhmmss(c.start_s)}</TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {c.duration_s.toFixed(1)} s
-                      </TableCell>
-                      <TableCell>
-                        {c.proposed_speaker ? (
-                          <span className={c.speaker_confirmed ? "" : "text-muted-foreground"}>
-                            {speakerName(c.proposed_speaker)}
-                            {!c.speaker_confirmed && <span className="text-xs"> (proposed)</span>}
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <span className="flex flex-wrap gap-1">
-                          <ReviewStatusBadge status={c.review_status} />
-                          {c.training_eligible && <EligibleBadge />}
-                        </span>
-                      </TableCell>
-                      <TableCell
-                        className={`max-w-md truncate pr-4 ${c.verbatim_text ? "" : "text-muted-foreground"}`}
-                        lang="hi"
-                        title={text}
-                      >
-                        {text}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
+            <ClipTable items={data?.items ?? []} />
           )}
         </QueryState>
       </Card>
