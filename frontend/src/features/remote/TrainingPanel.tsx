@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { CheckpointPanel } from "./CheckpointPanel";
 import { TrainingPagination } from "./TrainingPagination";
 import { TrainingRunCard } from "./TrainingRunCard";
+import { TrainingProgressSheet } from "./TrainingProgressSheet";
 import { trainingDuration } from "./trainingDuration";
 
 const filters = [
@@ -51,6 +52,7 @@ const initialTexts = [
 
 export function TrainingPanel() {
   const config = useRemoteConfiguration();
+  const [progressJobId, setProgressJobId] = useState<string | null>(null);
   const [recordingPage, setRecordingPage] = useState(1);
   const [runPage, setRunPage] = useState(1);
   const [filter, setFilter] = useState<string>("all");
@@ -96,6 +98,7 @@ export function TrainingPanel() {
           value={projectId}
           onChange={(e) => {
             setProject(Number(e.target.value));
+            setProgressJobId(null);
             setRecordingPage(1);
             setRunPage(1);
             setSelected([]);
@@ -296,15 +299,18 @@ export function TrainingPanel() {
               !selected.length || !speakerId || prepare.isPending || texts.some((t) => !t.trim())
             }
             onClick={() =>
-              prepare.mutate({
-                project_id: projectId,
-                source_ids: selected,
-                speaker_id: speakerId,
-                epochs,
-                batch_size: 4,
-                checkpoint_every: 100,
-                sample_texts: texts,
-              })
+              prepare.mutate(
+                {
+                  project_id: projectId,
+                  source_ids: selected,
+                  speaker_id: speakerId,
+                  epochs,
+                  batch_size: 4,
+                  checkpoint_every: 100,
+                  sample_texts: texts,
+                },
+                { onSuccess: (job) => setProgressJobId(job.id) },
+              )
             }
           >
             {prepare.isPending ? "Preparing request…" : "Prepare selected for training"}
@@ -323,7 +329,11 @@ export function TrainingPanel() {
         {jobs.error && <p role="alert">{jobs.error.message}</p>}
         <div className="grid items-start gap-4 xl:grid-cols-2">
           {runs.slice((currentRunPage - 1) * 6, currentRunPage * 6).map((job) => (
-            <TrainingRunCard key={job.id} job={job} />
+            <TrainingRunCard
+              key={job.id}
+              job={job}
+              onOpenProgress={() => setProgressJobId(job.id)}
+            />
           ))}
         </div>
         <TrainingPagination
@@ -334,6 +344,12 @@ export function TrainingPanel() {
           onChange={setRunPage}
         />
       </section>
+      <TrainingProgressSheet
+        jobId={progressJobId}
+        job={runs.find((job) => job.id === progressJobId)}
+        error={jobs.error?.message}
+        onClose={() => setProgressJobId(null)}
+      />
     </div>
   );
 }

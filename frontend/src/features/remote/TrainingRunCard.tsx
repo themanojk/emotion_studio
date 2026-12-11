@@ -5,7 +5,13 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { RemoteStatus } from "./RemoteStatus";
 
-export function TrainingRunCard({ job }: { job: TrainingJob }) {
+export function TrainingRunCard({
+  job,
+  onOpenProgress,
+}: {
+  job: TrainingJob;
+  onOpenProgress?: () => void;
+}) {
   const action = useTrainingAction();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -74,10 +80,17 @@ export function TrainingRunCard({ job }: { job: TrainingJob }) {
         </p>
       )}
       <div className="flex flex-wrap gap-2">
+        {onOpenProgress && (
+          <Button variant="outline" onClick={onOpenProgress}>
+            View training progress
+          </Button>
+        )}
         {job.status === "ready" && (
           <Button
             disabled={action.isPending}
-            onClick={() => action.mutate({ id: job.id, action: "start" })}
+            onClick={() =>
+              action.mutate({ id: job.id, action: "start" }, { onSuccess: onOpenProgress })
+            }
           >
             Start paid training
           </Button>

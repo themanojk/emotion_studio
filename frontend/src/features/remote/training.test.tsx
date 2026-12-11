@@ -89,6 +89,7 @@ test("trained recordings stay selectable and prepare resolves multiple IDs witho
   await user.click(screen.getByRole("button", { name: "Prepare selected for training" }));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]?.path).toBe("/api/v1/training/jobs");
+  expect(await screen.findByRole("dialog", { name: "Training progress" })).toBeInTheDocument();
   expect(sent[0]?.body).toMatchObject({ source_ids: [1, 2], speaker_id: 3, project_id: 1 });
   expect(sent.some((item) => item.path.endsWith("/start"))).toBe(false);
 });
