@@ -430,6 +430,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Runs
+         * @description The jobs of some recordings, newest first, with each step's times and a timestamped log.
+         */
+        get: operations["list_runs_api_v1_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sources/process": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Process Sources
+         * @description Queue the same job for many recordings; each that can't be queued says why.
+         */
+        post: operations["process_sources_api_v1_sources_process_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sources/{source_id}/scan": {
         parameters: {
             query?: never;
@@ -1421,6 +1461,27 @@ export interface components {
              */
             runs: components["schemas"]["RunOut"][];
         };
+        /** ProcessRequest */
+        ProcessRequest: {
+            /** Source Ids */
+            source_ids: number[];
+            /**
+             * Job
+             * @enum {string}
+             */
+            job: "find" | "split";
+        };
+        /** ProcessResult */
+        ProcessResult: {
+            /** Source Id */
+            source_id: number;
+            run?: components["schemas"]["RunOut"] | null;
+            /**
+             * Error
+             * @description why this recording was not queued
+             */
+            error?: string | null;
+        };
         /** ProjectSettings */
         ProjectSettings: {
             /** Project */
@@ -1943,10 +2004,25 @@ export interface components {
             /** Clips Changed */
             clips_changed: number;
         };
+        /**
+         * RunLogLine
+         * @description One timestamped line of what a job did.
+         */
+        RunLogLine: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Text */
+            text: string;
+        };
         /** RunOut */
         RunOut: {
             /** Id */
             id: number;
+            /** Source Id */
+            source_id?: number | null;
             /**
              * Kind
              * @enum {string}
@@ -1985,6 +2061,16 @@ export interface components {
              * @description every step, with its times
              */
             stages?: components["schemas"]["RunStage"][];
+            /**
+             * Log
+             * @description what the job did, a timestamped line per step
+             */
+            log?: components["schemas"]["RunLogLine"][];
+            /**
+             * Ahead
+             * @description queued: jobs waiting before this one
+             */
+            ahead?: number | null;
         };
         /**
          * RunStage
@@ -2131,6 +2217,18 @@ export interface components {
             source: components["schemas"]["SourceOut"];
             /** Clips Changed */
             clips_changed: number;
+        };
+        /**
+         * SourceRuns
+         * @description A recording's jobs, newest first.
+         */
+        SourceRuns: {
+            /** Source Id */
+            source_id: number;
+            /** File Name */
+            file_name: string;
+            /** Runs */
+            runs: components["schemas"]["RunOut"][];
         };
         /** SourceSpeakersEdit */
         SourceSpeakersEdit: {
@@ -3138,6 +3236,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_runs_api_v1_runs_get: {
+        parameters: {
+            query: {
+                source: number[];
+                limit?: number;
+                tenant?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceRuns"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    process_sources_api_v1_sources_process_post: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProcessRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessResult"][];
                 };
             };
             /** @description Validation Error */

@@ -261,8 +261,16 @@ class RunStage(BaseModel):
     skipped: bool = Field(False, description="not needed this time (a later step started first)")
 
 
+class RunLogLine(BaseModel):
+    """One timestamped line of what a job did."""
+
+    at: datetime
+    text: str
+
+
 class RunOut(BaseModel):
     id: int
+    source_id: int | None = None
     kind: Literal["find", "build", "split", "export", "import"]
     status: Literal["queued", "running", "done", "failed"]
     step: str | None
@@ -273,6 +281,29 @@ class RunOut(BaseModel):
     found: int | None = Field(None, description="scan: candidates found")
     added: int | None = Field(None, description="scan: new candidates; split: new clips")
     stages: list[RunStage] = Field(default_factory=list, description="every step, with its times")
+    log: list[RunLogLine] = Field(
+        default_factory=list, description="what the job did, a timestamped line per step"
+    )
+    ahead: int | None = Field(None, description="queued: jobs waiting before this one")
+
+
+class SourceRuns(BaseModel):
+    """A recording's jobs, newest first."""
+
+    source_id: int
+    file_name: str
+    runs: list[RunOut]
+
+
+class ProcessRequest(BaseModel):
+    source_ids: list[int] = Field(min_length=1, max_length=100)
+    job: Literal["find", "split"]
+
+
+class ProcessResult(BaseModel):
+    source_id: int
+    run: RunOut | None = None
+    error: str | None = Field(None, description="why this recording was not queued")
 
 
 class MomentsPage(BaseModel):

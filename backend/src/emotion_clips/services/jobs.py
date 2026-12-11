@@ -137,3 +137,18 @@ def retry(s: Session, tenant: Tenant, user: User | None, run_id: int, enqueue: E
     run = _queue(s, src, old.kind, params, enqueue)
     logger.info("run %s (%s) started again as run %s", old.id, old.kind, run.id)
     return run
+
+
+def queue_positions(s: Session) -> dict[int, int]:
+    """For each queued run, how many jobs are ahead of it on its worker (the one running included).
+    Scans and builds share one worker; speaker splits have their own (worker/tasks.py)."""
+    lane = {SCAN: "default", BUILD: "default", SPLIT: "speakers"}
+    busy = list(s.scalars(select(Run).where(Run.status.in_((QUEUED, RUNNING)), Run.kind.in_(lane))))
+    ahead: dict[int, int] = {}
+    seen: dict[str, int] = {}
+    for r in sorted(busy, key=lambda r: (r.status != RUNNING, r.id)):  # running ones are first in line
+        q = lane[r.kind]
+        if r.status == QUEUED:
+            ahead[r.id] = seen.get(q, 0)
+        seen[q] = seen.get(q, 0) + 1
+    return ahead

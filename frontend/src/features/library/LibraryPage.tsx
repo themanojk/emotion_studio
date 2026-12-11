@@ -1,14 +1,17 @@
-import { FolderOpenIcon, RadarIcon } from "lucide-react";
+import { FolderOpenIcon, RadarIcon, UsersIcon, XIcon } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
+import { toast } from "sonner";
 
 import { sourcePreviewUrl } from "@/api/client";
-import { useSources } from "@/api/hooks";
+import { type ProcessJob, useProcessMany, useSources } from "@/api/hooks";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
 import { TableSkeleton } from "@/components/TableSkeleton";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Table,
   TableBody,
@@ -20,15 +23,77 @@ import {
 } from "@/components/ui/table";
 import { hhmmss } from "@/lib/format";
 
+import { JobHistory } from "./JobHistory";
 import { ProcessingCell } from "./ProcessingCell";
+import { ProcessingPanel } from "./ProcessingPanel";
 import { SourceSpeakers } from "./SourceSpeakers";
 import { RightsCell } from "./RightsCell";
 import { UploadButton } from "./UploadButton";
 import { YouTubeImport } from "./YouTubeImport";
 
-/** The recordings the studio knows about. */
+const TRACKED = "library.tracked"; // recordings sent to process together, kept across reloads
+
+function useTracked() {
+  const [ids, setIds] = useState<number[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(TRACKED) ?? "[]") as number[];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => localStorage.setItem(TRACKED, JSON.stringify(ids)), [ids]);
+  return [ids, setIds] as const;
+}
+
+const JOB_WORDS: Record<ProcessJob, string> = { find: "Find laughs", split: "Split by speaker" };
+
+/** The recordings the studio knows about. Pick several to process them together and follow them
+ * in one place; every job's steps and log stay viewable after it ends. */
 export function LibraryPage() {
   const { data, isPending, error } = useSources();
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [tracked, setTracked] = useTracked();
+  const [history, setHistory] = useState<number | null>(null);
+  const process = useProcessMany();
+  const known = useMemo(() => new Set(data?.map((s) => s.id)), [data]);
+  // in the panel: what's being processed now, what was sent together, and what's picked
+  const busy = data
+    ?.filter((s) => s.progress?.state === "queued" || s.progress?.state === "running")
+    .map((s) => s.id);
+  const shown = [...new Set([...(busy ?? []), ...tracked, ...selected])].filter(
+    (id) => !data || known.has(id),
+  );
+  const all = (data?.length ?? 0) > 0 && selected.size === data?.length;
+  const toggle = (id: number, on: boolean) =>
+    setSelected((cur) => {
+      const next = new Set(cur);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  const run = (job: ProcessJob) => {
+    const ids = [...selected];
+    process.mutate(
+      { source_ids: ids, job },
+      {
+        onSuccess: (results) => {
+          const queued = results.filter((r) => r.run);
+          const refused = results.filter((r) => r.error);
+          setTracked((cur) => [...new Set([...queued.map((r) => r.source_id), ...cur])]);
+          setSelected(new Set());
+          if (queued.length > 0)
+            toast.success(
+              `${JOB_WORDS[job]}: ${queued.length} recording${queued.length === 1 ? "" : "s"} queued`,
+            );
+          for (const r of refused) {
+            const name = data?.find((s) => s.id === r.source_id)?.file_name ?? `#${r.source_id}`;
+            toast.error(`${name}: ${r.error}`);
+          }
+        },
+        onError: (e) => toast.error(e.message),
+      },
+    );
+  };
   return (
     <section aria-labelledby="lib-title" className="space-y-6">
       <PageHeader
@@ -38,6 +103,39 @@ export function LibraryPage() {
         actions={<UploadButton />}
       />
       <YouTubeImport />
+      {selected.size > 0 && (
+        <div
+          role="toolbar"
+          aria-label="Selected recordings"
+          className="sticky top-2 z-10 flex flex-wrap items-center gap-2 rounded-lg border bg-background/95 p-2 pl-4 shadow-sm backdrop-blur"
+        >
+          <span className="mr-auto text-sm font-medium">{selected.size} selected</span>
+          <Button size="sm" disabled={process.isPending} onClick={() => run("find")}>
+            <RadarIcon aria-hidden /> Find laughs
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={process.isPending}
+            onClick={() => run("split")}
+          >
+            <UsersIcon aria-hidden /> Split by speaker
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+            <XIcon aria-hidden /> Clear
+          </Button>
+        </div>
+      )}
+      <ProcessingPanel
+        sourceIds={shown}
+        onHistory={setHistory}
+        onClear={
+          tracked.length > 0
+            ? () => setTracked((cur) => cur.filter((id) => busy?.includes(id)))
+            : undefined
+        }
+      />
+      <JobHistory sourceId={history} onClose={() => setHistory(null)} />
       <Card className="py-0">
         <QueryState isPending={isPending} error={error} skeleton={<TableSkeleton rows={3} />}>
           {data?.length === 0 ? (
@@ -48,7 +146,16 @@ export function LibraryPage() {
             <Table>
               <TableHeader>
                 <TableRow className="bg-muted/40 hover:bg-muted/40">
-                  <TableHead className="w-12 pl-4">#</TableHead>
+                  <TableHead className="w-10 pl-4">
+                    <Checkbox
+                      aria-label="Select all recordings"
+                      checked={all ? true : selected.size > 0 ? "indeterminate" : false}
+                      onCheckedChange={(on) =>
+                        setSelected(on === true ? new Set(data?.map((s) => s.id)) : new Set())
+                      }
+                    />
+                  </TableHead>
+                  <TableHead className="w-12">#</TableHead>
                   <TableHead>File</TableHead>
                   <TableHead>Length</TableHead>
                   <TableHead>Processing</TableHead>
@@ -63,10 +170,15 @@ export function LibraryPage() {
               </TableHeader>
               <TableBody>
                 {data?.map((s) => (
-                  <TableRow key={s.id}>
-                    <TableCell className="pl-4 text-muted-foreground tabular-nums">
-                      {s.id}
+                  <TableRow key={s.id} data-state={selected.has(s.id) ? "selected" : undefined}>
+                    <TableCell className="pl-4">
+                      <Checkbox
+                        aria-label={`Select ${s.file_name}`}
+                        checked={selected.has(s.id)}
+                        onCheckedChange={(on) => toggle(s.id, on === true)}
+                      />
                     </TableCell>
+                    <TableCell className="text-muted-foreground tabular-nums">{s.id}</TableCell>
                     <TableCell className="font-medium">
                       <Link
                         to={`/library/${s.id}`}
@@ -80,7 +192,14 @@ export function LibraryPage() {
                       {s.duration_s == null ? "?" : hhmmss(s.duration_s)}
                     </TableCell>
                     <TableCell className="min-w-52 whitespace-normal">
-                      <ProcessingCell progress={s.progress} />
+                      <button
+                        type="button"
+                        className="rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring hover:opacity-80"
+                        onClick={() => setHistory(s.id)}
+                        title="Job history: each step's times and the log"
+                      >
+                        <ProcessingCell progress={s.progress} />
+                      </button>
                     </TableCell>
                     <TableCell>
                       <audio

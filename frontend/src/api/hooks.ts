@@ -344,6 +344,8 @@ export function useJobAction(sourceId: number) {
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["moments", sourceId] });
+      void qc.invalidateQueries({ queryKey: ["runs"] });
+      void qc.invalidateQueries({ queryKey: ["sources"] });
       void qc.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
@@ -566,6 +568,36 @@ export function useCreateRemoteBatch() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["remote-jobs"] });
       void qc.invalidateQueries({ queryKey: ["remote-recordings"] });
+    },
+  });
+}
+
+export type SourceRuns = Schemas["SourceRuns"];
+export type ProcessJob = Schemas["ProcessRequest"]["job"];
+
+/** The jobs of some recordings, newest first, with step times and a timestamped log; polled
+ * every 2 s while any is waiting or running. */
+export function useRuns(sourceIds: number[], limit = 10) {
+  const ids = [...new Set(sourceIds)].sort((a, b) => a - b);
+  return useQuery({
+    queryKey: ["runs", ids, limit],
+    enabled: ids.length > 0,
+    placeholderData: keepPreviousData,
+    queryFn: () => unwrap(api.GET("/api/v1/runs", { params: { query: { source: ids, limit } } })),
+    refetchInterval: (q) => (q.state.data?.some((x) => busy(x.runs)) ? 2000 : false),
+  });
+}
+
+/** Queue the same job for many recordings; each result says if it was queued or why not. */
+export function useProcessMany() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { source_ids: number[]; job: ProcessJob }) =>
+      unwrap(api.POST("/api/v1/sources/process", { body })),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["sources"] });
+      void qc.invalidateQueries({ queryKey: ["runs"] });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
 }

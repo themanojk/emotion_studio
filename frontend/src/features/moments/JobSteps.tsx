@@ -3,11 +3,20 @@ import { CheckIcon, CircleIcon, LoaderCircleIcon, MinusIcon, XIcon } from "lucid
 import type { Run } from "@/api/hooks";
 import { cn } from "@/lib/utils";
 
-import { elapsed, secs, stagesOf } from "./jobTime";
+import { clockTime, elapsed, secs, stagesOf } from "./jobTime";
 
 /** Every step of a job, in order: done (with its time), the current one (time ticking, what it
  * is doing now), the ones still to come, and any it did not need. */
-export function JobSteps({ run, now = 0 }: { run: Run; now?: number }) {
+export function JobSteps({
+  run,
+  now = 0,
+  clock = false,
+}: {
+  run: Run;
+  now?: number;
+  /** also show the time of day each step started */
+  clock?: boolean;
+}) {
   const stages = stagesOf(run);
   const running = run.status === "running";
   const current = running
@@ -64,6 +73,11 @@ export function JobSteps({ run, now = 0 }: { run: Run; now?: number }) {
               )}
             </span>
             <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+              {clock && s.started_at && (
+                <time dateTime={s.started_at} className="mr-2">
+                  {clockTime(s.started_at)}
+                </time>
+              )}
               {time ?? (state === "waiting" ? "—" : "")}
             </span>
           </li>

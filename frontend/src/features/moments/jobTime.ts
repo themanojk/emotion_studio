@@ -38,3 +38,40 @@ export function jobTimes(run: Run, now: number) {
   const end = run.status === "running" ? now : last ? Date.parse(last) : now;
   return { spent: secs(first, end) };
 }
+
+/** "14:05:09", the time of day in the viewer's zone */
+export const clockTime = (iso: string) =>
+  new Date(iso).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+
+/** "11 Dec, 14:05" */
+export const dayTime = (iso: string) =>
+  new Date(iso).toLocaleString([], {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+
+/** What each kind of job is called. */
+export const NAME = {
+  find: "Finding laughs",
+  build: "Building clips",
+  split: "Splitting by speaker",
+  export: "Export",
+  import: "Import",
+};
+
+/** How long a run took, or has been going. */
+export function runDuration(run: Run, now: number): string | null {
+  const first =
+    run.log?.[0]?.at ?? run.stages?.find((s) => s.started_at)?.started_at ?? run.started_at;
+  if (run.status === "queued") return null;
+  const end = run.finished_at ? Date.parse(run.finished_at) : now;
+  return elapsed(secs(first, end));
+}

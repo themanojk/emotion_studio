@@ -4,17 +4,32 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Response
+from fastapi import APIRouter, Depends, Header, Query, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 
+from ..core.errors import UserError
 from ..core.settings import get_settings
 from ..db.models import Clip, Run
 from ..services import moments as svc
+from ..services.clips import require_writer
+from ..services.moments import QueueUnavailableError
 from ..services.steps import Tracker
 from . import auth
 from .deps import SessionDep
-from .schemas import DecisionEdit, MomentClip, MomentOut, MomentsPage, RunOut, RunStage, SourceOut
+from .schemas import (
+    DecisionEdit,
+    MomentClip,
+    MomentOut,
+    MomentsPage,
+    ProcessRequest,
+    ProcessResult,
+    RunLogLine,
+    RunOut,
+    RunStage,
+    SourceOut,
+    SourceRuns,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["moments"])
 
@@ -50,6 +65,8 @@ def run_out(r: Run) -> RunOut:
         added=r.params.get("added"),
         # a queued job lists the steps ahead of it too
         stages=[RunStage(**x) for x in p.get("stages") or Tracker(r.kind).out()],
+        source_id=r.source_id,
+        log=[RunLogLine(**x) for x in p.get("log") or []],
     )
 
 
@@ -137,6 +154,62 @@ def retry_run(
 
     t = auth.tenant(s, tenant)
     return run_out(retry(s, t, auth.user(s, t, x_user), run_id, enqueue))
+
+
+@router.get("/runs", response_model=list[SourceRuns])
+def list_runs(
+    s: SessionDep,
+    source: Annotated[list[int], Query(max_length=100)],
+    limit: Annotated[int, Query(ge=1, le=50)] = 10,
+    tenant: str | None = None,
+) -> list[SourceRuns]:
+    """The jobs of some recordings, newest first, with each step's times and a timestamped log."""
+    from ..services.jobs import queue_positions
+
+    t = auth.tenant(s, tenant)
+    out = []
+    for source_id in dict.fromkeys(source):
+        src = svc.get_source(s, t, source_id)  # same team, else "not found"
+        runs = list(
+            s.scalars(
+                select(Run)
+                .where(Run.source_id == src.id, Run.kind.in_(("find", "build", "split")))
+                .order_by(Run.id.desc())
+                .limit(limit)
+            )
+        )
+        out.append(SourceRuns(source_id=src.id, file_name=src.file_name, runs=[run_out(r) for r in runs]))
+    ahead = queue_positions(s)
+    for item in out:
+        for r in item.runs:
+            r.ahead = ahead.get(r.id)
+    return out
+
+
+@router.post("/sources/process", response_model=list[ProcessResult], status_code=202)
+def process_sources(
+    body: ProcessRequest,
+    s: SessionDep,
+    enqueue: EnqueueDep,
+    x_user: UserHandle = None,
+    tenant: str | None = None,
+) -> list[ProcessResult]:
+    """Queue the same job for many recordings; each that can't be queued says why."""
+    from ..services.split import start_split as queue_split
+
+    t = auth.tenant(s, tenant)
+    user = require_writer(auth.user(s, t, x_user))
+    start = svc.start_scan if body.job == "find" else queue_split
+    out = []
+    for source_id in dict.fromkeys(body.source_ids):
+        try:  # each queued job is committed on its own (services/moments._queue)
+            out.append(ProcessResult(source_id=source_id, run=run_out(start(s, t, source_id, user, enqueue))))
+        except QueueUnavailableError:
+            raise
+        except (UserError, LookupError) as e:  # already running, no audio, no rights, not found
+            s.rollback()
+            out.append(ProcessResult(source_id=source_id, error=str(e)))
+    return out
 
 
 @router.post("/sources/{source_id}/scan", response_model=RunOut, status_code=202)

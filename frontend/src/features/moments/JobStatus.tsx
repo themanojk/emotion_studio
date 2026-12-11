@@ -6,14 +6,14 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 
-import { elapsed, jobTimes, stagesOf, useNow } from "./jobTime";
+import { NAME, elapsed, jobTimes, stagesOf, useNow } from "./jobTime";
 import { JobSteps } from "./JobSteps";
 import { runProgress } from "./progress";
 
 type Props = { run: Run; sourceId: number };
 
 /** Cancel (queued or running) or Try again (failed); viewers are refused by the server. */
-function JobActions({ run, sourceId }: Props) {
+export function JobActions({ run, sourceId }: Props) {
   const act = useJobAction(sourceId);
   if (run.kind !== "find" && run.kind !== "build" && run.kind !== "split") return null;
   const action = run.status === "failed" ? "retry" : "cancel";
@@ -38,14 +38,6 @@ function JobActions({ run, sourceId }: Props) {
     </Button>
   );
 }
-
-const NAME = {
-  find: "Finding laughs",
-  build: "Building clips",
-  split: "Splitting by speaker",
-  export: "Export",
-  import: "Import",
-};
 
 /** What a queued or running job is doing, or why it failed. */
 export function JobStatus({ run, sourceId }: Props) {

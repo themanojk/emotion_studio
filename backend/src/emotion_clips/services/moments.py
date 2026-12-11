@@ -386,14 +386,23 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
         s.expunge_all()
     last = [0.0]
     steps = Tracker(kind)  # every step of the job, timed (services/steps.py)
-    shown: dict[str, Any] = {"step": "starting", "pct": 0, "stages": steps.out()}
+    # a timestamped line for each stage the job enters, kept on the run after it ends
+    log: list[dict[str, str]] = []
 
-    def keep_steps() -> None:  # the steps' times stay on the run after it ends, however it ends
+    def note(text: str) -> None:
+        if len(log) < LOG_LINES:
+            log.append({"at": _now().isoformat(), "text": text})
+
+    note(f"Started {_JOB_NAMES.get(kind, kind)} of {src.file_name}")
+    shown: dict[str, Any] = {"step": "starting", "pct": 0, "stages": steps.out(), "log": log}
+
+    def keep_steps(end: str) -> None:  # the steps' times stay on the run after it ends, however it ends
         steps.finish()
+        note(end)
         with session_scope() as s2:
             r = s2.get(Run, run_id)
             if r is not None:
-                r.progress = {**(r.progress or {}), "stages": steps.out()}
+                r.progress = {**(r.progress or {}), "stages": steps.out(), "log": log}
 
     stop = threading.Event()
     # every line the job logs says which run and recording it is about, and how long each stage took
@@ -411,6 +420,7 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
                 logger.info("stage %r took %.1f s", stage[0], time.perf_counter() - stage_t0)
             stage[0], stage_t0 = name, time.perf_counter()
             logger.info("%s%s", step, f" ({pct}%)" if pct is not None else "")
+            note(step[:1].upper() + step[1:])
         else:
             logger.debug("%s%s", step, f" ({pct}%)" if pct is not None else "")
 
@@ -459,13 +469,13 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
     except JobCancelledError as e:
         logger.info("%s run %s %s after %.0f s", kind, run_id, e, time.perf_counter() - t0)
         stop.set()
-        keep_steps()
+        keep_steps(f"Stopped: {e}")
         reset_context(ctx)
         return
     except Exception as e:
         logger.exception("%s run %s failed after %.0f s", kind, run_id, time.perf_counter() - t0)
         stop.set()
-        keep_steps()
+        keep_steps(f"Failed: {str(e)[:300]}")
         with session_scope() as s2:
             r = s2.get(Run, run_id)
             if r is not None and r.status == RUNNING:  # a cancelled run keeps its own reason
@@ -477,13 +487,17 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
         r = s2.get(Run, run_id)
         if r is not None:
             steps.finish()
-            r.progress = {"step": "done", "pct": 100, "stages": steps.out()}
+            note(f"Done in {(time.perf_counter() - t0) / 60:.1f} min")
+            r.progress = {"step": "done", "pct": 100, "stages": steps.out(), "log": log}
             if r.status == RUNNING:
                 finish_run(r)
     if stage[0]:
         logger.info("stage %r took %.1f s", stage[0], time.perf_counter() - stage_t0)
     logger.info("%s done in %.1f min", _JOB_NAMES.get(kind, kind), (time.perf_counter() - t0) / 60)
     reset_context(ctx)
+
+
+LOG_LINES = 300  # a run's timestamped log stops growing here
 
 
 def run_scan(run_id: int) -> None:
