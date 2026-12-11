@@ -20,3 +20,8 @@ data/
 
 # Local Google credentials
 /.secrets/
+
+# Pilot runtime artifacts and credentials stay local
+/outputs/
+*.safetensors
+*.state.pt

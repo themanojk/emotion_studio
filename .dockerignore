@@ -1,0 +1,17 @@
+**/.env*
+**/.secrets
+**/.git
+**/.venv
+**/node_modules
+**/__pycache__
+**/data
+**/*.mp3
+**/*.wav
+**/*.flac
+**/*.pt
+**/*.pth
+frontend
+prototype
+.mypy_cache
+.pytest_cache
+.ruff_cache
