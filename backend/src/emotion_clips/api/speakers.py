@@ -6,9 +6,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Header
 
-from ..db.repo import get_tenant
-from ..services import clips as clip_svc
 from ..services import speakers as svc
+from . import auth
 from .deps import SessionDep
 from .schemas import MergeResult, SpeakerCreate, SpeakerMerge, SpeakerOut, SpeakerRename, SpeakerSummary
 
@@ -38,7 +37,7 @@ def list_speakers(
     s: SessionDep, tenant: str | None = None, project: str | None = None
 ) -> list[SpeakerSummary]:
     """Every speaker (merged ones left out), most reviewed audio first."""
-    return [_summary(st) for st in svc.list_speakers(s, get_tenant(s, tenant), project)]
+    return [_summary(st) for st in svc.list_speakers(s, auth.tenant(s, tenant), project)]
 
 
 @router.post("/speakers", response_model=SpeakerOut, status_code=201)
@@ -50,8 +49,8 @@ def create_speaker(
     project: str | None = None,
 ) -> SpeakerOut:
     """Create a named speaker for selecting on future recordings."""
-    t = get_tenant(s, tenant)
-    speaker = svc.create(s, t, clip_svc.resolve_user(s, t, x_user), body.name, project)
+    t = auth.tenant(s, tenant)
+    speaker = svc.create(s, t, auth.user(s, t, x_user), body.name, project)
     return SpeakerOut.model_validate(speaker)
 
 
@@ -60,9 +59,9 @@ def rename_speaker(
     speaker_id: int, body: SpeakerRename, s: SessionDep, x_user: UserHandle = None, tenant: str | None = None
 ) -> SpeakerOut:
     """Name a speaker (a blank name clears it)."""
-    t = get_tenant(s, tenant)
+    t = auth.tenant(s, tenant)
     sp = svc.get_speaker(s, t, speaker_id)
-    return SpeakerOut.model_validate(svc.rename(s, t, clip_svc.resolve_user(s, t, x_user), sp, body.name))
+    return SpeakerOut.model_validate(svc.rename(s, t, auth.user(s, t, x_user), sp, body.name))
 
 
 @router.post("/speakers/{speaker_id}/merge", response_model=MergeResult)
@@ -70,7 +69,7 @@ def merge_speaker(
     speaker_id: int, body: SpeakerMerge, s: SessionDep, x_user: UserHandle = None, tenant: str | None = None
 ) -> MergeResult:
     """This speaker is the same voice as `into_id`: its clips move there and it is retired."""
-    t = get_tenant(s, tenant)
+    t = auth.tenant(s, tenant)
     sp, into = svc.get_speaker(s, t, speaker_id), svc.get_speaker(s, t, body.into_id)
-    n = svc.merge(s, t, clip_svc.resolve_user(s, t, x_user), sp, into)
+    n = svc.merge(s, t, auth.user(s, t, x_user), sp, into)
     return MergeResult(into=SpeakerOut.model_validate(into), clips_moved=n)

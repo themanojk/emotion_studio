@@ -10,9 +10,8 @@ from sqlalchemy import select
 
 from ..core.settings import get_settings
 from ..db.models import Clip, Run
-from ..db.repo import get_tenant
-from ..services import clips as clip_svc
 from ..services import moments as svc
+from . import auth
 from .deps import SessionDep
 from .schemas import DecisionEdit, MomentClip, MomentOut, MomentsPage, RunOut, SourceOut
 
@@ -54,7 +53,7 @@ def run_out(r: Run) -> RunOut:
 @router.get("/sources/{source_id}/moments", response_model=MomentsPage)
 def list_moments(source_id: int, s: SessionDep, tenant: str | None = None) -> MomentsPage:
     """Candidate moments of a recording in time order, with their answers and clips."""
-    t = get_tenant(s, tenant)
+    t = auth.tenant(s, tenant)
     src = svc.get_source(s, t, source_id)
     cat = svc.default_category()
     rows = svc.list_moments(s, t, source_id, cat.name)
@@ -97,9 +96,9 @@ def decide(
     moment_id: int, body: DecisionEdit, s: SessionDep, x_user: UserHandle = None, tenant: str | None = None
 ) -> MomentOut:
     """Answer a moment: accepted (it is laughter), rejected (it is not) or pending (undo)."""
-    t = get_tenant(s, tenant)
+    t = auth.tenant(s, tenant)
     m = svc.get_moment(s, t, moment_id)
-    user = clip_svc.resolve_user(s, t, x_user)
+    user = auth.user(s, t, x_user)
     svc.decide(s, m, user, body.decision)
     page = list_moments(m.source_id, s, tenant)
     found = next((x for x in page.moments if x.id == m.id), None)
@@ -110,7 +109,7 @@ def decide(
 @router.get("/moments/{moment_id}/audio", response_class=Response)
 def moment_audio(moment_id: int, s: SessionDep, tenant: str | None = None) -> Response:
     """The moment with a few seconds of context, as a 16 kHz WAV."""
-    t = get_tenant(s, tenant)
+    t = auth.tenant(s, tenant)
     m = svc.get_moment(s, t, moment_id)
     if get_settings().media_storage == "gcs":
         return RedirectResponse(svc.snippet_playback(s, m), headers={"Cache-Control": "no-store"})
@@ -122,8 +121,8 @@ def start_scan(
     source_id: int, s: SessionDep, enqueue: EnqueueDep, x_user: UserHandle = None, tenant: str | None = None
 ) -> RunOut:
     """Queue a scan of the recording for candidate moments (scores are cached per recording)."""
-    t = get_tenant(s, tenant)
-    user = clip_svc.resolve_user(s, t, x_user)
+    t = auth.tenant(s, tenant)
+    user = auth.user(s, t, x_user)
     return run_out(svc.start_scan(s, t, source_id, user, enqueue))
 
 
@@ -132,8 +131,8 @@ def start_build(
     source_id: int, s: SessionDep, enqueue: EnqueueDep, x_user: UserHandle = None, tenant: str | None = None
 ) -> RunOut:
     """Queue a build of clips from the yes answers that have no clip yet."""
-    t = get_tenant(s, tenant)
-    user = clip_svc.resolve_user(s, t, x_user)
+    t = auth.tenant(s, tenant)
+    user = auth.user(s, t, x_user)
     return run_out(svc.start_build(s, t, source_id, user, enqueue))
 
 
@@ -145,6 +144,6 @@ def start_split(
     laughing and smiling suggested (approved automatically if the project says so)."""
     from ..services.split import start_split as queue_split
 
-    t = get_tenant(s, tenant)
-    user = clip_svc.resolve_user(s, t, x_user)
+    t = auth.tenant(s, tenant)
+    user = auth.user(s, t, x_user)
     return run_out(queue_split(s, t, source_id, user, enqueue))
