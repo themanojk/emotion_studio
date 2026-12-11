@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 import hashlib
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import unquote, urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 
 class Contract(BaseModel):
@@ -55,6 +62,14 @@ class AnalysisOptions(Contract):
     categories_sha256: str
     # where the analysis (who speaks when, the sound scores) runs: a GPU, or a CPU machine's cores
     device: Literal["cuda", "cpu"] = "cuda"
+
+    @model_serializer(mode="wrap")
+    def _written(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        # the GPU (the usual) goes unsaid: a spec workers from before "device" existed still read
+        data: dict[str, Any] = handler(self)
+        if data.get("device") == "cuda":
+            data.pop("device")
+        return data
 
     @model_validator(mode="after")
     def lengths(self) -> AnalysisOptions:

@@ -416,3 +416,15 @@ def test_remote_cpu_does_a_whole_split_on_one_cpu_machine(api, url, source, shar
     with session_scope(url) as s:
         row = s.get_one(RemoteMediaJob, job.id)
         assert lanes.open_lane(s, s.get_one(Tenant, row.project_id), "cpu", row).id != machine
+
+
+def test_a_gpu_job_spec_leaves_the_device_unsaid():
+    """Workers from before Remote CPU refuse unknown fields: a GPU job's spec reads the same."""
+    from emotion_clips.core.remote_contract import AnalysisOptions
+
+    usual = AnalysisOptions(diarization_model="m", vosk_model="v", categories_sha256="x")
+    assert "device" not in usual.model_dump(mode="json")
+    again = AnalysisOptions.model_validate(usual.model_dump(mode="json"))
+    assert again.device == "cuda"
+    cpu = AnalysisOptions(diarization_model="m", vosk_model="v", categories_sha256="x", device="cpu")
+    assert AnalysisOptions.model_validate(cpu.model_dump(mode="json")).device == "cpu"
