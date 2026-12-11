@@ -39,10 +39,19 @@ def test_steps_move_forward_and_are_timed():
 
 
 def test_a_build_reports_a_share_of_its_work():
-    assert [
-        build_pct(s) for s in ("laughter x.wav", "diarization part 2/4 (1 of 2 min)", "clip 34/34 at 1:00")
-    ] == [3, 33, 99]
-    assert build_pct("something else") is None
+    """Finding who speaks is 5-60% of a build: a part's start is not its end (it said "116 of
+    116 min" and 60% the moment the only part began)."""
+    from emotion_clips.pipeline.speakers import diarization_pct
+
+    steps = (
+        "laughter x.wav",
+        "diarization part 1/1: 0% of 116.0 min",
+        "diarization part 1/1: 50% of 116.0 min",
+    )
+    assert [build_pct(s) for s in steps] == [3, 5, 33]
+    assert build_pct("diarization part 2/4: 0% of 3.0 min") == 19  # one part of four done
+    assert build_pct("clip 34/34 at 1:00") == 99 and build_pct("something else") is None
+    assert [diarization_pct("segmentation", 5, 10), diarization_pct("embeddings", 10, 10)] == [15, 99]
 
 
 def test_a_scan_keeps_its_steps_and_their_times(api, url, tmp_path, monkeypatch):  # noqa: F811
@@ -107,3 +116,39 @@ def test_a_build_uses_the_scores_its_scan_saved(tmp_path):
     longer = np.zeros(sr * 60, dtype=np.float32)  # not this recording's scores: ask the model
     assert SavedScores(tmp_path, model).frame_probs(longer, sr)["laugh"].tolist() == [1, 1, 1] and made == [1]
     assert SavedScores(tmp_path / "none", model).frame_probs(y, sr)["laugh"].size == 3
+
+
+def test_finding_who_speaks_reports_how_far_it_got():
+    import logging
+    from types import SimpleNamespace
+
+    from emotion_clips.pipeline.speakers import EMB_SR, diarize_around
+
+    class Diarizer:
+        reports_progress = True
+
+        def __call__(self, y16, progress=None, **kw):
+            for k in range(1, 5):
+                progress("embeddings", k, 4)
+            return [(0.0, 1.0, "A")]
+
+    args = SimpleNamespace(
+        num_speakers=None, min_speakers=None, max_speakers=None, diarize_all=True, diar_context=8
+    )
+    said = []
+
+    class Keep(logging.Handler):
+        def emit(self, record):
+            if "diarization part" in record.getMessage():
+                said.append(record.getMessage())
+
+    log = logging.getLogger("emotion_clips.pipeline.speakers")
+    keep, level = Keep(), log.level
+    log.addHandler(keep)
+    log.setLevel(logging.INFO)
+    try:
+        diarize_around(np.zeros(EMB_SR * 60, dtype=np.float32), 60.0, [], {"diarizer": Diarizer()}, args)
+    finally:
+        log.removeHandler(keep)
+        log.setLevel(level)
+    assert said == [f"step: diarization part 1/1: {p}% of 1.0 min" for p in (0, 47, 64, 82, 99)]

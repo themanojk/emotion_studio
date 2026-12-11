@@ -146,6 +146,7 @@ def _turns_from(ann) -> list[tuple[float, float, str]]:
 
 class PyannoteDiarizer:
     name = "pyannote"
+    reports_progress = True  # accepts progress=(step, done, total)
 
     def __init__(self, model: str, token: str | None, device: str):
         import torch
@@ -299,6 +300,17 @@ def group_by_owner(laughs: list[dict], gap: float) -> list[list[dict]]:
     return groups
 
 
+def diarization_pct(step: str, done: int, steps: int) -> int:
+    """pyannote's progress within one piece of audio, as a share: finding speech (segmentation)
+    is about the first 30%, the voice embeddings the rest; later steps are quick."""
+    frac = done / max(1, steps)
+    if step == "segmentation":
+        return round(30 * frac)
+    if step == "embeddings":
+        return 30 + round(69 * frac)
+    return 99
+
+
 def diarize_around(
     y16: np.ndarray, total: float, laughs: list[dict], ctx: dict, args
 ) -> list[tuple[float, float, str]]:
@@ -324,8 +336,20 @@ def diarize_around(
     kw = dict(num_speakers=args.num_speakers, min_speakers=args.min_speakers, max_speakers=args.max_speakers)
     raw: list[tuple[float, float, str]] = []
     for i, (a, b) in enumerate(wins, 1):
-        logger.info(f"step: diarization part {i}/{len(wins)} ({(b - a) / 60:.1f} of {total / 60:.1f} min)")
+        part = f"step: diarization part {i}/{len(wins)}"
+        mins = f"{(b - a) / 60:.1f} min"
+        logger.info(f"{part}: 0% of {mins}")
         seg = y16[int(a * EMB_SR) : int(b * EMB_SR)]
+        if getattr(ctx["diarizer"], "reports_progress", False):
+            shown = [0]
+
+            def progress(step: str, done: int, steps: int, part: str = part, mins: str = mins) -> None:
+                pct = diarization_pct(step, done, steps)
+                if pct > shown[0]:  # each whole percent once
+                    shown[0] = pct
+                    logger.info(f"{part}: {pct}% of {mins}")
+
+            kw["progress"] = progress
         for s0, s1, lab in ctx["diarizer"](seg, **kw):
             raw.append((a + s0, a + s1, f"W{i}_{lab}"))
     return raw

@@ -65,7 +65,13 @@ def run_split(run_id: int) -> None:
     from ..pipeline.asr import VoskASR
     from ..pipeline.audio import load_audio, pick_device, resample
     from ..pipeline.detect import detect_laughs
-    from ..pipeline.speakers import EMB_SR, SpeakerEmbedder, attribute_laughs, build_diarizer
+    from ..pipeline.speakers import (
+        EMB_SR,
+        SpeakerEmbedder,
+        attribute_laughs,
+        build_diarizer,
+        diarization_pct,
+    )
 
     with _job(run_id, SPLIT) as (run, src, report):
         n_speakers = run.params.get("speakers")
@@ -100,11 +106,13 @@ def run_split(run_id: int) -> None:
             diarizer = build_diarizer(args, SpeakerEmbedder(device), device)  # type: ignore[no-untyped-call]
             shown = {"at": -1}
 
-            def diarizing(step: str, done: int, total: int) -> None:
-                pct = 3 + round(32 * done / max(1, total))
-                if pct != shown["at"]:
-                    shown["at"] = pct
-                    report(f"finding who speaks ({step.replace('_', ' ')} {done}/{total})", pct)
+            def diarizing(step: str, done: int, steps: int) -> None:
+                share = diarization_pct(step, done, steps)
+                if share > shown["at"]:
+                    shown["at"] = share
+                    report(
+                        f"finding who speaks: {share}% of {total / 60:.0f} min", 3 + round(32 * share / 100)
+                    )
 
             raw = diarizer(resample(y, sr, EMB_SR), num_speakers=n_speakers, progress=diarizing)
             _write_atomic(turns_file, json.dumps(raw))

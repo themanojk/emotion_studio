@@ -106,8 +106,10 @@ class Tracker:
 def build_pct(step: str) -> int | None:
     """A build's pipeline only names its steps; a rough share of the work done.
     Usual shares: the laughs 5%, who speaks to 60%, voices to 65%, each clip to 99%."""
-    if m := re.match(r"diarization part (\d+)/(\d+)", step):
-        return 5 + round(55 * int(m[1]) / max(1, int(m[2])))
+    if m := re.match(r"diarization part (\d+)/(\d+)(?:: (\d+)%)?", step):
+        # part i of n, k% into it: the parts before it are done
+        done = int(m[1]) - 1 + int(m[3] or 0) / 100
+        return 5 + round(55 * done / max(1, int(m[2])))
     if step.startswith("diarization skipped"):
         return 60
     if step.startswith("voices"):
