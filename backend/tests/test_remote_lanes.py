@@ -193,11 +193,16 @@ def test_two_splits_share_one_gpu_machine_and_one_cpu_machine(api, url, source, 
             )
 
     # with nothing more to do each machine stops, and the coordinator removes it
+    with session_scope(url) as s:  # opened hours ago: shown for half an hour after it stops
+        for lane in s.scalars(select(RemoteMediaJob).where(RemoteMediaJob.id.in_([gpu, cpu]))):
+            lane.created_at = lane.updated_at = lane.created_at - timedelta(hours=2)
     for identity in (gpu, cpu):
         _machine(store, _lane(url, identity), stopped=True)
         assert tick(url, identity, store, pods).status == "cleaning_up"
         assert tick(url, identity, store, pods).status == "completed"
     assert len(pods.deleted) == 2 and not pods.pods and len(pods.created) == 2
+    shown = api.get("/api/v1/remote-jobs/machines").json()
+    assert sorted(m["phase"] for m in shown) == ["stopped", "stopped"]
 
 
 def test_a_recording_waits_for_a_new_machine_or_fails_with_the_machines_reason(api, url, source, shared):  # noqa: F811

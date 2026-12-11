@@ -297,6 +297,7 @@ def reconcile_lane(
     it once it stops (idle, out of time) or fails."""
     from .remote_jobs import _never_created, launch, now_iso
 
+    lane.updated_at = _now()  # the Library shows a machine until half an hour after this
     state = copy.deepcopy(lane.state)
     stage = str(state["stage"])
     details = state.setdefault(stage, {"attempt": 1})
