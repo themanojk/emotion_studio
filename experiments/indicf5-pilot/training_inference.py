@@ -12,7 +12,7 @@ from runner import digest, write_json
 
 
 def generate_samples(
-    model, root, phase, group, references, texts, checkpoint_digest, progress, publish
+    model, root, phase, group, references, texts, checkpoint_digest, progress, publish, device="cuda", minimum_seconds=10
 ):
     from official_infer import preprocess_ref_audio_text, infer_process
 
@@ -21,7 +21,7 @@ def generate_samples(
         str(root / "data" / reference["audio"]),
         reference["text"],
         show_info=lambda *_: None,
-        device="cuda",
+        device=device,
     )
     rows = []
     try:
@@ -47,14 +47,14 @@ def generate_samples(
                     sway_sampling_coef=-1.0,
                     speed=1.0,
                     fix_duration=None,
-                    device="cuda",
+                    device=device,
                     show_info=lambda *_: None,
                 )
             raw = np.asarray(audio, dtype=np.float32)
             if rate != 24000 or raw.ndim != 1 or not np.isfinite(raw).all():
                 raise ValueError("Invalid evaluation output")
             audio = playback_audio(raw, official=True)
-            if not 10 <= len(audio) / rate <= 30:
+            if not minimum_seconds <= len(audio) / rate <= 30:
                 raise ValueError(
                     "Evaluation text must generate a natural ten-to-thirty-second sample"
                 )

@@ -193,7 +193,7 @@ def job_out(job: RemoteMediaJob) -> RemoteJobOut:
     return RemoteJobOut(
         id=job.id,
         project_id=job.project_id,
-        source_uri=job.spec["source"]["uri"],
+        source_uri=job.spec.get("source", {}).get("uri", "Shared processing session"),
         output_uri=job.spec["output_uri"],
         status=job.status,
         stage=stage,
@@ -214,7 +214,7 @@ def job_out(job: RemoteMediaJob) -> RemoteJobOut:
         gpu_status=stage_status("gpu"),
         cpu_status=stage_status("cpu"),
         allocated_cpu_cores=job.state.get("cpu", {}).get("allocated_cores", 0),
-        configured_cpu_workers=job.spec["options"]["cpu_workers"],
+        configured_cpu_workers=job.spec.get("options", {}).get("cpu_workers", 0),
         auto_stop_at=job.state.get(stage, {}).get("stop_at"),
         recording_count=len(job.spec.get("recordings", [])) or 1,
         batch_parent=job.state.get("batch_parent"),

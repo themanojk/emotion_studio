@@ -786,6 +786,150 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/training/recordings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Recordings
+     * @description List recordings with eligible speakers and completed training history.
+     */
+    get: operations["recordings_api_v1_training_recordings_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/training/capabilities": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Capabilities
+     * @description Report whether configured local and cloud execution are available.
+     */
+    get: operations["capabilities_api_v1_training_capabilities_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/training/jobs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Jobs
+     * @description List tenant-scoped training and evaluation jobs.
+     */
+    get: operations["jobs_api_v1_training_jobs_get"];
+    put?: never;
+    /**
+     * Prepare
+     * @description Freeze selected clips and queue preparation without paid allocation.
+     */
+    post: operations["prepare_api_v1_training_jobs_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/training/jobs/{job_id}/{action}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Action
+     * @description Explicitly launch, cancel or prepare recovery of an owned job.
+     */
+    post: operations["action_api_v1_training_jobs__job_id___action__post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/training/checkpoints": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Checkpoints
+     * @description List checkpoint contents, originating recordings and verification state.
+     */
+    get: operations["checkpoints_api_v1_training_checkpoints_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/training/evaluations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Evaluate
+     * @description Start an explicitly requested local or paid cloud checkpoint comparison.
+     */
+    post: operations["evaluate_api_v1_training_evaluations_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/training/jobs/{job_id}/samples/{index}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Sample
+     * @description Serve only a listed sample owned by the requesting tenant.
+     */
+    get: operations["sample_api_v1_training_jobs__job_id__samples__index__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -882,6 +1026,43 @@ export interface components {
        * @description new participant names
        */
       speaker_names?: string[] | null;
+    };
+    /** CheckpointOut */
+    CheckpointOut: {
+      /**
+       * Counter Label
+       * @default optimizer update
+       */
+      counter_label: string;
+      /** Id */
+      id: string;
+      /** Job Id */
+      job_id: string;
+      /** Update */
+      update: number;
+      /** Speaker Name */
+      speaker_name: string;
+      /** Recording Names */
+      recording_names: string[];
+      /** Source Ids */
+      source_ids: number[];
+      /** Clip Count */
+      clip_count: number;
+      /** Audio Seconds */
+      audio_seconds: number;
+      /** Base Model */
+      base_model: string;
+      /** Adapter Uri */
+      adapter_uri: string;
+      /** Optimizer Available */
+      optimizer_available: boolean;
+      /** Verified */
+      verified: boolean;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
     };
     /**
      * ClipDetail
@@ -1007,6 +1188,18 @@ export interface components {
       machine_suggestions: components["schemas"]["Suggestion"][];
       /** Reviewed Spans */
       reviewed_spans: components["schemas"]["ReviewedSpan"][];
+    };
+    /** EvaluationCreate */
+    EvaluationCreate: {
+      /** Checkpoint Ids */
+      checkpoint_ids: string[];
+      /**
+       * Environment
+       * @enum {string}
+       */
+      environment: "cloud" | "local";
+      /** Texts */
+      texts: string[];
     };
     /** ExportCreate */
     ExportCreate: {
@@ -1970,6 +2163,146 @@ export interface components {
       origin: string;
       /** Reviewed */
       reviewed: boolean;
+    };
+    /** TrainingCapabilities */
+    TrainingCapabilities: {
+      /** Local Available */
+      local_available: boolean;
+      /** Local Reason */
+      local_reason: string | null;
+      /** Cloud Available */
+      cloud_available: boolean;
+      /** Cloud Reason */
+      cloud_reason: string | null;
+    };
+    /** TrainingJobOut */
+    TrainingJobOut: {
+      /** Id */
+      id: string;
+      /** Project Id */
+      project_id: number;
+      /** Kind */
+      kind: string;
+      /** Status */
+      status: string;
+      /** Recording Names */
+      recording_names: string[];
+      /** Speaker Name */
+      speaker_name: string;
+      /** Clip Count */
+      clip_count: number;
+      /** Audio Seconds */
+      audio_seconds: number;
+      /** Epochs */
+      epochs: number;
+      /** Environment */
+      environment: string;
+      /** Step */
+      step: string;
+      /** Completed */
+      completed?: number | null;
+      /** Total */
+      total?: number | null;
+      /**
+       * Updates
+       * @default 0
+       */
+      updates: number;
+      /** Gpu Type */
+      gpu_type?: string | null;
+      /** Started At */
+      started_at?: string | null;
+      /** Ended At */
+      ended_at?: string | null;
+      /** Error */
+      error?: string | null;
+      /** Output Uri */
+      output_uri?: string | null;
+      /**
+       * Can Resume
+       * @default false
+       */
+      can_resume: boolean;
+      /** Reference Clip Id */
+      reference_clip_id?: number | null;
+      /** Reference Text */
+      reference_text?: string | null;
+      /** Samples */
+      samples: components["schemas"]["TrainingSample"][];
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+    };
+    /** TrainingPrepare */
+    TrainingPrepare: {
+      /** Project Id */
+      project_id: number;
+      /** Source Ids */
+      source_ids: number[];
+      /** Speaker Id */
+      speaker_id: number;
+      /** Reference Clip Id */
+      reference_clip_id?: number | null;
+      /**
+       * Epochs
+       * @default 1
+       */
+      epochs: number;
+      /**
+       * Batch Size
+       * @default 4
+       */
+      batch_size: number;
+      /**
+       * Checkpoint Every
+       * @default 100
+       */
+      checkpoint_every: number;
+      /** Sample Texts */
+      sample_texts: string[];
+    };
+    /** TrainingRecording */
+    TrainingRecording: {
+      /** Id */
+      id: number;
+      /** File Name */
+      file_name: string;
+      /** Source Uri */
+      source_uri: string | null;
+      /** Duration Seconds */
+      duration_seconds: number | null;
+      /** Eligible Clips */
+      eligible_clips: number;
+      /** Speakers */
+      speakers: components["schemas"]["TrainingSpeaker"][];
+      /** Status */
+      status: string;
+      /** Trained Jobs */
+      trained_jobs: string[];
+    };
+    /** TrainingSample */
+    TrainingSample: {
+      /** Index */
+      index: number;
+      /** Label */
+      label: string;
+      /** Text */
+      text: string;
+      /** Duration Seconds */
+      duration_seconds: number;
+      /** Checkpoint Id */
+      checkpoint_id?: string | null;
+    };
+    /** TrainingSpeaker */
+    TrainingSpeaker: {
+      /** Id */
+      id: number;
+      /** Name */
+      name: string;
+      /** Eligible Clips */
+      eligible_clips: number;
     };
     /** TranscriptBlock */
     TranscriptBlock: {
@@ -3628,6 +3961,266 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["RemoteJobOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  recordings_api_v1_training_recordings_get: {
+    parameters: {
+      query: {
+        project_id: number;
+        tenant?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrainingRecording"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  capabilities_api_v1_training_capabilities_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrainingCapabilities"];
+        };
+      };
+    };
+  };
+  jobs_api_v1_training_jobs_get: {
+    parameters: {
+      query: {
+        project_id: number;
+        tenant?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrainingJobOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  prepare_api_v1_training_jobs_post: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TrainingPrepare"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrainingJobOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  action_api_v1_training_jobs__job_id___action__post: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path: {
+        job_id: string;
+        action: "start" | "cancel" | "resume";
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrainingJobOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  checkpoints_api_v1_training_checkpoints_get: {
+    parameters: {
+      query: {
+        project_id: number;
+        tenant?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CheckpointOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  evaluate_api_v1_training_evaluations_post: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: {
+        "X-User-Handle"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EvaluationCreate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrainingJobOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  sample_api_v1_training_jobs__job_id__samples__index__get: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: never;
+      path: {
+        job_id: string;
+        index: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
         };
       };
       /** @description Validation Error */

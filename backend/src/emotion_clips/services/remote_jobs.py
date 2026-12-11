@@ -150,8 +150,8 @@ def recording_catalog(s: Session, tenant: Tenant, project_id: int) -> list[dict[
                 job
                 for job in jobs
                 if not job.spec.get("recordings")
-                and job.spec["source"]["uri"] == item["uri"]
-                and job.spec["source"]["generation"] == item["generation"]
+                and job.spec.get("source", {}).get("uri") == item["uri"]
+                and job.spec.get("source", {}).get("generation") == item["generation"]
             ),
             None,
         )

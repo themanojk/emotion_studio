@@ -82,6 +82,17 @@ class Settings(BaseSettings):
     remote_upload_workers: int = Field(default=8, ge=1, le=16)
     remote_vosk_download_base: str = "https://alphacephei.com/vosk/models"
     remote_adc_json: SecretStr | None = None
+    training_python: Path | None = None
+    training_local_python: Path | None = REPO_ROOT / ".venv-training/bin/python"
+    training_poll_seconds: int = Field(default=5, ge=2, le=60)
+    training_prepare_timeout_seconds: int = Field(default=7200, ge=60)
+    training_gpu_type: str = "NVIDIA RTX PRO 4000 Blackwell"
+    training_runtime_dir: Path | None = None
+
+    @property
+    def training_runtime(self) -> Path:
+        """Private runtime artifacts for database-owned training jobs."""
+        return self.training_runtime_dir or self.data / "voice-training"
 
     @property
     def data(self) -> Path:

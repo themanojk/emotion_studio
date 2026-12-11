@@ -54,6 +54,7 @@ MODULES = (
     "training_inference.py",
     "inference_audit_run.py",
     "worker_watchdog.py",
+    "checkpoint_evaluation.py",
 )
 DEFAULT_IMAGE = "runpod/pytorch@sha256:4d1721e62b56d345c83b4fd6090664be6daf9312caab5b2e76f23d8231941851"
 TRAINING_MODULES = (
@@ -132,7 +133,7 @@ def export_rows(records, speaker, prefix, objects):
     return rows
 
 
-def pack_inputs(bucket, rows, cache, destination):
+def pack_inputs(bucket, rows, cache, destination, progress=None):
     audio_dir = cache / "audio"
     audio_dir.mkdir(parents=True, exist_ok=True)
 
@@ -158,6 +159,8 @@ def pack_inputs(bucket, rows, cache, destination):
             as_completed([pool.submit(fetch, r) for r in rows]), 1
         ):
             future.result()
+            if progress is not None:
+                progress(count,len(rows))
             if count % 100 == 0 or count == len(rows):
                 print(
                     json.dumps({"verified_clips": count, "total": len(rows)}),

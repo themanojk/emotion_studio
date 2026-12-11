@@ -528,3 +528,71 @@ export function useCreateRemoteBatch() {
     },
   });
 }
+
+export type TrainingJob = Schemas["TrainingJobOut"];
+export type TrainingCheckpoint = Schemas["CheckpointOut"];
+export function useTrainingRecordings(projectId: number) {
+  return useQuery({
+    queryKey: ["training-recordings", projectId],
+    enabled: projectId > 0,
+    refetchInterval: 10000,
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/training/recordings", { params: { query: { project_id: projectId } } }),
+      ),
+  });
+}
+export function useTrainingJobs(projectId: number) {
+  return useQuery({
+    queryKey: ["training-jobs", projectId],
+    enabled: projectId > 0,
+    refetchInterval: 5000,
+    queryFn: () =>
+      unwrap(api.GET("/api/v1/training/jobs", { params: { query: { project_id: projectId } } })),
+  });
+}
+export function useTrainingCheckpoints(projectId: number) {
+  return useQuery({
+    queryKey: ["training-checkpoints", projectId],
+    enabled: projectId > 0,
+    refetchInterval: 10000,
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/training/checkpoints", { params: { query: { project_id: projectId } } }),
+      ),
+  });
+}
+export function useTrainingCapabilities() {
+  return useQuery({
+    queryKey: ["training-capabilities"],
+    queryFn: () => unwrap(api.GET("/api/v1/training/capabilities")),
+  });
+}
+export function usePrepareTraining() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Schemas["TrainingPrepare"]) =>
+      unwrap(api.POST("/api/v1/training/jobs", { body })),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["training-jobs"] }),
+  });
+}
+export function useTrainingAction() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, action }: { id: string; action: "start" | "cancel" | "resume" }) =>
+      unwrap(
+        api.POST("/api/v1/training/jobs/{job_id}/{action}", {
+          params: { path: { job_id: id, action } },
+        }),
+      ),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["training-jobs"] }),
+  });
+}
+export function useEvaluateCheckpoints() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Schemas["EvaluationCreate"]) =>
+      unwrap(api.POST("/api/v1/training/evaluations", { body })),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["training-jobs"] }),
+  });
+}

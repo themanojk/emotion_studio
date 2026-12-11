@@ -182,7 +182,7 @@ def _launch(gpu_id='NVIDIA A40'):
     # The user explicitly approved replacing the configured HF token and using encrypted RunPod secrets.
     token_values = dotenv_values(MAIN_ENV)
     token = token_values.get('EMOTION_CLIPS_HF_TOKEN') or token_values.get('HF_TOKEN')
-    if (plan.get('training') or {}).get('mode') == 'finite_training':
+    if (plan.get('training') or {}).get('mode') in {'finite_training', 'checkpoint_evaluation'}:
         if not token:
             raise ValueError('Hugging Face token is missing; no pod was allocated')
         response = requests.head(
@@ -209,7 +209,7 @@ def _launch(gpu_id='NVIDIA A40'):
                 'HF_TOKEN': '{{ RUNPOD_SECRET_emotion_remote_hf }}',
                 'HF_HUB_DISABLE_TELEMETRY': '1', 'HF_HUB_ENABLE_HF_TRANSFER': '0',
                 'OMP_NUM_THREADS': '4'}}
-    if (plan.get('training') or {}).get('mode') == 'finite_training':
+    if (plan.get('training') or {}).get('mode') in {'finite_training', 'checkpoint_evaluation'}:
         payload['env']['PILOT_PROGRESS_TIMEOUT_SECONDS'] = str(plan['training']['progress_timeout_seconds'])
     if deadline:
         payload['stopAt'] = deadline.isoformat()
@@ -234,61 +234,66 @@ def _launch(gpu_id='NVIDIA A40'):
                       'automatic_stop_verified': bool(deadline), 'review_required': bool((plan.get('training') or {}).get('review_each_checkpoint'))}))
 
 
-def monitor():
+def monitor_once():
+    """Reconcile one owned job without starting or retrying allocation."""
     provider, cloud = RunPod(), client()
-    while True:
-        try:
-            path = OUTPUT / 'launch.json'
-            if not path.exists():
-                time.sleep(5); continue
-            plan = json.loads(path.read_text())
-            bucket = cloud.bucket(BUCKET)
-            worker = read_cloud(bucket, plan['prefix'] + '/progress.json')
-            boot = read_cloud(bucket, plan['prefix'] + '/bootstrap.json')
-            comparison = read_cloud(bucket, plan['prefix'] + '/generation-comparison.json')
-            pod = provider.get(plan['pod_id']) if plan.get('pod_id') else None
-            if plan.get('attempted_at') and not plan.get('pod_id') and not plan.get('ended_at'):
-                # Creation may have succeeded even when its HTTP response was lost.
-                pod = provider.find(plan['name'])
-                if pod:
-                    plan.update(pod_id=pod['id'], status='running')
-                    if pod.get('cost', 999) > .69 or (plan.get('stop_at') and not pod.get('stopAt')):
-                        plan['failure_reason'] = 'Recovered allocation failed price or stop verification'
-                        provider.terminate(pod['id'], plan['name'])
-                        pod = provider.get(pod['id'])
-                    else:
-                        plan['hourly_usd'] = pod['cost']
-                    write(path, plan)
-            if plan.get('pod_id') and pod is None and not plan.get('ended_at'):
-                # Re-read after the provider check: completion may have landed during that request.
-                worker = read_cloud(bucket, plan['prefix'] + '/progress.json') or worker
-                boot = read_cloud(bucket, plan['prefix'] + '/bootstrap.json') or boot
-            stop_request = read_cloud(bucket, plan['prefix'] + '/control/stop.json') if plan.get('training') else None
-            terminal = (worker or {}).get('status') in {'completed', 'failed', 'stopped'} or (boot or {}).get('status') == 'failed'
-            expired = bool(plan.get('stop_at')) and datetime.now(timezone.utc) >= datetime.fromisoformat(plan['stop_at'])
-            if pod and (terminal or pod.get('status') == 'EXITED' or expired or stop_request):
+    path = OUTPUT / 'launch.json'
+    if not path.exists():
+        return
+    plan = json.loads(path.read_text())
+    bucket = cloud.bucket(BUCKET)
+    worker = read_cloud(bucket, plan['prefix'] + '/progress.json')
+    boot = read_cloud(bucket, plan['prefix'] + '/bootstrap.json')
+    comparison = read_cloud(bucket, plan['prefix'] + '/generation-comparison.json')
+    pod = provider.get(plan['pod_id']) if plan.get('pod_id') else None
+    if plan.get('attempted_at') and not plan.get('pod_id') and not plan.get('ended_at'):
+        # Creation may have succeeded even when its HTTP response was lost.
+        pod = provider.find(plan['name'])
+        if pod:
+            plan.update(pod_id=pod['id'], status='running')
+            if pod.get('cost', 999) > .69 or (plan.get('stop_at') and not pod.get('stopAt')):
+                plan['failure_reason'] = 'Recovered allocation failed price or stop verification'
                 provider.terminate(pod['id'], plan['name'])
                 pod = provider.get(pod['id'])
-            absent_long_enough = bool(plan.get('attempted_at')) and (datetime.now(timezone.utc) - datetime.fromisoformat(plan['attempted_at'])).total_seconds() > 120
-            if plan.get('pod_id') and pod is None and not plan.get('ended_at') and (terminal or stop_request or expired or absent_long_enough):
-                final_status = 'stopped' if stop_request or expired else (worker or {}).get('status')
-                if final_status not in {'completed', 'failed', 'stopped'}:
-                    final_status = 'failed'
-                    plan['failure_reason'] = 'Pod exited or disappeared before completion; resume from a verified checkpoint'
-                plan.update(ended_at=now(), status=final_status)
-                write(path, plan)
-            state = {'status': plan['status'], 'display_title': plan.get('display_title', 'IndicF5 pilot'),
-                'training': plan.get('training'), 'dataset_summary': plan.get('dataset_summary'),
-                'error': plan.get('failure_reason'), 'worker': worker, 'bootstrap': boot,
-                'comparison': comparison,
-                'provider': {'id': plan.get('pod_id'), 'gpu': plan.get('gpu'),
-                    'hourly_usd': plan.get('hourly_usd'), 'started_at': plan.get('attempted_at'),
-                    'ended_at': plan.get('ended_at'), 'stop_at': plan.get('stop_at'),
-                    'status': pod.get('status') if pod else None},
-                'output_console': f'https://console.cloud.google.com/storage/browser/{BUCKET}/{plan["prefix"]}'}
-            if plan.get('pod_id') and pod is None and not plan.get('ended_at'):
-                state['status'] = 'Pod absent; checking saved outputs'
-            write(OUTPUT / 'status.json', state)
+            else:
+                plan['hourly_usd'] = pod['cost']
+            write(path, plan)
+    if plan.get('pod_id') and pod is None and not plan.get('ended_at'):
+        # Re-read after the provider check: completion may have landed during that request.
+        worker = read_cloud(bucket, plan['prefix'] + '/progress.json') or worker
+        boot = read_cloud(bucket, plan['prefix'] + '/bootstrap.json') or boot
+    stop_request = read_cloud(bucket, plan['prefix'] + '/control/stop.json') if plan.get('training') else None
+    terminal = (worker or {}).get('status') in {'completed', 'failed', 'stopped'} or (boot or {}).get('status') == 'failed'
+    expired = bool(plan.get('stop_at')) and datetime.now(timezone.utc) >= datetime.fromisoformat(plan['stop_at'])
+    if pod and (terminal or pod.get('status') == 'EXITED' or expired or stop_request):
+        provider.terminate(pod['id'], plan['name'])
+        pod = provider.get(pod['id'])
+    absent_long_enough = bool(plan.get('attempted_at')) and (datetime.now(timezone.utc) - datetime.fromisoformat(plan['attempted_at'])).total_seconds() > 120
+    if plan.get('pod_id') and pod is None and not plan.get('ended_at') and (terminal or stop_request or expired or absent_long_enough):
+        final_status = 'stopped' if stop_request or expired else (worker or {}).get('status')
+        if final_status not in {'completed', 'failed', 'stopped'}:
+            final_status = 'failed'
+            plan['failure_reason'] = 'Pod exited or disappeared before completion; resume from a verified checkpoint'
+        plan.update(ended_at=now(), status=final_status)
+        write(path, plan)
+    state = {'status': plan['status'], 'display_title': plan.get('display_title', 'IndicF5 pilot'),
+        'training': plan.get('training'), 'dataset_summary': plan.get('dataset_summary'),
+        'error': plan.get('failure_reason'), 'worker': worker, 'bootstrap': boot,
+        'comparison': comparison,
+        'provider': {'id': plan.get('pod_id'), 'gpu': plan.get('gpu'),
+            'hourly_usd': plan.get('hourly_usd'), 'started_at': plan.get('attempted_at'),
+            'ended_at': plan.get('ended_at'), 'stop_at': plan.get('stop_at'),
+            'status': pod.get('status') if pod else None},
+        'output_console': f'https://console.cloud.google.com/storage/browser/{BUCKET}/{plan["prefix"]}'}
+    if plan.get('pod_id') and pod is None and not plan.get('ended_at'):
+        state['status'] = 'Pod absent; checking saved outputs'
+    write(OUTPUT / 'status.json', state)
+
+
+def monitor():
+    while True:
+        try:
+            monitor_once()
         except Exception as exc:
             print('Monitoring check failed: ' + type(exc).__name__, flush=True)
         time.sleep(10)

@@ -9,7 +9,17 @@ import { cn } from "@/lib/utils";
 
 export function RemoteStatus({ status, label }: { status: string; label: string }) {
   const running = ["running", "cleaning_up"].includes(status);
-  const waiting = ["queued", "launching", "reconciling", "cancelling", "batched"].includes(status);
+  const waiting = [
+    "queued",
+    "launching",
+    "reconciling",
+    "cancelling",
+    "batched",
+    "preparing",
+    "launch_requested",
+    "evaluation_requested",
+    "evaluation_launch_requested",
+  ].includes(status);
   const complete = status === "completed";
   const failed = status === "failed";
   const Icon = running
