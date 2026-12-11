@@ -586,7 +586,16 @@ dependencies = [
     { name = "yt-dlp" },
 ]
 
-[package.optional-dependencies]
+[package.dev-dependencies]
+dev = [
+    { name = "httpx" },
+    { name = "mypy" },
+    { name = "pre-commit" },
+    { name = "pytest" },
+    { name = "pytest-cov" },
+    { name = "ruff" },
+    { name = "types-pyyaml" },
+]
 ml = [
     { name = "faster-whisper" },
     { name = "librosa" },
@@ -600,49 +609,26 @@ ml = [
     { name = "vosk" },
 ]
 
-[package.dev-dependencies]
-dev = [
-    { name = "httpx" },
-    { name = "mypy" },
-    { name = "pre-commit" },
-    { name = "pytest" },
-    { name = "pytest-cov" },
-    { name = "ruff" },
-    { name = "types-pyyaml" },
-]
-
 [package.metadata]
 requires-dist = [
     { name = "alembic", specifier = ">=1.14" },
     { name = "dramatiq", extras = ["redis"], specifier = ">=1.17" },
     { name = "fastapi", specifier = ">=0.115" },
-    { name = "faster-whisper", marker = "extra == 'ml'", specifier = ">=1.0" },
     { name = "flask", specifier = ">=3.0" },
     { name = "google-cloud-storage", specifier = ">=3.1,<4" },
-    { name = "librosa", marker = "extra == 'ml'", specifier = ">=0.10" },
-    { name = "matplotlib", marker = "extra == 'ml'", specifier = ">=3.8" },
     { name = "numpy", specifier = ">=1.26" },
-    { name = "panns-inference", marker = "extra == 'ml'", specifier = "==0.1.1" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
-    { name = "pyannote-audio", marker = "extra == 'ml'", specifier = ">=4.0" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pydantic-settings", specifier = ">=2.6" },
     { name = "python-multipart", specifier = ">=0.0.34" },
     { name = "pyyaml", specifier = ">=6" },
-    { name = "scikit-learn", marker = "extra == 'ml'", specifier = ">=1.5" },
     { name = "scipy", specifier = ">=1.13" },
     { name = "soundfile", specifier = ">=0.12" },
     { name = "soxr", specifier = ">=0.5" },
-    { name = "speechbrain", marker = "extra == 'ml'", specifier = ">=1.0" },
     { name = "sqlalchemy", specifier = ">=2.0.36" },
-    { name = "torch", marker = "extra == 'ml'", specifier = ">=2.4" },
-    { name = "torchlibrosa", marker = "extra == 'ml'", specifier = ">=0.1" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
-    { name = "vosk", marker = "sys_platform == 'darwin' and extra == 'ml'", specifier = ">=0.3.42,<0.3.45" },
-    { name = "vosk", marker = "sys_platform != 'darwin' and extra == 'ml'", specifier = ">=0.3.42" },
     { name = "yt-dlp", specifier = ">=2025.1.26" },
 ]
-provides-extras = ["ml"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -653,6 +639,19 @@ dev = [
     { name = "pytest-cov", specifier = ">=6" },
     { name = "ruff", specifier = ">=0.8" },
     { name = "types-pyyaml" },
+]
+ml = [
+    { name = "faster-whisper", specifier = ">=1.0" },
+    { name = "librosa", specifier = ">=0.10" },
+    { name = "matplotlib", specifier = ">=3.8" },
+    { name = "panns-inference", specifier = "==0.1.1" },
+    { name = "pyannote-audio", specifier = ">=4.0" },
+    { name = "scikit-learn", specifier = ">=1.5" },
+    { name = "speechbrain", specifier = ">=1.0" },
+    { name = "torch", specifier = ">=2.4" },
+    { name = "torchlibrosa", specifier = ">=0.1" },
+    { name = "vosk", marker = "sys_platform != 'darwin'", specifier = ">=0.3.42" },
+    { name = "vosk", marker = "sys_platform == 'darwin'", specifier = ">=0.3.42,<0.3.45" },
 ]
 
 [[package]]

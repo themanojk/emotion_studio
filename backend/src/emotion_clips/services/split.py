@@ -76,11 +76,8 @@ def run_split(run_id: int) -> None:
             auto = project.auto_approve
             tenant_id = project.tenant_id
 
-        def scoring(step: str, pct: int | None = None) -> None:
-            report(f"laughter: {step}", None if pct is None else round(pct * 0.2))
-
-        probs = _scores(src, scoring)
-        report("reading the audio", 20)
+        # first the audio as a whole (who speaks when), then the laughs within it
+        report("reading the audio", 1)
         path = local_media(str(src.path))
         y, sr = load_audio(path)
         total = len(y) / sr
@@ -96,21 +93,26 @@ def run_split(run_id: int) -> None:
         turns_file = saved / f"split-turns-{model_slug}-{n_speakers or 'auto'}.json"
         raw: list[tuple[float, float, str]]
         if turns_file.is_file():
-            report("who speaks: using the saved result", 38)
+            report("who speaks: using the saved result", 35)
             raw = [(float(a), float(b), str(lab)) for a, b, lab in json.loads(turns_file.read_text())]
         else:
-            report(f"finding who speaks across {total / 60:.0f} min (the longest step)", 22)
+            report(f"finding who speaks across {total / 60:.0f} min (the longest step)", 3)
             diarizer = build_diarizer(args, SpeakerEmbedder(device), device)  # type: ignore[no-untyped-call]
             shown = {"at": -1}
 
             def diarizing(step: str, done: int, total: int) -> None:
-                pct = 22 + round(16 * done / max(1, total))
+                pct = 3 + round(32 * done / max(1, total))
                 if pct != shown["at"]:
                     shown["at"] = pct
                     report(f"finding who speaks ({step.replace('_', ' ')} {done}/{total})", pct)
 
             raw = diarizer(resample(y, sr, EMB_SR), num_speakers=n_speakers, progress=diarizing)
             _write_atomic(turns_file, json.dumps(raw))
+
+        def scoring(step: str, pct: int | None = None) -> None:
+            report(f"laughter: {step}", None if pct is None else 35 + round(pct * 0.1))
+
+        probs = _scores(src, scoring)
         talk: dict[str, float] = {}
         for a, b, lab in raw:
             talk[lab] = talk.get(lab, 0.0) + (b - a)
@@ -132,7 +134,7 @@ def run_split(run_id: int) -> None:
             by_owner.setdefault(lg.get("owner") or "", []).append(lg)
         pieces = reach_laughs(solo_pieces(turns, o.overlap_margin_s, o.join_gap_s), turns, by_owner, o)
         pieces = [p for p in pieces if p["end"] - p["start"] >= o.min_s]
-        report("loading the speech recogniser", 40)
+        report("loading the speech recogniser", 45)
         asr = VoskASR(args.vosk_model)
         rows = []
         asr_file = saved / f"split-asr-{asr.name}.jsonl"
@@ -157,7 +159,7 @@ def run_split(run_id: int) -> None:
                 if i == 1 or i % 5 == 0:
                     report(
                         f"transcribing and cutting: {i} of {len(pieces)} stretches",
-                        40 + round(50 * i / len(pieces)),
+                        45 + round(45 * i / len(pieces)),
                     )
                 for r in clip_rows(p, words, probs, by_owner, o):
                     confs = [w["probability"] for w in r["words"] if w.get("probability") is not None]

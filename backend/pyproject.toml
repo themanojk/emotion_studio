@@ -23,8 +23,12 @@ dependencies = [
     "python-multipart>=0.0.34",
 ]
 
-[project.optional-dependencies]
-# The models. Heavy (torch); installed on the Mac with `make setup`, skipped in CI.
+[project.scripts]
+emotion-clips = "emotion_clips.cli:entry"
+
+[dependency-groups]
+# The models. Heavy (torch). A default group, so every `uv sync` keeps them installed (as an
+# optional extra, a plain `uv sync` removed them and scans failed with "No module named librosa").
 ml = [
     "librosa>=0.10",
     "torch>=2.4",
@@ -38,11 +42,6 @@ ml = [
     "vosk>=0.3.42; sys_platform != 'darwin'",
     "faster-whisper>=1.0",
 ]
-
-[project.scripts]
-emotion-clips = "emotion_clips.cli:entry"
-
-[dependency-groups]
 dev = [
     "pytest>=8.3",
     "pytest-cov>=6",
@@ -52,6 +51,9 @@ dev = [
     "types-pyyaml",
     "pre-commit>=4",
 ]
+
+[tool.uv]
+default-groups = ["dev", "ml"]
 
 [build-system]
 requires = ["hatchling>=1.25"]

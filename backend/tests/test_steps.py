@@ -20,20 +20,19 @@ def at(s):
 
 def test_steps_move_forward_and_are_timed():
     t = Tracker("split")
-    assert [s["label"] for s in t.out()][:3] == [
-        "Listening for laughter",
-        "Reading the recording",
-        "Finding who speaks",
-    ]
-    t.see("laughter: using cached scores", at(0))
-    t.see("reading the audio", at(2))
-    t.see("who speaks: using the saved result", at(5))
-    t.see("reading the audio", at(6))  # an earlier step's words: still finding who speaks
+    assert [s["label"] for s in t.out()][:2] == ["Analysing the audio: who speaks when", "Finding laughs"]
+    t.see("reading the audio", at(0))
+    t.see("who speaks: using the saved result", at(5))  # the same step
+    t.see("laughter: using cached scores", at(30))
+    t.see("reading the audio", at(31))  # an earlier step's words (the laughter scorer's): still laughs
     t.see("transcribing and cutting: 5 of 100 stretches", at(65))  # no recogniser load reported
     t.finish(at(125))
     out = {s["key"]: s for s in t.out()}
-    assert (out["audio"]["started_at"], out["audio"]["ended_at"]) == (at(2).isoformat(), at(5).isoformat())
-    assert out["speakers"]["ended_at"] == at(65).isoformat()
+    assert (out["analyse"]["started_at"], out["analyse"]["ended_at"]) == (
+        at(0).isoformat(),
+        at(30).isoformat(),
+    )
+    assert out["laugh"]["ended_at"] == at(65).isoformat()
     assert out["asr"]["skipped"] and not out["approve"]["skipped"]  # approve: not reached
     assert out["transcribe"]["ended_at"] == at(125).isoformat()
 

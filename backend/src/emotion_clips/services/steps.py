@@ -31,9 +31,12 @@ PLANS: dict[str, list[Step]] = {
         Step("save", "Saving the moments", ("saving candidates",)),
     ],
     SPLIT: [
-        Step("laugh", "Listening for laughter", ("laughter:",)),
-        Step("audio", "Reading the recording", ("reading the audio",)),
-        Step("speakers", "Finding who speaks", ("finding who speaks", "who speaks")),
+        Step(
+            "analyse",
+            "Analysing the audio: who speaks when",
+            ("reading the audio", "finding who speaks", "who speaks"),
+        ),
+        Step("laugh", "Finding laughs", ("laughter:",)),
         Step("asr", "Loading the speech recogniser", ("loading the speech recogniser",)),
         Step("transcribe", "Transcribing and cutting", ("transcribing and cutting",)),
         Step("save", "Saving the clips", ("saving",)),
