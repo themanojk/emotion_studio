@@ -45,7 +45,11 @@ export function RecordingSelection({
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const items = recordings.data ?? [];
-  const eligible = items.filter((item) => ELIGIBLE.has(item.status) && !item.batch_parent);
+  const eligible = items.filter(
+    (item) =>
+      (ELIGIBLE.has(item.status) && !item.batch_parent) ||
+      (item.status === "completed" && !!item.job_id),
+  );
   const chosen = eligible.filter((item) => selected.has(item.uri));
 
   async function submit(start: boolean) {
@@ -57,14 +61,16 @@ export function RecordingSelection({
       const ids: string[] = [];
       for (const item of chosen) {
         const id =
-          item.job_id ??
-          (
-            await create.mutateAsync({
-              source_uri: item.uri,
-              project_id: projectId,
-              authorized_media: true,
-            })
-          ).id;
+          item.status === "completed" && item.job_id
+            ? (await reprocess.mutateAsync(item.job_id)).id
+            : (item.job_id ??
+              (
+                await create.mutateAsync({
+                  source_uri: item.uri,
+                  project_id: projectId,
+                  authorized_media: true,
+                })
+              ).id);
         ids.push(id);
         count += 1;
         setNotice(`${count} of ${chosen.length} recordings prepared.`);
@@ -86,13 +92,11 @@ export function RecordingSelection({
   }
 
   return (
-    <Card className="space-y-4 p-5">
+    <Card className="min-w-0 gap-3 p-4">
       <h2 className="font-semibold">Select recordings</h2>
       <p className="text-sm text-muted-foreground">
-        Select multiple recordings from the configured cloud input folder. One GPU pod processes all
-        selected recordings, then shuts down. One CPU pod then cuts, transcribes, and uploads all
-        recordings. Setup runs once per stage. Completed recordings are skipped unless you
-        explicitly prepare a reprocess.
+        Choose recordings for one batch. Processed recordings can be selected again; previous
+        results stay available.
       </p>
       {recordings.isPending && <p>Loading recordings…</p>}
       {recordings.error && <p role="alert">{recordings.error.message}</p>}
@@ -111,16 +115,14 @@ export function RecordingSelection({
           >
             Select eligible recordings
           </Button>
-          <div className="max-h-96 overflow-auto rounded-md border">
+          <div className="max-h-64 overflow-auto rounded-md border">
             {items.map((item) => (
               <div key={item.uri} className="flex items-start gap-3 border-b p-3 last:border-0">
                 <input
                   type="checkbox"
                   aria-label={`Select ${item.file_name}`}
-                  checked={
-                    selected.has(item.uri) && ELIGIBLE.has(item.status) && !item.batch_parent
-                  }
-                  disabled={busy || !(ELIGIBLE.has(item.status) && !item.batch_parent)}
+                  checked={selected.has(item.uri) && eligible.includes(item)}
+                  disabled={busy || !eligible.includes(item)}
                   onChange={(event) => {
                     const next = new Set(selected);
                     if (event.target.checked) next.add(item.uri);
@@ -187,9 +189,7 @@ export function RecordingSelection({
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            Starting authorizes one shared GPU stage and one shared CPU stage at the limits above.
-            The automatic time limit applies to each whole stage, not to each recording. Preparing
-            alone starts no compute. Each recording has its own results folder.
+            Preparing is free. Starting authorizes paid compute within the configured limits.
           </p>
         </>
       )}
