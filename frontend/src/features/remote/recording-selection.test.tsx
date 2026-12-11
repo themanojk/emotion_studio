@@ -22,7 +22,7 @@ function setup() {
     status: name === "done" ? "completed" : "draft",
     job_id: name,
     output_uri: `gs://voice-emotion/GPU_POC/${name}`,
-    batch_parent: null,
+    batch_parent: name === "done" ? "completed-parent" : null,
   }));
   vi.stubGlobal(
     "fetch",
@@ -30,7 +30,10 @@ function setup() {
       const path = new URL(request.url).pathname;
       if (request.method === "GET") return json(items);
       calls.push({ path, body: request.body ? await request.json() : null });
-      return json({ id: "shared-batch", status: "draft" });
+      return json({
+        id: path.endsWith("/reprocess") ? "done-reprocess" : "shared-batch",
+        status: "draft",
+      });
     }),
   );
   render(
@@ -43,14 +46,19 @@ function setup() {
   return calls;
 }
 
-test("preparing multiple recordings creates one free shared batch and skips completed files", async () => {
+test("preparing a mixed selection creates a fresh draft for a processed recording without starting compute", async () => {
   const calls = setup();
-  expect(await screen.findByLabelText("Select done.mp3")).toBeDisabled();
+  expect(await screen.findByLabelText("Select done.mp3")).toBeEnabled();
+  expect(screen.getByText("Processed")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Select eligible recordings" }));
-  await userEvent.click(screen.getByRole("button", { name: "Prepare selected (2)" }));
+  await userEvent.click(screen.getByRole("button", { name: "Prepare selected (3)" }));
   await waitFor(() =>
     expect(calls).toEqual([
-      { path: "/api/v1/remote-jobs/batches", body: { job_ids: ["first", "second"] } },
+      { path: "/api/v1/remote-jobs/done/reprocess", body: null },
+      {
+        path: "/api/v1/remote-jobs/batches",
+        body: { job_ids: ["first", "second", "done-reprocess"] },
+      },
     ]),
   );
   expect(await screen.findByText(/Prepared; no compute started/)).toBeInTheDocument();
@@ -61,9 +69,10 @@ test("paid start starts only the shared parent, never an individual recording", 
   const calls = setup();
   await screen.findByLabelText("Select first.mp3");
   await userEvent.click(screen.getByRole("button", { name: "Select eligible recordings" }));
-  await userEvent.click(screen.getByRole("button", { name: "Start shared paid batch (2)" }));
+  await userEvent.click(screen.getByRole("button", { name: "Start shared paid batch (3)" }));
   await waitFor(() =>
     expect(calls.map((call) => call.path)).toEqual([
+      "/api/v1/remote-jobs/done/reprocess",
       "/api/v1/remote-jobs/batches",
       "/api/v1/remote-jobs/shared-batch/start",
     ]),
@@ -76,4 +85,17 @@ test("reprocess only prepares a draft and never starts compute", async () => {
   await waitFor(() =>
     expect(calls.map((call) => call.path)).toEqual(["/api/v1/remote-jobs/done/reprocess"]),
   );
+});
+
+test("a processed recording can be selected on its own, including one from a completed batch", async () => {
+  const calls = setup();
+  await userEvent.click(await screen.findByLabelText("Select done.mp3"));
+  await userEvent.click(screen.getByRole("button", { name: "Prepare selected (1)" }));
+  await waitFor(() =>
+    expect(calls).toEqual([
+      { path: "/api/v1/remote-jobs/done/reprocess", body: null },
+      { path: "/api/v1/remote-jobs/batches", body: { job_ids: ["done-reprocess"] } },
+    ]),
+  );
+  expect(screen.getByText("Processed")).toBeInTheDocument();
 });

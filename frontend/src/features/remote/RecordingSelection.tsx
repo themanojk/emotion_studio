@@ -45,7 +45,11 @@ export function RecordingSelection({
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const items = recordings.data ?? [];
-  const eligible = items.filter((item) => ELIGIBLE.has(item.status) && !item.batch_parent);
+  const eligible = items.filter(
+    (item) =>
+      (ELIGIBLE.has(item.status) && !item.batch_parent) ||
+      (item.status === "completed" && !!item.job_id),
+  );
   const chosen = eligible.filter((item) => selected.has(item.uri));
 
   async function submit(start: boolean) {
@@ -57,14 +61,16 @@ export function RecordingSelection({
       const ids: string[] = [];
       for (const item of chosen) {
         const id =
-          item.job_id ??
-          (
-            await create.mutateAsync({
-              source_uri: item.uri,
-              project_id: projectId,
-              authorized_media: true,
-            })
-          ).id;
+          item.status === "completed" && item.job_id
+            ? (await reprocess.mutateAsync(item.job_id)).id
+            : (item.job_id ??
+              (
+                await create.mutateAsync({
+                  source_uri: item.uri,
+                  project_id: projectId,
+                  authorized_media: true,
+                })
+              ).id);
         ids.push(id);
         count += 1;
         setNotice(`${count} of ${chosen.length} recordings prepared.`);
@@ -91,8 +97,8 @@ export function RecordingSelection({
       <p className="text-sm text-muted-foreground">
         Select multiple recordings from the configured cloud input folder. One GPU pod processes all
         selected recordings, then shuts down. One CPU pod then cuts, transcribes, and uploads all
-        recordings. Setup runs once per stage. Completed recordings are skipped unless you
-        explicitly prepare a reprocess.
+        recordings. Setup runs once per stage. You can also select recordings tagged Processed;
+        preparing them creates a new reprocess draft and preserves their existing results.
       </p>
       {recordings.isPending && <p>Loading recordings…</p>}
       {recordings.error && <p role="alert">{recordings.error.message}</p>}
@@ -117,10 +123,8 @@ export function RecordingSelection({
                 <input
                   type="checkbox"
                   aria-label={`Select ${item.file_name}`}
-                  checked={
-                    selected.has(item.uri) && ELIGIBLE.has(item.status) && !item.batch_parent
-                  }
-                  disabled={busy || !(ELIGIBLE.has(item.status) && !item.batch_parent)}
+                  checked={selected.has(item.uri) && eligible.includes(item)}
+                  disabled={busy || !eligible.includes(item)}
                   onChange={(event) => {
                     const next = new Set(selected);
                     if (event.target.checked) next.add(item.uri);
