@@ -25,7 +25,7 @@ def prepare(value):
     plan = control.OUTPUT / "launch.json"
     if plan.exists():
         return  # Completed preparation survives a coordinator restart.
-    if value.get("resume_uri"):
+    if value.get("resume_uri") and not value.get("evaluation_checkpoints"):
         cli.resume(SimpleNamespace(run=value["resume_uri"]))
         return
     bucket = control.client().bucket(control.BUCKET)
@@ -53,7 +53,7 @@ def prepare(value):
             {
                 "audio": f"clip-{index:06d}.wav",
                 "clip_id": rec["clip_id"],
-                "speaker_id": value["speaker_key"],
+                "speaker_id": rec["speaker"]["speaker_id"],
                 "text": rec["transcript"]["verbatim_text"],
                 "sha256": rec["audio"]["sha256"],
                 "duration_ms": round(rec["audio"]["duration_seconds"] * 1000),
@@ -76,6 +76,7 @@ def prepare(value):
         "revision": REVISION,
         "language": "hi-IN",
         "samples": rows,
+        "shared_model": bool(value.get("shared_model")),
     }
     summary = validate_manifest(manifest, config)
     folder = control.OUTPUT / "training-cache"
@@ -118,6 +119,11 @@ def prepare(value):
         "manifest": manifest,
         "dataset_summary": summary,
         "reference_clip_id": value["reference_uid"],
+        "speaker_references": [
+            {"speaker_id": ref["speaker_key"], "speaker_name": ref["speaker_name"], "clip_id": ref["reference_uid"]}
+            for ref in value.get("speaker_references", [])
+            if not value.get("evaluation_checkpoints") or ref["reference_clip_id"] == value["reference_clip_id"]
+        ],
         "sample_texts": value["sample_texts"],
         "implementation_sha256": cli.implementation_digest(),
         "image": cli.DEFAULT_IMAGE,

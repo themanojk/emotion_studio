@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.orm import Session, defer, selectinload
@@ -58,6 +58,11 @@ SECOND_LISTEN = "second_listen"
 SPOT_CHECK = "spot_check"
 
 
+DeliveryFilter = Literal[
+    "neutral", "speaker_smiling", "speaker_laughing_words", "standalone_laughter", "expressive", "unlabeled"
+]
+
+
 @dataclass(frozen=True)
 class QueueFilter:
     project: str | None = None
@@ -66,6 +71,7 @@ class QueueFilter:
     speaker_id: int | None = None
     source_id: int | None = None
     eligible: bool | None = None
+    delivery: DeliveryFilter | None = None
     text: str | None = None  # words in the reviewed or the machine transcript
 
 
@@ -107,6 +113,14 @@ def _queue_query(tenant: Tenant, f: QueueFilter) -> Select[Clip]:
         q = q.where(Clip.source_id == f.source_id)
     if f.eligible is not None:
         q = q.where(Clip.training_eligible.is_(f.eligible))
+    if f.delivery is not None:
+        spans = select(DeliverySpan.id).where(DeliverySpan.clip_id == Clip.id)
+        if f.delivery == "unlabeled":
+            q = q.where(~spans.exists())
+        elif f.delivery == "expressive":
+            q = q.where(spans.where(DeliverySpan.label != "neutral").exists())
+        else:
+            q = q.where(spans.where(DeliverySpan.label == f.delivery).exists())
     if f.text and f.text.strip():
         like = f"%{f.text.strip()}%"
         q = q.where(or_(Clip.verbatim_text.ilike(like), Clip.draft_text.ilike(like)))

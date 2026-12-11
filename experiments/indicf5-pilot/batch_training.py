@@ -1,6 +1,8 @@
-"""Finite, single-speaker AdamW training with durable recovery and no paid review wait."""
+"""Finite, speaker-labeled shared AdamW training with durable recovery and no paid review wait."""
 
 import random
+import json
+import hashlib
 
 import torch
 
@@ -32,6 +34,50 @@ def checkpoint_due(update, total, every):
     return update % every == 0 or update == total
 
 
+def reference_groups(spec):
+    rows = spec["manifest"]["samples"]
+    by_id = {r["clip_id"]: r for r in rows}
+    selected = spec.get("speaker_references") or [
+        {"speaker_id": by_id[spec["reference_clip_id"]]["speaker_id"], "clip_id": spec["reference_clip_id"]}
+    ]
+    groups = []
+    seen = set()
+    for ref in selected:
+        row = by_id.get(ref["clip_id"])
+        if row is None or row["speaker_id"] != ref["speaker_id"] or ref["speaker_id"] in seen:
+            raise ValueError("Reference speaker does not match its clip")
+        seen.add(ref["speaker_id"])
+        groups.append((row, ref.get("speaker_name", ref["speaker_id"])))
+    if seen != {r["speaker_id"] for r in rows}:
+        raise ValueError("Every speaker requires a matching reference clip")
+    return groups
+
+
+def speaker_samples(model, cloud, phase, groups, checkpoint_digest):
+    samples = []
+    for reference, name in groups:
+        # Names and user IDs never become paths; separate speakers cannot overwrite each other.
+        suffix = hashlib.sha256(reference["speaker_id"].encode()).hexdigest()[:24]
+        sample_phase = phase if len(groups) == 1 else phase + "/speaker-" + suffix
+
+        def publish(path):
+            if path.suffix == ".json":
+                value = json.loads(path.read_text())
+                value["display_label"] = name + " · " + ("Before training" if phase == "before" else "After training")
+                write_json(path, value)
+            cloud.publish(path)
+
+        rows = generate_samples(
+            model, cloud.root, sample_phase, reference["speaker_id"],
+            [dict(reference, requested_style="neutral", matching_reference_available=True)] * len(cloud.spec["sample_texts"]),
+            cloud.spec["sample_texts"], checkpoint_digest, cloud.progress, publish,
+        )
+        for row in rows:
+            row["display_label"] = name + " · " + ("Before training" if phase == "before" else "After training")
+        samples.extend(rows)
+    return samples
+
+
 def run(cloud):
     from trainer import train_step
 
@@ -43,6 +89,7 @@ def run(cloud):
         raise ValueError("Training specification fingerprint mismatch")
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
         raise ValueError("CUDA BF16 support is required")
+    groups = reference_groups(spec)
     cloud.progress("Loading and validating IndicF5 on GPU")
     model = gpu_model()
     cloud.prepare_data()
@@ -51,6 +98,9 @@ def run(cloud):
     parameters = install_adapters(model.cfm)
     metadata = adapter_metadata(binding, summary["speaker_id"])
     metadata.update(training_policy="finite_adamw_v1", training_binding=binding)
+    if len(summary["speaker_ids"]) > 1:
+        metadata["speaker_ids"] = json.dumps(summary["speaker_ids"])
+        metadata["training_scope"] = "shared_multi_speaker"
     optimizer = torch.optim.AdamW(
         parameters.values(),
         lr=config["learning_rate"],
@@ -85,14 +135,6 @@ def run(cloud):
         ):
             raise ValueError("Checkpoint training cursor mismatch")
         finite_optimizer(optimizer, update)
-    reference = next(
-        r
-        for r in spec["manifest"]["samples"]
-        if r["clip_id"] == spec["reference_clip_id"]
-    )
-    references = [
-        dict(reference, requested_style="neutral", matching_reference_available=True)
-    ] * len(spec["sample_texts"])
     result = {
         "status": "running",
         "binding": binding,
@@ -104,16 +146,8 @@ def run(cloud):
         "held_out_evaluation": False,
     }
     if not resume:
-        result["samples"] += generate_samples(
-            model,
-            cloud.root,
-            "before",
-            summary["speaker_id"],
-            references,
-            spec["sample_texts"],
-            spec["manifest"]["revision"],
-            cloud.progress,
-            cloud.publish,
+        result["samples"] += speaker_samples(
+            model, cloud, "before", groups, spec["manifest"]["revision"]
         )
     checkpoint = paths["adapter"] if resume else None
     directory = cloud.root / "checkpoints"
@@ -149,7 +183,7 @@ def run(cloud):
                 }
             )
             cloud.progress(
-                "Training selected voice",
+                "Training shared speaker model" if len(groups) > 1 else "Training selected voice",
                 completed=update,
                 total=summary["total_updates"],
                 epoch=epoch,
@@ -189,17 +223,7 @@ def run(cloud):
             cloud.publish(cloud.root / "result.json")
     if checkpoint is None:
         raise ValueError("Training produced no checkpoint")
-    result["samples"] += generate_samples(
-        model,
-        cloud.root,
-        "after",
-        summary["speaker_id"],
-        references,
-        spec["sample_texts"],
-        digest(checkpoint),
-        cloud.progress,
-        cloud.publish,
-    )
+    result["samples"] += speaker_samples(model, cloud, "after", groups, digest(checkpoint))
     result.update(status="completed", updates=update)
     write_json(cloud.root / "result.json", result)
     cloud.publish(cloud.root / "result.json")

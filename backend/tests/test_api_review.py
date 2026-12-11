@@ -269,3 +269,36 @@ def test_approve_refuses_failed_checks_and_empty_spans(client, ids):
     r = client.put(f"{base}/approve", json=_approval(d), headers=VIEWER)
     assert r.status_code == 403
     assert client.get(base).json()["record"]["review"]["status"] == "draft"
+
+
+def test_delivery_filters_match_spans_without_duplicates(client, ids):
+    # Suggestions alone must not count as saved emotion labels.
+    assert client.get("/api/v1/clips", params={"delivery": "expressive"}).json()["total"] == 0
+    for number, labels in (
+        ("1-1", ["speaker_smiling", "speaker_smiling", "speaker_laughing_words"]),
+        ("1-2", ["neutral", "standalone_laughter"]),
+    ):
+        r = client.put(
+            f"/api/v1/clips/{ids[number]}/spans",
+            json={"revision": 1, "spans": [
+                {"label": label, "start_s": i * 0.5, "end_s": (i + 1) * 0.5}
+                for i, label in enumerate(labels)
+            ]}, headers=MK,
+        )
+        assert r.status_code == 200, r.text
+    for delivery, expected in (
+        ("speaker_smiling", ["1-1"]),
+        ("speaker_laughing_words", ["1-1"]),
+        ("standalone_laughter", ["1-2"]),
+        ("neutral", ["1-2"]),
+        ("expressive", ["1-1", "1-2"]),
+        ("unlabeled", ["1-3"]),
+    ):
+        page = client.get("/api/v1/clips", params={"delivery": delivery}).json()
+        assert page["total"] == len(expected)
+        assert [c["display_number"] for c in page["items"]] == expected
+    page = client.get("/api/v1/clips", params={"delivery": "expressive", "limit": 1, "offset": 1}).json()
+    assert page["total"] == 2 and page["items"][0]["display_number"] == "1-2"
+    assert client.get("/api/v1/clips", params={"delivery": "expressive", "eligible": True}).json()["total"] == 0
+    assert client.get("/api/v1/clips", params={"delivery": "expressive", "tenant": "demo"}).json()["total"] == 0
+    assert client.get("/api/v1/clips", params={"delivery": "invented"}).status_code == 422

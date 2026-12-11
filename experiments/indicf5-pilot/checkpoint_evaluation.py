@@ -1,6 +1,7 @@
 """Matched inference for verified checkpoint selections on local CPU or cloud GPU."""
 
 import hashlib
+import json
 
 from contracts import REVISION
 from model_loader import load_model
@@ -36,9 +37,10 @@ def run(cloud):
             raise ValueError("Checkpoint checksum mismatch")
         with safe_open(path, framework="pt") as handle:
             metadata = handle.metadata()
+        speaker_ids = json.loads(metadata.get("speaker_ids", "[]")) or [metadata.get("speaker_id")]
         if (
             metadata.get("base_revision") != REVISION
-            or metadata.get("speaker_id") != references[0]["speaker_id"]
+            or references[0]["speaker_id"] not in speaker_ids
         ):
             raise ValueError("Checkpoint model or speaker mismatch")
         if restore(path, parameters, metadata) != entry["update"]:
@@ -46,8 +48,6 @@ def run(cloud):
 
         def publish(sample, entry=entry):
             if sample.suffix == ".json":
-                import json
-
                 value = json.loads(sample.read_text())
                 value.update(
                     checkpoint_id=entry["id"],

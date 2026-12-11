@@ -180,3 +180,38 @@ class CliTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AppSharedPreparationTests(unittest.TestCase):
+    def test_preparation_preserves_speaker_ids_and_references_without_launch(self):
+        import app_bridge
+        from unittest.mock import Mock, patch
+        rows = []
+        for i, speaker in enumerate(["one", "two"]):
+            rows.append({"database_clip_id": i + 1, "audio_uri": f"gs://voice-emotion/audio/{i}.wav",
+                         "record": {"clip_id": str(i), "speaker": {"speaker_id": speaker},
+                         "transcript": {"verbatim_text": "Verified text"},
+                         "audio": {"sha256": str(i) * 64, "duration_seconds": 6},
+                         "rights": {"status": "approved"}, "review": {"training_eligible": True}}})
+        bucket = Mock()
+        blob = bucket.blob.return_value
+        blob.generation = 1
+        blob.name = "audio/test.wav"
+        value = {"job_id": "job", "tenant_id": 1, "records": rows,
+                 "shared_model": True, "speaker_key": "shared", "speaker_name": "Shared model",
+                 "reference_uid": "0", "sample_texts": ["a", "b", "c"], "recording_names": ["recording"],
+                 "speaker_references": [
+                    {"speaker_key": speaker, "speaker_name": speaker, "reference_uid": str(i)}
+                    for i, speaker in enumerate(["one", "two"])]}
+        with TemporaryDirectory() as directory, patch.object(app_bridge.control, "OUTPUT", Path(directory)), \
+             patch.object(app_bridge.control, "BUCKET", "voice-emotion"), \
+             patch.object(app_bridge.control, "client") as client, \
+             patch.object(app_bridge.cli, "pack_inputs", return_value=[]), \
+             patch.object(app_bridge.cli, "implementation_digest", return_value="a" * 64), \
+             patch.object(app_bridge.cli, "publish_plan") as publish:
+            client.return_value.bucket.return_value = bucket
+            app_bridge.prepare(value)
+            spec = publish.call_args.args[0]
+            self.assertEqual([r["speaker_id"] for r in spec["manifest"]["samples"]], ["one", "two"])
+            self.assertEqual(spec["dataset_summary"]["speaker_ids"], ["one", "two"])
+            self.assertEqual(len(spec["speaker_references"]), 2)

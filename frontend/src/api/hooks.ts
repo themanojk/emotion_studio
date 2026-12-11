@@ -159,6 +159,9 @@ export function useUsers() {
 export type QueueStatus = NonNullable<
   NonNullable<operations["list_clips_api_v1_clips_get"]["parameters"]["query"]>["status"]
 >;
+export type DeliveryFilter = NonNullable<
+  NonNullable<operations["list_clips_api_v1_clips_get"]["parameters"]["query"]>["delivery"]
+>;
 export type ClipFilter = {
   /** A review status, or "to_review" (draft and needs correction); undefined means every clip. */
   status?: QueueStatus;
@@ -167,6 +170,7 @@ export type ClipFilter = {
   source_id?: number;
   /** only training-ready (true) or only not (false) */
   eligible?: boolean;
+  delivery?: DeliveryFilter;
   /** words in the reviewed or the machine transcript */
   text?: string;
 };

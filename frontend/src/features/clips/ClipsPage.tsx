@@ -2,7 +2,14 @@ import { AudioLinesIcon, SearchIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 
-import { useClips, useSources, useSpeakers, type ClipFilter, type QueueStatus } from "@/api/hooks";
+import {
+  useClips,
+  useSources,
+  useSpeakers,
+  type ClipFilter,
+  type DeliveryFilter,
+  type QueueStatus,
+} from "@/api/hooks";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
@@ -14,7 +21,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { labelName, speakerName } from "@/lib/format";
 
 import { ClipTable } from "./ClipTable";
-import { clipsFilter, clipsParams } from "./params";
+import { clipsFilter, clipsParams, DELIVERY_OPTIONS } from "./params";
 
 const STATUS_OPTIONS: { value: QueueStatus; label: string }[] = [
   { value: "approved", label: "Approved" },
@@ -84,6 +91,24 @@ export function ClipsPage() {
           >
             <NativeSelectOption value="">Any status</NativeSelectOption>
             {STATUS_OPTIONS.map((o) => (
+              <NativeSelectOption key={o.value} value={o.value}>
+                {o.label}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+          <NativeSelect
+            aria-label="Emotion / delivery"
+            title="Matches saved annotation spans, not machine suggestions. A clip can have several labels."
+            value={filter.delivery ?? ""}
+            onChange={(e) =>
+              update({
+                ...filter,
+                delivery: (e.target.value || undefined) as DeliveryFilter | undefined,
+              })
+            }
+          >
+            <NativeSelectOption value="">All emotions / delivery</NativeSelectOption>
+            {DELIVERY_OPTIONS.map((o) => (
               <NativeSelectOption key={o.value} value={o.value}>
                 {o.label}
               </NativeSelectOption>

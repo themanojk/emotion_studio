@@ -40,7 +40,7 @@ class TrainingRecording(BaseModel):
 class TrainingPrepare(BaseModel):
     project_id: int = Field(gt=0)
     source_ids: list[int] = Field(min_length=1, max_length=100)
-    speaker_id: int = Field(gt=0)
+    speaker_id: int | None = Field(default=None, gt=0)
     reference_clip_id: int | None = None
     epochs: int = Field(default=1, ge=1, le=100)
     batch_size: int = Field(default=4, ge=1, le=16)
@@ -56,6 +56,12 @@ class TrainingSample(BaseModel):
     checkpoint_id: str | None = None
 
 
+class TrainingReference(BaseModel):
+    speaker_name: str
+    reference_clip_id: int
+    reference_text: str
+
+
 class TrainingJobOut(BaseModel):
     id: str
     project_id: int
@@ -63,6 +69,7 @@ class TrainingJobOut(BaseModel):
     status: str
     recording_names: list[str]
     speaker_name: str
+    speakers: list[TrainingSpeaker] = Field(default_factory=list)
     clip_count: int
     audio_seconds: float
     epochs: int
@@ -79,6 +86,7 @@ class TrainingJobOut(BaseModel):
     can_resume: bool = False
     reference_clip_id: int | None = None
     reference_text: str | None = None
+    speaker_references: list[TrainingReference] = Field(default_factory=list)
     samples: list[TrainingSample]
     created_at: datetime
 
@@ -89,6 +97,7 @@ class CheckpointOut(BaseModel):
     job_id: str
     update: int
     speaker_name: str
+    speakers: list[TrainingSpeaker] = Field(default_factory=list)
     recording_names: list[str]
     source_ids: list[int]
     clip_count: int
@@ -101,6 +110,7 @@ class CheckpointOut(BaseModel):
 
 
 class EvaluationCreate(BaseModel):
+    speaker_id: int | None = Field(default=None, gt=0)
     checkpoint_ids: list[str] = Field(min_length=1, max_length=8)
     environment: Literal["cloud", "local"]
     texts: list[str] = Field(min_length=1, max_length=3)
@@ -174,7 +184,7 @@ def evaluate(
     actor = auth.user(s, org, x_user)
     owner_or_admin(actor) if body.environment == "cloud" else require_writer(actor)
     return TrainingJobOut.model_validate(
-        svc.job_out(svc.evaluate(s, org, body.checkpoint_ids, body.environment, body.texts))
+        svc.job_out(svc.evaluate(s, org, body.checkpoint_ids, body.environment, body.texts, body.speaker_id))
     )
 
 

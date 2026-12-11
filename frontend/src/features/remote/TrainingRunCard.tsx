@@ -26,6 +26,17 @@ export function TrainingRunCard({
         ),
       )
     : null;
+  const references = job.speaker_references?.length
+    ? job.speaker_references
+    : job.reference_clip_id
+      ? [
+          {
+            speaker_name: job.speaker_name,
+            reference_clip_id: job.reference_clip_id,
+            reference_text: job.reference_text,
+          },
+        ]
+      : [];
   const done = ["completed", "failed", "cancelled", "stopped"].includes(job.status);
   return (
     <Card className="gap-3 p-4">
@@ -36,6 +47,11 @@ export function TrainingRunCard({
         <RemoteStatus status={job.status} label={job.status.replaceAll("_", " ")} />
       </div>
       <p className="text-sm text-muted-foreground">{job.recording_names.join(", ")}</p>
+      {!!job.speakers?.length && (
+        <p className="text-xs text-muted-foreground">
+          {job.speakers.map((voice) => `${voice.name}: ${voice.eligible_clips} clips`).join(" · ")}
+        </p>
+      )}
       <div className="grid grid-cols-3 gap-2 text-sm">
         <span>{job.clip_count} input clips</span>
         <span>{trainingDuration(job.audio_seconds)} audio</span>
@@ -58,20 +74,23 @@ export function TrainingRunCard({
           </p>
         </>
       )}
-      {job.status === "ready" && job.reference_clip_id && (
+      {job.status === "ready" && references.length > 0 && (
         <details className="space-y-2 text-sm">
-          <summary className="cursor-pointer">
-            Check the selected voice reference before starting
-          </summary>
-          <p>{job.reference_text}</p>
-          <audio
-            controls
-            preload="none"
-            aria-label="Training reference"
-            src={`/api/v1/clips/${job.reference_clip_id}/audio?kind=wav`}
-          >
-            <track kind="captions" />
-          </audio>
+          <summary className="cursor-pointer">Check speaker references before starting</summary>
+          {references.map((reference) => (
+            <div key={reference.reference_clip_id} className="space-y-2">
+              <p className="font-medium">{reference.speaker_name}</p>
+              <p>{reference.reference_text}</p>
+              <audio
+                controls
+                preload="none"
+                aria-label={`Training reference: ${reference.speaker_name}`}
+                src={`/api/v1/clips/${reference.reference_clip_id}/audio?kind=wav`}
+              >
+                <track kind="captions" />
+              </audio>
+            </div>
+          ))}
         </details>
       )}
       {job.error && (

@@ -79,21 +79,26 @@ For a new dataset, prepare first and inspect the summary before launching. Do no
 ## Training from the application
 
 Open **Training** directly below **Remote processing** in the sidebar in the main application. Select a project,
-choose a voice, then select one or more recordings. Their eligible reviewed clips and annotations
-are resolved automatically. Unprocessed recordings stay visible with a needs-review label.
+select one or more recordings. All eligible reviewed clips and their annotations are resolved
+into one shared-model training job, preserving each clip's confirmed speaker identity.
+Use the same speaker ID for the same person across recordings; different people need different IDs.
+The application selects one eligible reference clip per speaker and generates three matched
+before/after samples for each. Speaker IDs preserve provenance; IndicF5 generation uses the
+speaker's reference audio and transcript, not an ID-only voice selector. This path trains voice
+adaptation; delivery tags are not learned as explicit emotion controls. Unprocessed recordings stay visible with a needs-review label.
 Previously trained recordings remain selectable; preparing a new run preserves earlier results.
 Filter recordings using All, Needs review (amber), Ready for training (blue), or Training done (green).
-Each filter shows its total. Select all eligible includes the chosen voice across every page of the
+Each filter shows its total. Select all eligible includes every eligible speaker across every page of the
 current filter, up to 100 recordings per run; Clear selection resets it. Recordings, training runs,
 and checkpoints have separate pagination and totals.
 
 1. Set passes and three comparison texts under training settings. The default is one pass.
 2. Click **Prepare selected for training**. This validates files and stages verified bundles in
    private Cloud Storage without allocating compute. Storage traffic can incur normal storage fees.
-3. Review the prepared job, selected clip count and reference audio/transcript.
+3. Review the prepared job, selected clip counts per speaker and every reference audio/transcript.
 4. Click **Start paid training** on its card. Progress and elapsed time update in the same page.
 5. Saved, verified checkpoints appear in **Checkpoint library**, including voice, source recordings,
-   input duration, training counter and storage path. Select matching-voice checkpoints, enter test
+   input duration, training counter and storage path. Select checkpoints with a common reference speaker, choose that reference voice, enter test
    text, and explicitly choose **Cloud GPU · paid** or **This computer · CPU**.
 6. A stopped/failed new run with verified checkpoints offers **Prepare checkpoint resume**. Review the recovered
    job and explicitly start it. No paid retry is automatic. Stop preserves verified cloud checkpoints.
@@ -101,7 +106,9 @@ and checkpoints have separate pagination and totals.
 The catalog endpoint is `GET /api/v1/training/checkpoints?project_id=<project-id>`; recordings and
 jobs use `/api/v1/training/recordings` and `/api/v1/training/jobs` with the same project parameter.
 `POST /api/v1/training/evaluations` accepts checkpoint IDs, `environment` (`local` or `cloud`), and
-one to three texts. Checkpoints contain adapters, not a standalone replacement for the base model.
+one to three texts. For shared-model checkpoints, also choose `speaker_id` as the reference voice
+for the comparison; it must be present in every selected checkpoint. The checkpoint catalog lists
+its included speakers, clip counts and durations. Checkpoints contain adapters, not a standalone replacement for the base model.
 Input counts describe the selected dataset, not the number of clips already visited at a checkpoint.
 
 Run the host coordinator alongside the API using `make training-worker`. Apply database migrations

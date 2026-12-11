@@ -1204,6 +1204,8 @@ export interface components {
       update: number;
       /** Speaker Name */
       speaker_name: string;
+      /** Speakers */
+      speakers?: components["schemas"]["TrainingSpeaker"][];
       /** Recording Names */
       recording_names: string[];
       /** Source Ids */
@@ -1493,6 +1495,8 @@ export interface components {
     };
     /** EvaluationCreate */
     EvaluationCreate: {
+      /** Speaker Id */
+      speaker_id?: number | null;
       /** Checkpoint Ids */
       checkpoint_ids: string[];
       /**
@@ -2758,6 +2762,8 @@ export interface components {
       recording_names: string[];
       /** Speaker Name */
       speaker_name: string;
+      /** Speakers */
+      speakers?: components["schemas"]["TrainingSpeaker"][];
       /** Clip Count */
       clip_count: number;
       /** Audio Seconds */
@@ -2796,6 +2802,8 @@ export interface components {
       reference_clip_id?: number | null;
       /** Reference Text */
       reference_text?: string | null;
+      /** Speaker References */
+      speaker_references?: components["schemas"]["TrainingReference"][];
       /** Samples */
       samples: components["schemas"]["TrainingSample"][];
       /**
@@ -2811,7 +2819,7 @@ export interface components {
       /** Source Ids */
       source_ids: number[];
       /** Speaker Id */
-      speaker_id: number;
+      speaker_id?: number | null;
       /** Reference Clip Id */
       reference_clip_id?: number | null;
       /**
@@ -2850,6 +2858,15 @@ export interface components {
       status: string;
       /** Trained Jobs */
       trained_jobs: string[];
+    };
+    /** TrainingReference */
+    TrainingReference: {
+      /** Speaker Name */
+      speaker_name: string;
+      /** Reference Clip Id */
+      reference_clip_id: number;
+      /** Reference Text */
+      reference_text: string;
     };
     /** TrainingSample */
     TrainingSample: {
@@ -3186,6 +3203,16 @@ export interface operations {
         has_suggestion?: boolean | null;
         speaker_id?: number | null;
         source_id?: number | null;
+        delivery?:
+          | (
+              | "neutral"
+              | "speaker_smiling"
+              | "speaker_laughing_words"
+              | "standalone_laughter"
+              | "expressive"
+              | "unlabeled"
+            )
+          | null;
         /** @description only training-ready (true) or not (false) */
         eligible?: boolean | null;
         /** @description words in the transcript */

@@ -19,11 +19,17 @@ from test_original_training import SmallFlowModel
 
 class BatchTests(unittest.TestCase):
     def test_interrupted_resume_matches_uninterrupted_final_weights(self):
+        self.assert_recovery(False)
+
+    def test_shared_model_resume_keeps_both_speakers_and_exact_weights(self):
+        self.assert_recovery(True)
+
+    def assert_recovery(self, shared):
         rows = [
             {
                 "audio": f"clip-{i:06d}.wav",
                 "clip_id": str(i),
-                "speaker_id": "voice",
+                "speaker_id": "voice-two" if shared and i % 2 else "voice",
                 "split": "train",
                 "sha256": hashlib.sha256(str(i).encode()).hexdigest(),
                 "text": "synthetic",
@@ -49,6 +55,12 @@ class BatchTests(unittest.TestCase):
             "sample_texts": ["a", "b", "c"],
             "implementation_sha256": "a" * 64,
         }
+        if shared:
+            spec["manifest"]["shared_model"] = True
+            spec["speaker_references"] = [
+                {"speaker_id": "voice", "clip_id": "0", "speaker_name": "First"},
+                {"speaker_id": "voice-two", "clip_id": "1", "speaker_name": "Second"},
+            ]
         spec["binding"] = training_binding(spec)
         receipts = []
 
@@ -100,6 +112,12 @@ class BatchTests(unittest.TestCase):
             root = Path(folder)
             first = cloud(root / "full", dict(spec))
             batch_training.run(first)
+            from safetensors import safe_open
+            with safe_open(first.root / "checkpoints/update-00000008.safetensors", framework="pt") as handle:
+                if shared:
+                    self.assertEqual(json.loads(handle.metadata()["speaker_ids"]), ["voice", "voice-two"])
+                else:
+                    self.assertEqual(handle.metadata()["speaker_id"], "voice")
             interrupted = cloud(root / "interrupted", {**spec, "test_interrupt": True})
             with self.assertRaisesRegex(RuntimeError, "synthetic preemption"):
                 batch_training.run(interrupted)
@@ -135,6 +153,17 @@ class BatchTests(unittest.TestCase):
             self.assertEqual(final["updates"], 8)
             self.assertEqual(final["status"], "completed")
             self.assertEqual([r["update"] for r in final["checkpoints"]], [6, 8])
+
+    def test_shared_reference_validation_rejects_missing_or_wrong_speaker(self):
+        spec = {"manifest": {"samples": [
+            {"clip_id": "a", "speaker_id": "one"},
+            {"clip_id": "b", "speaker_id": "two"},
+        ]}, "reference_clip_id": "a"}
+        with self.assertRaisesRegex(ValueError, "Every speaker"):
+            batch_training.reference_groups(spec)
+        spec["speaker_references"] = [{"speaker_id": "two", "clip_id": "a"}]
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            batch_training.reference_groups(spec)
 
     def test_incompatible_fingerprint_fails_before_model_load(self):
         from contracts import REVISION

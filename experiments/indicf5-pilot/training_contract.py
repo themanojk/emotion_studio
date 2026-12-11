@@ -1,4 +1,4 @@
-"""Validated, reproducible settings for a single-speaker training job."""
+"""Validated, reproducible settings for a speaker-labeled training job."""
 
 import hashlib
 import json
@@ -73,8 +73,9 @@ def validate_manifest(manifest, config):
         raise ValueError("Dataset targets a different base model")
     rows = manifest["samples"]
     groups = group_samples(rows, train_all=True)
-    if len(groups) != 1:
-        raise ValueError("Prepare one explicitly selected speaker per training job")
+    if len(groups) != 1 and not manifest.get("shared_model"):
+        raise ValueError("Multiple speakers require explicit shared-model training")
+    speakers = sorted({r["speaker_id"] for r in rows})
     ids = [r["clip_id"] for r in rows]
     if len(ids) != len(set(ids)):
         raise ValueError("Duplicate clip identity")
@@ -83,7 +84,8 @@ def validate_manifest(manifest, config):
     return {
         "clips": len(rows),
         "audio_seconds": duration,
-        "speaker_id": rows[0]["speaker_id"],
+        "speaker_id": speakers[0] if len(speakers) == 1 else "shared-" + fingerprint(speakers)[:24],
+        "speaker_ids": speakers,
         "updates_per_epoch": math.ceil(len(rows) / config["batch_size"]),
         "total_updates": math.ceil(len(rows) / config["batch_size"]) * config["epochs"],
         "estimated_audio_bytes": expected_bytes,
@@ -103,6 +105,7 @@ def training_binding(spec):
     return fingerprint(
         {
             "schema": SCHEMA,
+            **({"shared_model": True} if spec["manifest"].get("shared_model") else {}),
             "revision": REVISION,
             "image": spec.get("image"),
             "rows": rows,

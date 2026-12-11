@@ -62,27 +62,18 @@ export function TrainingPanel() {
     jobs = useTrainingJobs(projectId),
     prepare = usePrepareTraining();
   const [selected, setSelected] = useState<number[]>([]),
-    [speaker, setSpeaker] = useState(0),
     [epochs, setEpochs] = useState(1),
     [texts, setTexts] = useState(initialTexts);
-  const voices = [
-    ...new Map(
-      (catalog.data ?? []).flatMap((r) => r.speakers.map((v) => [v.id, v] as const)),
-    ).values(),
-  ];
-  const speakerId = speaker;
   const matches = (status: string, value: string) =>
     value === "all" || status === value || (value === "ready" && status === "partly_trained");
   const recordings = (catalog.data ?? []).filter((record) => matches(record.status, filter));
   const page = Math.min(recordingPage, Math.max(1, Math.ceil(recordings.length / 10)));
   const runs = jobs.data ?? [];
   const currentRunPage = Math.min(runPage, Math.max(1, Math.ceil(runs.length / 6)));
-  const eligible = recordings
-    .filter((r) => r.speakers.some((v) => v.id === speakerId && v.eligible_clips > 0))
-    .map((r) => r.id);
+  const eligible = recordings.filter((r) => r.id > 0 && r.eligible_clips > 0).map((r) => r.id);
   const selectedVoices = (catalog.data ?? [])
     .filter((record) => selected.includes(record.id))
-    .flatMap((record) => record.speakers.filter((voice) => voice.id === speakerId));
+    .flatMap((record) => record.speakers);
   const selectedClips = selectedVoices.reduce((total, voice) => total + voice.eligible_clips, 0);
   const selectedSeconds = selectedVoices.reduce(
     (total, voice) => total + voice.eligible_audio_seconds,
@@ -102,29 +93,11 @@ export function TrainingPanel() {
             setRecordingPage(1);
             setRunPage(1);
             setSelected([]);
-            setSpeaker(0);
           }}
         >
           {config.data?.projects.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
-            </option>
-          ))}
-        </select>
-        <Label htmlFor="training-speaker">Voice to train</Label>
-        <select
-          id="training-speaker"
-          className="rounded-md border bg-background px-3 py-2"
-          value={speakerId}
-          onChange={(e) => {
-            setSpeaker(Number(e.target.value));
-            setSelected([]);
-          }}
-        >
-          <option value={0}>Choose a voice</option>
-          {voices.map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.name}
             </option>
           ))}
         </select>
@@ -134,7 +107,9 @@ export function TrainingPanel() {
           <h2 className="text-xl font-semibold">Select training recordings</h2>
           <p className="text-sm text-muted-foreground">
             Choose multiple source recordings. Their eligible clips, annotations and storage paths
-            are resolved automatically. Trained recordings remain selectable for another run.
+            are resolved automatically. All eligible speakers train together in one shared model.
+            The same person must keep the same speaker ID across recordings. Trained recordings
+            remain selectable for another run.
           </p>
           <div
             className="flex flex-wrap gap-2"
@@ -192,9 +167,6 @@ export function TrainingPanel() {
               <p className="text-sm text-muted-foreground">No recordings in this category.</p>
             )}
             {recordings.slice((page - 1) * 10, page * 10).map((record) => {
-              const voice = record.speakers.find((v) => v.id === speakerId);
-              const count = voice?.eligible_clips ?? 0;
-              const seconds = voice?.eligible_audio_seconds ?? 0;
               const recordingSeconds = record.speakers.reduce(
                 (total, item) => total + item.eligible_audio_seconds,
                 0,
@@ -210,7 +182,11 @@ export function TrainingPanel() {
                     type="checkbox"
                     className="mt-1"
                     checked={selected.includes(record.id)}
-                    disabled={!count || (!selected.includes(record.id) && selected.length >= 100)}
+                    disabled={
+                      !recordingClips ||
+                      record.id <= 0 ||
+                      (!selected.includes(record.id) && selected.length >= 100)
+                    }
                     onChange={(e) =>
                       setSelected(
                         e.target.checked
@@ -228,11 +204,9 @@ export function TrainingPanel() {
                       voices
                     </span>
                     <span className="block text-xs text-muted-foreground">
-                      {!speakerId
-                        ? "Choose a voice to see what will be included in training."
-                        : count
-                          ? `${count} clips · ${trainingDuration(seconds)} for ${voice?.name}`
-                          : "No eligible clips assigned to the selected voice."}
+                      {record.speakers
+                        .map((voice) => `${voice.name} · ${voice.eligible_clips} clips`)
+                        .join("; ") || "No eligible reviewed clips yet."}
                     </span>
                     <span
                       className={`ml-2 inline-block rounded-full border px-2 py-0.5 text-xs font-medium ${recordingStatuses[record.status]?.color ?? "bg-muted text-muted-foreground"}`}
@@ -261,9 +235,13 @@ export function TrainingPanel() {
               {selected.length} recordings · {selectedClips} eligible clips ·{" "}
               {trainingDuration(selectedSeconds)} eligible training audio
             </strong>
-            Duration counts only eligible clips for the selected voice, once per clip. Preparation
+            Duration counts eligible clips across all included speakers, once per clip. Preparation
             validates and stages data without allocating a GPU. A separate Start paid training
             button appears when ready.
+          </p>
+          <p className="text-sm text-muted-foreground">
+            {new Set(selectedVoices.map((voice) => voice.id)).size} speakers in one shared model.
+            Samples use a matching reference clip for each speaker.
           </p>
           <details>
             <summary className="cursor-pointer text-sm font-medium">
@@ -295,15 +273,12 @@ export function TrainingPanel() {
             </div>
           </details>
           <Button
-            disabled={
-              !selected.length || !speakerId || prepare.isPending || texts.some((t) => !t.trim())
-            }
+            disabled={!selected.length || prepare.isPending || texts.some((t) => !t.trim())}
             onClick={() =>
               prepare.mutate(
                 {
                   project_id: projectId,
                   source_ids: selected,
-                  speaker_id: speakerId,
                   epochs,
                   batch_size: 4,
                   checkpoint_every: 100,

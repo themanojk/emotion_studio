@@ -90,6 +90,7 @@ def list_clips(
     has_suggestion: bool | None = None,
     speaker_id: int | None = None,
     source_id: int | None = None,
+    delivery: svc.DeliveryFilter | None = None,
     eligible: Annotated[bool | None, Query(description="only training-ready (true) or not (false)")] = None,
     text: Annotated[str | None, Query(max_length=200, description="words in the transcript")] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
@@ -103,6 +104,7 @@ def list_clips(
         speaker_id=speaker_id,
         source_id=source_id,
         eligible=eligible,
+        delivery=delivery,
         text=text,
     )
     total, clips = svc.queue_page(s, auth.tenant(s, tenant), f, offset, limit)

@@ -17,10 +17,23 @@ export function CheckpointPanel({ projectId }: { projectId: number }) {
     evaluate = useEvaluateCheckpoints();
   const [selected, setSelected] = useState<string[]>([]),
     [environment, setEnvironment] = useState<"cloud" | "local">("cloud"),
-    [text, setText] = useState("");
+    [text, setText] = useState(""),
+    [referenceSpeaker, setReferenceSpeaker] = useState(0);
   const available =
     environment === "local" ? caps.data?.local_available : caps.data?.cloud_available;
   const entries = catalog.data ?? [];
+  const selectedEntries = entries.filter((entry) => selected.includes(entry.id));
+  const referenceChoices = (
+    selectedEntries.find((entry) => (entry.speakers?.length ?? 0) > 0)?.speakers ?? []
+  ).filter((voice) =>
+    selectedEntries.every((entry) =>
+      entry.speakers?.length
+        ? entry.speakers.some((item) => item.id === voice.id)
+        : entry.speaker_name === voice.name,
+    ),
+  );
+  const needsReference = selectedEntries.some((entry) => (entry.speakers?.length ?? 0) > 1);
+  const chosenReference = referenceChoices.find((voice) => voice.id === referenceSpeaker);
   const page = Math.min(requestedPage, Math.max(1, Math.ceil(entries.length / 12)));
   return (
     <section className="space-y-4" aria-labelledby="checkpoint-title">
@@ -28,8 +41,9 @@ export function CheckpointPanel({ projectId }: { projectId: number }) {
         Checkpoint library ({entries.length})
       </h2>
       <p className="text-sm text-muted-foreground">
-        Select up to eight checkpoints of the same voice to compare with identical text and
-        reference audio. Testing generates speech; it does not train again.
+        Select up to eight checkpoints with a shared reference speaker to compare with identical
+        text and reference audio. Shared-model checkpoints contain multiple voices. Testing
+        generates speech; it does not train again.
       </p>
       {catalog.error && <p role="alert">{catalog.error.message}</p>}
       {catalog.isPending && <p role="status">Loading checkpoints…</p>}
@@ -63,6 +77,14 @@ export function CheckpointPanel({ projectId }: { projectId: number }) {
             <details className="text-xs">
               <summary className="cursor-pointer">Checkpoint contents and storage</summary>
               <p className="break-all pt-2">{c.adapter_uri}</p>
+              {!!c.speakers?.length && (
+                <p>
+                  Speakers:{" "}
+                  {c.speakers
+                    .map((voice) => `${voice.name} (${voice.eligible_clips} clips)`)
+                    .join(", ")}
+                </p>
+              )}
               <p>
                 Adapter weights require the pinned base model. Input counts describe the selected
                 dataset; the saved counter shows training progress.
@@ -85,9 +107,35 @@ export function CheckpointPanel({ projectId }: { projectId: number }) {
         className="space-y-3 rounded-lg border p-4"
         onSubmit={(e) => {
           e.preventDefault();
-          evaluate.mutate({ checkpoint_ids: selected, environment, texts: [text] });
+          evaluate.mutate({
+            checkpoint_ids: selected,
+            environment,
+            texts: [text],
+            ...(chosenReference ? { speaker_id: chosenReference.id } : {}),
+          });
         }}
       >
+        {needsReference && (
+          <div className="space-y-2">
+            <Label htmlFor="checkpoint-speaker">Reference voice for this test</Label>
+            <select
+              id="checkpoint-speaker"
+              value={chosenReference?.id ?? 0}
+              onChange={(event) => setReferenceSpeaker(Number(event.target.value))}
+              className="rounded-md border bg-background px-3 py-2"
+            >
+              <option value={0}>Choose a reference voice</option>
+              {referenceChoices.map((voice) => (
+                <option key={voice.id} value={voice.id}>
+                  {voice.name}
+                </option>
+              ))}
+            </select>
+            {!referenceChoices.length && (
+              <p role="status">These checkpoints do not share a reference speaker.</p>
+            )}
+          </div>
+        )}
         <Label htmlFor="checkpoint-text">Text for every selected checkpoint</Label>
         <textarea
           id="checkpoint-text"
@@ -108,7 +156,15 @@ export function CheckpointPanel({ projectId }: { projectId: number }) {
             <option value="cloud">Cloud GPU · paid</option>
             <option value="local">This computer · CPU</option>
           </select>
-          <Button disabled={!available || !selected.length || !text.trim() || evaluate.isPending}>
+          <Button
+            disabled={
+              !available ||
+              !selected.length ||
+              !text.trim() ||
+              (needsReference && !chosenReference) ||
+              evaluate.isPending
+            }
+          >
             {evaluate.isPending
               ? "Queuing…"
               : environment === "cloud"

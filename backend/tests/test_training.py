@@ -439,3 +439,73 @@ def test_only_owners_and_admins_can_start_paid_training_or_evaluation(client, ur
         },
     )
     assert response.status_code == 403
+
+
+def test_shared_training_keeps_speakers_across_recordings(client, url):
+    body, clips = seed_data(url)
+    body.pop("speaker_id")
+    with session_scope(url) as s:
+        voice = Speaker(project_id=body["project_id"], key="voice-two", name="Second voice")
+        s.add(voice)
+        s.flush()
+        s.get(Clip, clips[1]).speaker_id = voice.id
+    response = client.post("/api/v1/training/jobs", json=body)
+    assert response.status_code == 201, response.text
+    result = response.json()
+    assert result["clip_count"] == 2
+    assert len(result["speakers"]) == 2
+    with session_scope(url) as s:
+        job = s.get(VoiceTrainingJob, result["id"])
+        assert job.spec["shared_model"] is True
+        assert {r["record"]["speaker"]["speaker_id"] for r in job.spec["records"]} == {
+            "voice-test",
+            "voice-two",
+        }
+        assert len(job.spec["speaker_references"]) == 2
+        assert job.state == {}  # preparation has not started paid compute
+        job.status = "completed"
+        assert all(r["status"] == "trained" for r in svc.catalog(s, get_tenant(s), body["project_id"]))
+
+
+def test_shared_training_rejects_unconfirmed_speaker(client, url):
+    body, clips = seed_data(url)
+    body.pop("speaker_id")
+    with session_scope(url) as s:
+        s.get(Clip, clips[1]).speaker_status = "unreviewed"
+    response = client.post("/api/v1/training/jobs", json=body)
+    assert response.status_code == 422
+    assert "confirmed speaker" in response.text
+
+
+def test_shared_checkpoint_evaluation_uses_chosen_reference(url, monkeypatch):
+    body, clips = seed_data(url)
+    body.pop("speaker_id")
+    monkeypatch.setattr(svc, "capabilities", lambda: {"cloud_available": True})
+    with session_scope(url) as s:
+        tenant = get_tenant(s)
+        other = Speaker(project_id=body["project_id"], key="voice-other", name="Other")
+        s.add(other)
+        s.flush()
+        s.get(Clip, clips[1]).speaker_id = other.id
+        job = svc.prepare(s, tenant, body)
+        job.status = "completed"
+        job.state = {"output_uri": "gs://voice-emotion/GPU_POC/test"}
+        checkpoint = VoiceCheckpoint(
+            id=uuid.uuid4().hex,
+            job_id=job.id,
+            update=1,
+            adapter_uri="gs://voice-emotion/GPU_POC/test/checkpoints/update-00000001.safetensors",
+            adapter_sha256="a" * 64,
+            receipt={"verified": True},
+        )
+        s.add(checkpoint)
+        s.flush()
+        with pytest.raises(UserError, match="Choose a reference speaker"):
+            svc.evaluate(s, tenant, [checkpoint.id], "cloud", ["Test"])
+        with pytest.raises(UserError, match="present in every"):
+            svc.evaluate(s, tenant, [checkpoint.id], "cloud", ["Test"], 9999)
+        test = svc.evaluate(s, tenant, [checkpoint.id], "cloud", ["Test"], other.id)
+        assert test.spec["reference_clip_id"] == clips[1]
+        assert test.spec["speaker_key"] == "voice-other"
+        assert test.spec["speaker_name"] == "Other"
+        assert test.state == {}

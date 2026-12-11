@@ -1,8 +1,11 @@
+import { CopyIcon } from "lucide-react";
+import { toast } from "sonner";
 import { Link } from "react-router";
 
 import { clipAudioUrl } from "@/api/client";
 import type { useClips } from "@/api/hooks";
 import { EligibleBadge } from "@/components/EligibleBadge";
+import { Button } from "@/components/ui/button";
 import { PlayButton } from "@/components/PlayButton";
 import { ReviewStatusBadge } from "@/components/ReviewStatusBadge";
 import {
@@ -50,12 +53,36 @@ export function ClipTable({
                 <PlayButton src={clipAudioUrl(c.id, "wav")} label={`clip ${c.display_number}`} />
               </TableCell>
               <TableCell className="font-semibold">
-                <Link
-                  className="rounded-sm text-primary after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                  to={`/review/${c.id}?status=all`}
-                >
-                  {c.display_number}
-                </Link>
+                <span className="flex items-center gap-2">
+                  <Link
+                    className="rounded-sm text-primary after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    to={`/review/${c.id}?status=all`}
+                  >
+                    {c.display_number}
+                  </Link>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className="relative z-10 size-8 shrink-0"
+                    aria-label={`Copy review link for clip ${c.display_number}`}
+                    title="Copy clip review link"
+                    onClick={async (event) => {
+                      event.stopPropagation();
+                      const url = new URL(`/review/${c.id}?status=all`, window.location.origin)
+                        .href;
+                      try {
+                        await navigator.clipboard.writeText(url);
+                        toast.success("Clip review link copied");
+                      } catch {
+                        toast.error("Could not copy the link", {
+                          description: "Open the clip and copy its address from the browser.",
+                        });
+                      }
+                    }}
+                  >
+                    <CopyIcon aria-hidden />
+                  </Button>
+                </span>
               </TableCell>
               {showRecording && (
                 <TableCell className="text-muted-foreground">

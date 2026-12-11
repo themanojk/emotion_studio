@@ -7,7 +7,7 @@ export function TrainingPage() {
       <PageHeader
         id="training-title"
         title="Training"
-        description="Select reviewed recordings, train a voice, and compare saved checkpoints locally or in the cloud."
+        description="Select reviewed recordings, train one shared model across speakers, and compare saved checkpoints locally or in the cloud."
       />
       <TrainingPanel />
     </section>

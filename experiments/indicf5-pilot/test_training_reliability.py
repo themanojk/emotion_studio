@@ -121,6 +121,17 @@ class ReliabilityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_manifest(spec()["manifest"], {**CONFIG, "batch_size": True})
 
+    def test_shared_model_keeps_distinct_speakers_and_binds_scope(self):
+        value = spec([row(), row(1)])
+        value["manifest"]["samples"][1]["speaker_id"] = "other"
+        value["manifest"]["shared_model"] = True
+        summary = validate_manifest(value["manifest"], CONFIG)
+        self.assertEqual(summary["speaker_ids"], ["one", "other"])
+        self.assertEqual(summary["clips"], 2)
+        binding = training_binding(value)
+        value["manifest"]["samples"][1]["speaker_id"] = "one"
+        self.assertNotEqual(training_binding(value), binding)
+
     def test_resume_binding_rejects_changed_data_optimizer_and_code(self):
         original = spec()
         binding = training_binding(original)
