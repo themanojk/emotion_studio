@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import select
 
 from emotion_clips.api import auth
-from emotion_clips.db import Clip, Moment, Speaker, session_scope
+from emotion_clips.db import Clip, Moment, Run, Speaker, session_scope
 from test_api_review import MK, VIEWER
 from test_moments import api  # noqa: F401  (fixture)
 from test_package import built
@@ -24,7 +24,8 @@ def ids(api, url, tmp_path):  # noqa: F811
             "source": clip.source_id,
             "moment": s.scalar(select(Moment.id)),
             "speaker": s.scalar(select(Speaker.id)),
-            "export": None,
+            "run": s.scalar(select(Run.id)),
+            "url": url,
         }
 
 
@@ -63,6 +64,8 @@ def writes(i):
         ("post", f"/api/v1/speakers/{sp}/merge", {"into_id": sp}),
         ("post", "/api/v1/exports", {"scope": "all"}),
         ("put", "/api/v1/project-settings", {"auto_approve": True}),
+        ("post", f"/api/v1/runs/{i['run']}/cancel", None),
+        ("post", f"/api/v1/runs/{i['run']}/retry", None),
         ("post", "/api/v1/sources/youtube", {"url": "dQw4w9WgXcQ", "permission": True, "evidence_ref": "x"}),
     ]
 
@@ -90,6 +93,8 @@ def test_another_team_never_reaches_this_teams_things(api, ids):  # noqa: F811
     """Ids of team "littra", asked for from team "demo": not found, for reads and changes."""
     demo = {"X-User-Handle": "demo-owner"}
     c, src, m = ids["clip"], ids["source"], ids["moment"]
+    with session_scope(ids["url"]) as s:  # a job of this team, from the app
+        s.get(Run, ids["run"]).source_id = src
     reads = [
         f"/api/v1/clips/{c}",
         f"/api/v1/clips/{c}/audio?kind=wav",

@@ -183,9 +183,9 @@ export function MomentsPage() {
         </p>
       )}
       {running ? (
-        <JobStatus run={running} />
+        <JobStatus run={running} sourceId={sourceId} />
       ) : (
-        lastRun?.status === "failed" && <JobStatus run={lastRun} />
+        lastRun?.status === "failed" && <JobStatus run={lastRun} sourceId={sourceId} />
       )}
       {lastRun?.kind === "split" && lastRun.status === "done" && !running && (
         <p className="text-sm">

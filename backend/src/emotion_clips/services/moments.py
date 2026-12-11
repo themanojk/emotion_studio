@@ -69,11 +69,16 @@ class NothingToBuildError(UserError):
     pass
 
 
+class JobCancelledError(Exception):
+    """Raised inside a job when a person cancelled it; the job stops quietly."""
+
+
 class QueueUnavailableError(UserError):
     pass
 
 
-Enqueue = Callable[[str, int], None]
+# sends a run to the worker; returns the queue's id for the message (None: not trackable)
+Enqueue = Callable[[str, int], "str | None"]
 
 
 def _now() -> datetime:
@@ -285,7 +290,7 @@ def _queue(s: Session, src: Source, kind: str, params: dict[str, Any], enqueue: 
     s.flush()
     s.commit()  # the worker must be able to read the source/run before Redis delivers it
     try:
-        enqueue(kind, run.id)
+        sent = enqueue(kind, run.id)
     except Exception as e:
         logger.exception("Could not queue %s run %s", kind, run.id)
         finish_run(run, f"queue unavailable: {e}")
@@ -293,6 +298,8 @@ def _queue(s: Session, src: Source, kind: str, params: dict[str, Any], enqueue: 
         raise QueueUnavailableError(
             "the job queue is not reachable: start Redis with `docker compose up -d redis`"
         ) from e
+    if sent:  # lets the worker notice a message that never arrives (see services/jobs.py)
+        run.params = {**run.params, "message": sent, "sends": 1}
     logger.info("Queued %s run %s for %s", kind, run.id, src.file_name)
     return run
 
@@ -368,8 +375,11 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
         run = s.get(Run, run_id)
         if run is None or run.kind != kind:
             raise LookupError(f"no {kind} run {run_id}")
-        run.status = RUNNING
-        run.progress = {"step": "starting", "pct": 0}
+        # cancelled before the worker got to it: the job stops at its first step
+        cancelled: list[str] = [] if run.status in (QUEUED, RUNNING) else [run.error or "cancelled"]
+        if not cancelled:
+            run.status = RUNNING
+            run.progress = {"step": "starting", "pct": 0}
         src = s.get(Source, run.source_id)
         assert src is not None
         s.expunge_all()
@@ -399,14 +409,20 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
             r = s2.get(Run, run_id)
             if r is not None and r.status == RUNNING:
                 r.progress = {**shown, "at": _now().isoformat()}
+            elif r is not None and not cancelled:  # someone pressed Cancel (see jobs.cancel)
+                cancelled.append(r.error or "cancelled")
 
     def report(step: str, pct: int | None = None, force: bool = False) -> None:
+        if cancelled:  # stop at the next step; the work done so far is kept
+            raise JobCancelledError(cancelled[0])
         log_step(step, pct)
         shown.update(step=step, pct=pct)
         if not force and time.monotonic() - last[0] < 1.0:
             return
         last[0] = time.monotonic()
         stamp()
+        if cancelled:
+            raise JobCancelledError(cancelled[0])
 
     def heartbeat() -> None:  # proves the job is alive, even inside one long step
         while not stop.wait(HEARTBEAT_S):
@@ -415,7 +431,8 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
             except Exception:  # a missed beat is not worth failing the job over
                 logger.debug("heartbeat of run %s failed", run_id, exc_info=True)
 
-    stamp()
+    if not cancelled:
+        stamp()
     beating = threading.Thread(target=heartbeat, name=f"run-{run_id}-heartbeat", daemon=True)
     beating.start()
     try:
@@ -425,12 +442,17 @@ def _job(run_id: int, kind: str) -> Iterator[tuple[Run, Source, Callable[[str, i
 
         require_source_permission(src)
         yield run, src, reporter
+    except JobCancelledError as e:
+        logger.info("%s run %s %s after %.0f s", kind, run_id, e, time.perf_counter() - t0)
+        stop.set()
+        reset_context(ctx)
+        return
     except Exception as e:
         logger.exception("%s run %s failed after %.0f s", kind, run_id, time.perf_counter() - t0)
         stop.set()
         with session_scope() as s2:
             r = s2.get(Run, run_id)
-            if r is not None:
+            if r is not None and r.status == RUNNING:  # a cancelled run keeps its own reason
                 finish_run(r, str(e)[:2000])
         reset_context(ctx)
         raise

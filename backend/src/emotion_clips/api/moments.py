@@ -23,10 +23,10 @@ UserHandle = Annotated[str | None, Header(alias="X-User-Handle")]
 def get_enqueue() -> svc.Enqueue:
     """Sends a queued run to the worker (tests replace this)."""
 
-    def send(kind: str, run_id: int) -> None:
+    def send(kind: str, run_id: int) -> str | None:
         from ..worker.tasks import enqueue
 
-        enqueue(kind, run_id)
+        return enqueue(kind, run_id)
 
     return send
 
@@ -114,6 +114,26 @@ def moment_audio(moment_id: int, s: SessionDep, tenant: str | None = None) -> Re
     if get_settings().media_storage == "gcs":
         return RedirectResponse(svc.snippet_playback(s, m), headers={"Cache-Control": "no-store"})
     return Response(svc.snippet_wav(s, m), media_type="audio/wav", headers={"Cache-Control": "max-age=3600"})
+
+
+@router.post("/runs/{run_id}/cancel", response_model=RunOut)
+def cancel_run(run_id: int, s: SessionDep, x_user: UserHandle = None, tenant: str | None = None) -> RunOut:
+    """Stop a queued or running job (a running one stops at its next step; saved work stays)."""
+    from ..services.jobs import cancel
+
+    t = auth.tenant(s, tenant)
+    return run_out(cancel(s, t, auth.user(s, t, x_user), run_id))
+
+
+@router.post("/runs/{run_id}/retry", response_model=RunOut, status_code=202)
+def retry_run(
+    run_id: int, s: SessionDep, enqueue: EnqueueDep, x_user: UserHandle = None, tenant: str | None = None
+) -> RunOut:
+    """Start a failed or cancelled job again with the same settings."""
+    from ..services.jobs import retry
+
+    t = auth.tenant(s, tenant)
+    return run_out(retry(s, t, auth.user(s, t, x_user), run_id, enqueue))
 
 
 @router.post("/sources/{source_id}/scan", response_model=RunOut, status_code=202)

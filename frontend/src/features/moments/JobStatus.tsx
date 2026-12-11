@@ -1,12 +1,41 @@
-import { CircleAlertIcon, LoaderCircleIcon } from "lucide-react";
+import { CircleAlertIcon, LoaderCircleIcon, RotateCcwIcon, SquareIcon } from "lucide-react";
+import { toast } from "sonner";
 
-import type { Run } from "@/api/hooks";
+import { type Run, useJobAction } from "@/api/hooks";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 
 import { runProgress } from "./progress";
 
-type Props = { run: Run };
+type Props = { run: Run; sourceId: number };
+
+/** Cancel (queued or running) or Try again (failed); viewers are refused by the server. */
+function JobActions({ run, sourceId }: Props) {
+  const act = useJobAction(sourceId);
+  if (run.kind !== "find" && run.kind !== "build" && run.kind !== "split") return null;
+  const action = run.status === "failed" ? "retry" : "cancel";
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      disabled={act.isPending}
+      onClick={() =>
+        act.mutate(
+          { runId: run.id, action },
+          {
+            onSuccess: () =>
+              toast.success(action === "retry" ? "Started again" : `${NAME[run.kind]} cancelled`),
+            onError: (e) => toast.error(e.message),
+          },
+        )
+      }
+    >
+      {action === "retry" ? <RotateCcwIcon aria-hidden /> : <SquareIcon aria-hidden />}
+      {action === "retry" ? "Try again" : "Cancel"}
+    </Button>
+  );
+}
 
 const NAME = {
   find: "Finding laughs",
@@ -17,13 +46,19 @@ const NAME = {
 };
 
 /** What a queued or running job is doing, or why it failed. */
-export function JobStatus({ run }: Props) {
+export function JobStatus({ run, sourceId }: Props) {
+  const cancelled = run.error?.startsWith("cancelled");
   if (run.status === "failed")
     return (
-      <Alert variant="destructive">
+      <Alert variant={cancelled ? "default" : "destructive"}>
         <CircleAlertIcon aria-hidden />
-        <AlertTitle>{NAME[run.kind]} failed</AlertTitle>
-        <AlertDescription>{run.error ?? "No reason was recorded; see data/logs."}</AlertDescription>
+        <AlertTitle>
+          {NAME[run.kind]} {cancelled ? "cancelled" : "failed"}
+        </AlertTitle>
+        <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+          <span>{run.error ?? "No reason was recorded; see data/logs."}</span>
+          <JobActions run={run} sourceId={sourceId} />
+        </AlertDescription>
       </Alert>
     );
   if (run.status === "queued")
@@ -33,11 +68,14 @@ export function JobStatus({ run }: Props) {
         <AlertTitle>{NAME[run.kind]}: waiting for the worker</AlertTitle>
         <AlertDescription>
           <p>
-            It starts as soon as a worker is running. If nothing happens, start one in a terminal:
+            It starts as soon as a worker is free. If nothing happens, check that one runs:{" "}
+            <code className="rounded bg-muted px-1 text-xs">make worker</code> (or{" "}
+            <code className="rounded bg-muted px-1 text-xs">make worker-service-status</code>). A
+            job the worker never received is sent again by itself.
           </p>
-          <code className="mt-1 block rounded bg-muted px-2 py-1 text-xs">
-            cd backend && uv run dramatiq emotion_clips.worker.tasks --processes 1 --threads 1
-          </code>
+          <div className="mt-2">
+            <JobActions run={run} sourceId={sourceId} />
+          </div>
         </AlertDescription>
       </Alert>
     );
@@ -49,9 +87,12 @@ export function JobStatus({ run }: Props) {
           <LoaderCircleIcon aria-hidden className="size-4 animate-spin text-primary" />
           {NAME[run.kind]}
         </span>
-        <span className="text-muted-foreground">
-          {text}
-          {pct != null && ` · ${pct}%`}
+        <span className="flex items-center gap-3 text-muted-foreground">
+          <span>
+            {text}
+            {pct != null && ` · ${pct}%`}
+          </span>
+          <JobActions run={run} sourceId={sourceId} />
         </span>
       </div>
       {pct != null ? (

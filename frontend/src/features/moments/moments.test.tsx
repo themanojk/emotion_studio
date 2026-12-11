@@ -74,6 +74,9 @@ beforeEach(() => {
       }
       if (path === "/api/v1/sources/1/split")
         return json({ id: 10, kind: "split", status: "queued", step: "waiting", pct: 0 }, 202);
+      const job = path.match(/^\/api\/v1\/runs\/(\d+)\/(cancel|retry)$/);
+      if (job)
+        return json({ id: Number(job[1]), kind: "split", status: "queued", step: null, pct: 0 });
       if (path === "/api/v1/sources/1/build")
         return json({ id: 9, kind: "build", status: "queued", step: "waiting", pct: 0 }, 202);
       return json({ detail: "not found" }, 404);
@@ -155,6 +158,25 @@ test("Split by speaker queues a split", async () => {
     expect(calls.some((c) => c.method === "POST" && c.path === "/api/v1/sources/1/split")).toBe(
       true,
     ),
+  );
+});
+
+test("a running job can be cancelled, and a failed one started again", async () => {
+  const run = (status: "running" | "failed", error: string | null = null) =>
+    ({ id: 7, kind: "split", status, step: "diarizing", pct: 40, error }) as Page["runs"][number];
+  data = page([], { runs: [run("running")] });
+  renderPage();
+  await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+  await waitFor(() =>
+    expect(calls.some((c) => c.method === "POST" && c.path === "/api/v1/runs/7/cancel")).toBe(true),
+  );
+  cleanup();
+  data = page([], { runs: [run("failed", "interrupted: the worker stopped")] });
+  renderPage();
+  expect(await screen.findByText(/Splitting by speaker failed/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() =>
+    expect(calls.some((c) => c.method === "POST" && c.path === "/api/v1/runs/7/retry")).toBe(true),
   );
 });
 

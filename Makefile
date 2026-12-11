@@ -5,7 +5,9 @@ SHELL := /bin/bash
 # Pass .env to native processes so Google ADC sees its standard credential variable.
 UV := uv --directory backend run $(if $(wildcard .env),--env-file "$(CURDIR)/.env")
 PNPM := cd frontend && corepack pnpm
-WORKER := $(UV) dramatiq emotion_clips.worker.tasks --processes 1 --threads 1
+# two workers: speaker splits on their own queue, so scans and builds never wait behind one
+WORKER_SPLITS := $(UV) dramatiq emotion_clips.worker.tasks --processes 1 --threads 1 --queues speakers
+WORKER_JOBS := $(UV) dramatiq emotion_clips.worker.tasks --processes 1 --threads 1 --queues default
 
 .DEFAULT_GOAL := help
 .PHONY: help setup up down db api worker worker-ping web dev legacy-app check gen-api migration db-copy backup
@@ -30,8 +32,28 @@ db: up ## start Docker, migrate, seed tenants and users
 api: ## the API on http://127.0.0.1:8000 (reloads on code changes)
 	$(UV) uvicorn emotion_clips.api.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir src
 
-worker: ## the job worker (scans and builds started from the app)
-	$(WORKER)
+worker: ## the job workers (splits; scans and builds), unless the background service runs them
+	@if launchctl list 2>/dev/null | grep -q com.littra.emotion-clips.worker; then \
+	  echo "The worker runs as a background service (make worker-service-status); not starting another."; \
+	else $(MAKE) --no-print-directory worker-run; fi
+
+worker-run: ## the two job workers in this terminal (what the service runs)
+	@trap 'kill 0' INT TERM EXIT; $(WORKER_SPLITS) & $(WORKER_JOBS) & wait
+
+worker-service-install: ## run the workers in the background (start at login, restart if stopped)
+	@scripts/worker-service.sh install
+
+worker-service-uninstall: ## back to make dev running the workers
+	@scripts/worker-service.sh uninstall
+
+worker-service-restart: ## load new code into the background workers
+	@scripts/worker-service.sh restart
+
+worker-service-status: ## is the background worker running?
+	@scripts/worker-service.sh status
+
+worker-service-logs: ## follow the background worker's output
+	@scripts/worker-service.sh logs
 
 worker-ping: ## check that a running worker receives jobs
 	$(UV) python -c "from emotion_clips.worker.tasks import ping; ping.send('ping from make')"

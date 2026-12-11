@@ -257,6 +257,25 @@ export function useStartJob(sourceId: number, kind: "scan" | "build" | "split") 
   });
 }
 
+/** Cancel a queued or running job, or start a failed one again. */
+export function useJobAction(sourceId: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ runId, action }: { runId: number; action: "cancel" | "retry" }) => {
+      const params = { params: { path: { run_id: runId } } };
+      return unwrap(
+        action === "cancel"
+          ? api.POST("/api/v1/runs/{run_id}/cancel", params)
+          : api.POST("/api/v1/runs/{run_id}/retry", params),
+      );
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["moments", sourceId] });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+  });
+}
+
 export type ExportsPage = Schemas["ExportsPage"];
 export type ExportScope = Schemas["ExportCreate"]["scope"];
 
