@@ -48,6 +48,11 @@ export function ClipsPage() {
   });
 
   const pick = (v: string) => (v === "" ? undefined : Number(v));
+  // with a recording picked, only the voices that have clips in it
+  const chosen = sources?.find((s) => s.id === filter.source_id);
+  const inRecording = chosen
+    ? speakers?.filter((sp) => sp.recordings.includes(chosen.file_name))
+    : speakers;
 
   return (
     <section aria-labelledby="clips-title" className="space-y-6">
@@ -103,23 +108,21 @@ export function ClipsPage() {
             <NativeSelectOption value="yes">Training-ready</NativeSelectOption>
             <NativeSelectOption value="no">Not training-ready</NativeSelectOption>
           </NativeSelect>
-          <NativeSelect
-            aria-label="Speaker"
-            value={filter.speaker_id ?? ""}
-            onChange={(e) => update({ ...filter, speaker_id: pick(e.target.value) })}
-          >
-            <NativeSelectOption value="">Any speaker</NativeSelectOption>
-            {speakers?.map((sp) => (
-              <NativeSelectOption key={sp.id} value={sp.id}>
-                {speakerName(sp)}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
           {(sources?.length ?? 0) > 1 && (
             <NativeSelect
               aria-label="Recording"
               value={filter.source_id ?? ""}
-              onChange={(e) => update({ ...filter, source_id: pick(e.target.value) })}
+              onChange={(e) => {
+                // a speaker with no clips in the recording picked would show nothing: let it go
+                const source_id = pick(e.target.value);
+                const name = sources?.find((s) => s.id === source_id)?.file_name;
+                const keep =
+                  name === undefined ||
+                  speakers?.some(
+                    (sp) => sp.id === filter.speaker_id && sp.recordings.includes(name),
+                  );
+                update({ ...filter, source_id, speaker_id: keep ? filter.speaker_id : undefined });
+              }}
             >
               <NativeSelectOption value="">Any recording</NativeSelectOption>
               {sources?.map((s) => (
@@ -129,6 +132,20 @@ export function ClipsPage() {
               ))}
             </NativeSelect>
           )}
+          <NativeSelect
+            aria-label="Speaker"
+            value={filter.speaker_id ?? ""}
+            onChange={(e) => update({ ...filter, speaker_id: pick(e.target.value) })}
+          >
+            <NativeSelectOption value="">
+              {chosen ? "Any speaker in this recording" : "Any speaker"}
+            </NativeSelectOption>
+            {inRecording?.map((sp) => (
+              <NativeSelectOption key={sp.id} value={sp.id}>
+                {speakerName(sp)}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
           {filtered && (
             <Button
               variant="ghost"

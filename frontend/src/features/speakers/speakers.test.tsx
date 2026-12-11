@@ -33,9 +33,11 @@ const speaker = (over: Partial<SpeakerSummary>): SpeakerSummary => ({
 });
 
 let speakers: SpeakerSummary[] = [];
+let sources: { id: number; file_name: string }[] = [];
 
 beforeEach(() => {
   calls = [];
+  sources = [];
   speakers = [speaker({}), speaker({ id: 2, key: "spk_002", clips: 2, approved: 0, seconds: 0 })];
   vi.stubGlobal(
     "fetch",
@@ -72,7 +74,7 @@ beforeEach(() => {
         speakers = speakers.filter((s) => s.id === 1).map((s) => ({ ...s, clips: 11 }));
         return json({ into: { id: 1, key: "spk_001", name: "Ravi" }, clips_moved: 2 });
       }
-      if (path === "/api/v1/sources") return json([]);
+      if (path === "/api/v1/sources") return json(sources);
       if (path === "/api/v1/clips")
         return json({
           total: 1,
@@ -148,6 +150,33 @@ test("clips: filters live in the URL and reach the API", async () => {
   });
   await userEvent.click(screen.getByRole("button", { name: /Clear filters/ }));
   expect(router.state.location.search).toBe("");
+});
+
+test("clips: with a recording picked, only its speakers are offered", async () => {
+  sources = [
+    { id: 5, file_name: "learn.mp3" },
+    { id: 6, file_name: "talk.mp3" },
+  ];
+  speakers = [
+    speaker({}),
+    speaker({ id: 2, key: "spk_002", recordings: ["talk.mp3"] }),
+    speaker({ id: 3, key: "spk_003", recordings: ["learn.mp3", "talk.mp3"] }),
+  ];
+  const router = renderAt("/clips?speaker=1");
+  const voices = () =>
+    within(screen.getByLabelText("Speaker"))
+      .getAllByRole("option")
+      .map((o) => o.textContent);
+  await waitFor(() => expect(voices()).toHaveLength(4)); // any, and all three
+  await userEvent.selectOptions(await screen.findByLabelText("Recording"), "6");
+  expect(voices()).toEqual(["Any speaker in this recording", "spk_002", "spk_003"]);
+  // speaker 1 has no clips there: the filter lets it go rather than showing nothing
+  expect(Object.fromEntries(new URLSearchParams(router.state.location.search))).toEqual({
+    recording: "6",
+  });
+  await userEvent.selectOptions(screen.getByLabelText("Speaker"), "3");
+  await userEvent.selectOptions(screen.getByLabelText("Recording"), "5");
+  expect(new URLSearchParams(router.state.location.search).get("speaker")).toBe("3"); // in both
 });
 
 test("create a named speaker from the Speakers page before uploading audio", async () => {
