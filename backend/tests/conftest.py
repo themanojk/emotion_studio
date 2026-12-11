@@ -19,6 +19,8 @@ from emotion_clips.db.repo import seed, sync_categories
 def data_dir(tmp_path, monkeypatch):
     """Every test writes clips, logs and packages into its own data folder, never the repo's."""
     monkeypatch.setenv("EMOTION_CLIPS_MEDIA_STORAGE", "local")
+    monkeypatch.setenv("EMOTION_CLIPS_RUNPOD_API_KEY", "")
+    monkeypatch.setenv("EMOTION_CLIPS_RUNPOD_GPU_CANDIDATES", "[]")
     d = tmp_path / "data"
     monkeypatch.setenv("EMOTION_CLIPS_DATA_DIR", str(d))
     # and never the real database from .env: a test that uses the default gets a throwaway one
