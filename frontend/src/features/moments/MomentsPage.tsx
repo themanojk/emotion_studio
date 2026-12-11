@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { toast } from "sonner";
 
-import { useDecide, useMoments, useStartJob, type MomentDecision } from "@/api/hooks";
+import { useClips, useDecide, useMoments, useStartJob, type MomentDecision } from "@/api/hooks";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
@@ -16,6 +16,7 @@ import { isTyping } from "@/lib/isTyping";
 import { JobStatus } from "./JobStatus";
 import { MomentList } from "./MomentList";
 import { MomentPlayer } from "./MomentPlayer";
+import { RecordingClips } from "./RecordingClips";
 import { byStrength, nextPending } from "./order";
 import { play } from "./play";
 
@@ -28,6 +29,8 @@ export function MomentsPage() {
   const scan = useStartJob(sourceId, "scan");
   const build = useStartJob(sourceId, "build");
   const split = useStartJob(sourceId, "split");
+  const clips = useClips({ source_id: sourceId });
+  const hasClips = (clips.data?.total ?? 0) > 0;
   const [chosen, setChosen] = useState<number | null>(null);
   const [autoplay, setAutoplay] = useState(false);
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -234,12 +237,14 @@ export function MomentsPage() {
       )}
       <QueryState isPending={isPending} error={error} skeleton={<TableSkeleton rows={6} />}>
         {list.length === 0 ? (
-          <Card>
-            <EmptyState icon={SparklesIcon} title="No moments yet">
-              Scan the recording: the detector listens once (a few minutes for an hour of audio) and
-              lists the moments most likely to be laughter, quiet chuckles included.
-            </EmptyState>
-          </Card>
+          hasClips ? null : (
+            <Card>
+              <EmptyState icon={SparklesIcon} title="No moments yet">
+                Scan the recording: the detector listens once (a few minutes for an hour of audio)
+                and lists the moments most likely to be laughter, quiet chuckles included.
+              </EmptyState>
+            </Card>
+          )
         ) : (
           <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
             <MomentList
@@ -271,6 +276,7 @@ export function MomentsPage() {
           </div>
         )}
       </QueryState>
+      <RecordingClips sourceId={sourceId} />
     </section>
   );
 }

@@ -53,9 +53,11 @@ const page = (moments: Moment[], over: Partial<Page> = {}): Page => ({
 type Call = { method: string; path: string; body: unknown };
 let calls: Call[] = [];
 let data: Page;
+let clipList: { total: number; items: unknown[] } = { total: 0, items: [] };
 
 beforeEach(() => {
   calls = [];
+  clipList = { total: 0, items: [] };
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockReturnValue(undefined);
   vi.stubGlobal(
@@ -70,6 +72,7 @@ beforeEach(() => {
           headers: { "Content-Type": "application/json" },
         });
       if (path === "/api/v1/sources/1/moments") return json(data);
+      if (path === "/api/v1/clips") return json(clipList);
       const put = path.match(/^\/api\/v1\/moments\/(\d+)$/);
       if (put) {
         // the server keeps the answer: later reads of the page include it
@@ -276,4 +279,31 @@ test("a recording not analysed yet offers Analyse audio first", async () => {
   renderPage();
   expect(await screen.findByText(/Not analysed yet/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Analyse audio/ })).toBeInTheDocument();
+});
+
+test("a split recording shows its clips, not an empty moments list", async () => {
+  data = page([]);
+  clipList = {
+    total: 1,
+    items: [
+      {
+        id: 5,
+        display_number: "8-1",
+        source_file: "talk.mp3",
+        start_s: 20,
+        duration_s: 10.2,
+        proposed_speaker: "Voice 1",
+        speaker_confirmed: false,
+        review_status: "approved",
+        training_eligible: false,
+        draft_text: "हाँ ठीक है",
+        verbatim_text: null,
+      },
+    ],
+  };
+  renderPage();
+  const card = await screen.findByLabelText("Clips from this recording");
+  expect(within(card).getByText("8-1")).toBeInTheDocument();
+  expect(within(card).getByText("हाँ ठीक है")).toBeInTheDocument();
+  expect(screen.queryByText("No moments yet")).not.toBeInTheDocument();
 });
