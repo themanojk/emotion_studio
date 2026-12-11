@@ -7,13 +7,10 @@ import logging
 import time
 from typing import Literal, cast
 
-from sqlalchemy import select
-
 from ..core.settings import get_settings, remote_adc
 from ..db import session_scope
-from ..db.models import Project, RemoteMediaJob
 from ..db.repo import get_tenant
-from ..services.remote_jobs import TERMINAL, create_job, get_job, reconcile, start_job
+from ..services.remote_jobs import create_job, get_job, reconcile_all, start_job
 from ..services.remote_stages import run_stage
 
 logger = logging.getLogger(__name__)
@@ -53,24 +50,7 @@ def main() -> None:
             print(f"{job.id}: {job.status}")
         return
     while True:
-        with session_scope() as session:
-            tenant = get_tenant(session)
-            ids = list(
-                session.scalars(
-                    select(RemoteMediaJob.id)
-                    .join(Project)
-                    .where(Project.tenant_id == tenant.id, RemoteMediaJob.status.not_in(TERMINAL))
-                )
-            )
-        for job_id in ids:
-            try:
-                with session_scope() as session:
-                    reconcile(session, get_tenant(session), job_id)
-            except Exception as exc:
-                # Never print provider payloads, which can contain injected secrets.
-                logger.error(
-                    "Coordinator step failed for job %s (%s); will reconcile", job_id, type(exc).__name__
-                )
+        reconcile_all()
         if args.once:
             return
         time.sleep(get_settings().remote_poll_seconds)

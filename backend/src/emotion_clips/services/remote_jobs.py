@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -21,6 +22,8 @@ from ..core.runpod import RunPod, RunPodError
 from ..core.settings import get_settings
 from ..db.models import Project, RemoteMediaJob, Tenant
 from .remote_stages import validate_result
+
+logger = logging.getLogger(__name__)
 
 TERMINAL = {"draft", "completed", "failed", "cancelled", "batched"}
 
@@ -86,7 +89,15 @@ def create_job(
     settings = get_settings()
     store = store or RemoteStorage()
     try:
-        source = store.pin(canonical_gcs_uri(source_uri, settings.gcs_bucket))
+        uri = canonical_gcs_uri(source_uri, settings.gcs_bucket)
+    except ValueError as exc:
+        raise UserError(str(exc)) from exc
+    # only the shared recording folder: never another team's uploads or anyone's outputs
+    folder = f"gs://{settings.gcs_bucket}/{settings.remote_recording_prefix.strip('/')}/"
+    if not uri.startswith(folder) or "/../" in uri[len(folder) - 1 :]:
+        raise UserError(f"Only recordings in {folder} can be processed remotely")
+    try:
+        source = store.pin(uri)
     except ValueError as exc:
         raise UserError(str(exc)) from exc
     options = AnalysisOptions(
@@ -324,6 +335,7 @@ def start_job(job: RemoteMediaJob) -> None:
         state.setdefault("history", []).append({"stage": stage, **previous})
     state[stage] = {"attempt": previous.get("attempt", 0) + 1}
     state.pop("failure", None)
+    state.pop("rejected_gpu_types", None)  # capacity changes: a new start may try every GPU again
     job.state, job.status, job.error = state, "queued", None
     job.progress = {}
 
@@ -484,7 +496,7 @@ def reconcile(
             provider.terminate(pod["id"], details["name"])
             details["termination_requested_at"] = now_iso()
             job.status = "cancelling" if job.status == "cancelling" else "cleaning_up"
-        elif attempted and not details.get("pod_id"):
+        elif attempted and not details.get("pod_id") and not _never_created(attempted):
             # A timed-out POST might have created a pod that is not visible yet. Never assume absent.
             job.error = "Creation outcome unresolved; inspect RunPod and reconcile the owned pod"
         else:
@@ -524,12 +536,14 @@ def reconcile(
             job.state = state
             return finish()
         settings = get_settings()
-        if settings.runpod_gpu_candidates and stage == "gpu":
+        # the price limits always apply: with no candidates listed, to the one configured GPU
+        candidates = settings.runpod_gpu_candidates or [settings.runpod_gpu_type]
+        if stage == "gpu":
             catalog = provider.request("GET", "/catalog/gpus?include=AVAILABILITY&product=POD")
             eligible = [
                 g
                 for g in catalog["gpus"]
-                if g["id"] in settings.runpod_gpu_candidates
+                if g["id"] in candidates
                 and g.get("secure")
                 and g.get("availability") in {"LOW", "MEDIUM", "HIGH"}
                 and g.get("price", {}).get("secure", float("inf")) <= settings.runpod_max_gpu_hourly_usd
@@ -544,27 +558,40 @@ def reconcile(
                 return finish()
             chosen = min(eligible, key=lambda item: item["price"]["secure"])
             details["gpu_type"], details["quoted_hourly_usd"] = chosen["id"], chosen["price"]["secure"]
-        if settings.runpod_gpu_candidates and stage == "cpu":
+        if stage == "cpu":
             catalog = provider.request("GET", "/catalog/cpus")
-            chosen = next(c for c in catalog["cpus"] if c["id"] == settings.runpod_cpu_type)
+            chosen = next((c for c in catalog["cpus"] if c["id"] == settings.runpod_cpu_type), None)
+            if chosen is None:
+                job.status, job.error = "failed", "The configured CPU type is not offered by RunPod"
+                job.state = state
+                return finish()
             price = chosen["price"]["securePerVcpu"] * settings.runpod_cpu_cores
             if price > settings.runpod_max_cpu_hourly_usd + 0.000001:
                 job.status, job.error = "failed", "CPU quote exceeds the approved hourly limit"
                 job.state = state
                 return finish()
             details["quoted_hourly_usd"] = price
+        try:  # signing links etc.: nothing is launched yet, so a failure here ends cleanly
+            payload = pod_payload(spec, stage, details, state)
+        except Exception as exc:
+            logger.error("run %s: could not prepare the %s pod (%s)", job.id, stage, type(exc).__name__)
+            job.status, job.error = (
+                "failed",
+                f"Could not prepare the {stage.upper()} pod ({type(exc).__name__})",
+            )
+            job.state = state
+            return finish()
+        if stage == "gpu" and details.get("gpu_type"):
+            payload["gpu"]["id"] = details["gpu_type"]
         details["attempted_at"] = now_iso()
         job.state, job.status = state, "launching"
         # Other coordinators now see attempted_at, even if this process dies during POST.
         s.commit()
         try:
-            payload = pod_payload(spec, stage, details, state)
-            if stage == "gpu" and details.get("gpu_type"):
-                payload["gpu"]["id"] = details["gpu_type"]
             created = provider.create(payload)
         except RunPodError as exc:
             job = get_job(s, tenant, job_id, lock=True)
-            if exc.capacity and stage == "gpu" and settings.runpod_gpu_candidates:
+            if exc.capacity and stage == "gpu":
                 state = copy.deepcopy(job.state)
                 rejected = state[stage]
                 rejected["ended_at"] = now_iso()
@@ -598,6 +625,41 @@ def reconcile(
         job.error = None
     job.state = state
     return finish()
+
+
+def reconcile_all(store: RemoteStorage | None = None, provider: RunPod | None = None) -> int:
+    """One coordinator pass over every team's open jobs (not only the default team's), each in
+    its own transaction; one job's failure doesn't stop the others. Returns the jobs looked at."""
+    from ..db import session_scope
+
+    with session_scope() as s:
+        ids = list(
+            s.execute(
+                select(Project.tenant_id, RemoteMediaJob.id)
+                .join(Project)
+                .where(RemoteMediaJob.status.not_in(TERMINAL))
+            ).tuples()
+        )
+    for tenant_id, job_id in ids:
+        try:
+            with session_scope() as s:
+                reconcile(s, s.get_one(Tenant, tenant_id), job_id, store, provider)
+        except Exception as exc:
+            # Never print provider payloads, which can contain injected secrets.
+            logger.error(
+                "Coordinator step failed for job %s (%s); will reconcile", job_id, type(exc).__name__
+            )
+    return len(ids)
+
+
+# a pod RunPod still doesn't list (by its unique name) this long after its stage's time limit
+# was never created: the job may end, so it no longer holds up the team's other jobs
+CREATION_GRACE_S = 900
+
+
+def _never_created(attempted: str) -> bool:
+    waited = (datetime.now(UTC) - datetime.fromisoformat(attempted)).total_seconds()
+    return waited > get_settings().remote_stage_timeout_seconds + CREATION_GRACE_S
 
 
 def elapsed_seconds(details: dict[str, Any]) -> float:

@@ -60,6 +60,22 @@ class Pods:
     def find(self, name):
         return next((p for p in self.pods.values() if p["name"] == name), None)
 
+    def request(self, method, path):
+        """RunPod's price list: the configured GPU and CPU, within the default limits."""
+        s = get_settings()
+        if path.startswith("/catalog/gpus"):
+            return {
+                "gpus": [
+                    {
+                        "id": s.runpod_gpu_type,
+                        "secure": True,
+                        "availability": "HIGH",
+                        "price": {"secure": 0.5},
+                    }
+                ]
+            }
+        return {"cpus": [{"id": s.runpod_cpu_type, "price": {"securePerVcpu": 0.03}}]}
+
     def get(self, identity):
         return self.pods.get(identity)
 

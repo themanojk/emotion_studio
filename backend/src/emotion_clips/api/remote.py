@@ -13,6 +13,7 @@ from ..core.settings import get_settings
 from ..db.models import Project, RemoteMediaJob
 from ..services import remote_jobs as svc
 from ..services.clips import require_writer
+from ..services.library import _owner_or_admin as owner_or_admin
 from . import auth
 from .deps import SessionDep
 
@@ -251,7 +252,7 @@ def create_batch(
     body: RemoteBatchCreate, s: SessionDep, x_user: UserHandle = None, tenant: str | None = None
 ) -> RemoteJobOut:
     organization = auth.tenant(s, tenant)
-    require_writer(auth.user(s, organization, x_user))
+    owner_or_admin(auth.user(s, organization, x_user))  # spends money
     return job_out(svc.create_batch(s, organization, body.job_ids))
 
 
@@ -260,7 +261,7 @@ def reprocess_job(
     job_id: str, s: SessionDep, x_user: UserHandle = None, tenant: str | None = None
 ) -> RemoteJobOut:
     organization = auth.tenant(s, tenant)
-    require_writer(auth.user(s, organization, x_user))
+    owner_or_admin(auth.user(s, organization, x_user))  # spends money
     return job_out(svc.reprocess_job(s, organization, job_id))
 
 
@@ -291,7 +292,7 @@ def start_job(
     job_id: str, s: SessionDep, x_user: UserHandle = None, tenant: str | None = None
 ) -> RemoteJobOut:
     organization = auth.tenant(s, tenant)
-    require_writer(auth.user(s, organization, x_user))
+    owner_or_admin(auth.user(s, organization, x_user))  # spends money
     job = svc.get_job(s, organization, job_id, lock=True)
     svc.start_job(job)
     s.flush()

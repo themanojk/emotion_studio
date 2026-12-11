@@ -30,9 +30,19 @@ An alternative prebuilt-image Dockerfile is in `deploy/remote-worker.Dockerfile`
 
 ## Processing and recovery
 
-1. GPU allocation selects only configured approved candidates within the live catalog price cap.
-   A confirmed capacity rejection advances to the next candidate. Ambiguous creation responses
-   are reconciled by deterministic pod name; they never blindly launch another pod.
+1. GPU allocation selects only configured approved candidates (`RUNPOD_GPU_CANDIDATES`, else
+   just `RUNPOD_GPU_TYPE`) within the live catalog price cap; a CPU pod is launched only within
+   `RUNPOD_MAX_CPU_HOURLY_USD`. A confirmed capacity rejection advances to the next candidate; a
+   new Start tries every candidate again. Ambiguous creation responses are reconciled by
+   deterministic pod name; they never blindly launch another pod. A creation RunPod still doesn't
+   list 15 min after the stage's time limit is treated as never created, so it can't hold up the
+   team's other jobs. A pod that can't be prepared (e.g. a link can't be signed) fails before
+   anything is launched.
+
+Who may do what: any writer may create drafts and cancel; starting, batching and reprocessing
+spend money and are for owners and admins. Sources must be in the shared recording folder
+(`REMOTE_RECORDING_PREFIX`), never another team's uploads or anyone's outputs. The coordinator
+(`make remote-worker`) looks after every team's jobs.
 2. The pod installs dependencies, verifies the worker archive, downloads/decodes the recording,
    identifies ordinary speaker turns and overlap, and detects configured sound events across the
    complete track. Isolated laughter is retained; uncertain speaker ownership stays null.
