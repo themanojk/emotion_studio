@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -47,6 +47,7 @@ const job: RemoteJob = {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 function setup(record: RemoteJob = job, blockers: string[] = []) {
@@ -84,6 +85,8 @@ function setup(record: RemoteJob = job, blockers: string[] = []) {
 test("preparing is separate from paid start", async () => {
   const calls = setup();
   await screen.findByText("recording.mp3");
+  expect(screen.queryByLabelText("Google Cloud Storage recording")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Add by storage path" }));
   await userEvent.type(
     screen.getByLabelText("Google Cloud Storage recording"),
     "gs://voice-emotion/audio/new.mp3",
@@ -184,4 +187,83 @@ test("shows stage durations, allocated cores and completed clip counts", async (
   expect(screen.getByText(/16 cores allocated · 4 workers/)).toBeInTheDocument();
   expect(screen.getByRole("cell", { name: "Installing Python dependencies" })).toBeInTheDocument();
   expect(screen.getByRole("cell", { name: "0h 1m 0s" })).toBeInTheDocument();
+});
+
+test("configuration is hidden until the corner button opens its accessible dialog", async () => {
+  const calls = setup();
+  await screen.findByText("recording.mp3");
+  expect(screen.queryByText("Test configuration and limits")).not.toBeInTheDocument();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Processing configuration and limits" }),
+  );
+  expect(screen.getByRole("dialog", { name: "Test configuration and limits" })).toBeInTheDocument();
+  expect(screen.getByText(/NVIDIA L4/)).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(calls.some((call) => call.startsWith("POST"))).toBe(false);
+});
+
+test("step history shows newest first without changing the source timeline", async () => {
+  const timeline = [
+    {
+      stage: "gpu",
+      attempt: 1,
+      name: "First step",
+      status: "completed",
+      started_at: "2026-12-10T10:00:00Z",
+      elapsed_seconds: 3,
+      unit: "",
+    },
+    {
+      stage: "cpu",
+      attempt: 1,
+      name: "Latest step",
+      status: "completed",
+      started_at: "2026-12-10T10:02:00Z",
+      elapsed_seconds: 5,
+      unit: "",
+    },
+  ];
+  setup({ ...job, status: "completed", timeline });
+  const region = await screen.findByRole("region", { name: "Step history and durations" });
+  const rows = within(region).getAllByRole("row");
+  expect(rows[1]).toHaveTextContent("Latest step");
+  expect(rows[2]).toHaveTextContent("First step");
+  expect(timeline[0]?.name).toBe("First step");
+});
+
+test("allocated time ticks every second between server polls", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  setup({
+    ...job,
+    status: "running",
+    gpu_status: "allocated",
+    gpu_seconds: 30,
+    updated_at: new Date().toISOString(),
+  });
+  await screen.findByText("0h 0m 30s");
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+  expect(screen.getByText("0h 0m 31s")).toBeInTheDocument();
+});
+
+test("released GPU time stays fixed while the CPU stage is active", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  setup({
+    ...job,
+    status: "running",
+    stage: "cpu",
+    gpu_status: "complete · compute released",
+    gpu_seconds: 30,
+    cpu_status: "allocated",
+    cpu_seconds: 10,
+    updated_at: new Date().toISOString(),
+  });
+  await screen.findByText("0h 0m 30s");
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+  expect(screen.getByText("0h 0m 30s")).toBeInTheDocument();
+  expect(screen.getByText("0h 0m 11s")).toBeInTheDocument();
 });

@@ -16,6 +16,15 @@ application worker, and do not run automatically when the app starts.
 - `generation_compare.py`: historical generation-only diagnostic for a paused checkpoint.
 - `PROVENANCE.json`: source paths relative to the original POC repository and source hashes.
 
+## Starting from the main project
+
+Run `make pilot-dashboard` from the repository root for the local training/comparison page
+(http://127.0.0.1:5186). Run `make remote-worker` for the recording batch coordinator,
+`make api` for the API and `make web` for the main interface. All use this checkout and its
+root `.env`; no separate Codex working copy is required. Starting the dashboard does not
+prepare or launch a pod. The recording coordinator acts only on jobs explicitly started
+from Remote processing; draft batches remain idle.
+
 ## Configuration and credentials
 
 Use the repository `.env` (or `EMOTION_CLIPS_PILOT_ENV_FILE`). Set Google ADC through
