@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from typing import Annotated, Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Header, Query
 from fastapi.responses import FileResponse, RedirectResponse, Response
@@ -18,6 +19,7 @@ from . import auth
 from .deps import SessionDep
 from .schemas import (
     ApproveEdit,
+    ClipAudioLink,
     ClipDetail,
     ClipPage,
     ClipSummary,
@@ -129,6 +131,20 @@ def get_clip(
     (under the same filter as the queue it was opened from)."""
     clip = svc.get_clip(s, auth.tenant(s, tenant), clip_id)
     return _detail(s, tenant, clip, _filter(project, status, has_suggestion))
+
+
+@router.get("/clips/{clip_id}/audio-link", response_model=ClipAudioLink)
+def clip_audio_link(
+    clip_id: int, s: SessionDep, response: Response, tenant: str | None = None
+) -> ClipAudioLink:
+    """Permanent HTTPS WAV URL; readability follows the existing object permissions."""
+    clip = svc.get_clip(s, auth.tenant(s, tenant), clip_id)
+    response.headers["Cache-Control"] = "no-store"
+    if clip.wav_path and clip.wav_path.startswith("gs://"):
+        bucket, _, object_name = clip.wav_path[5:].partition("/")
+        return ClipAudioLink(url=f"https://storage.googleapis.com/{bucket}/{quote(object_name, safe='/')}")
+    svc.audio_path(clip, "wav")
+    return ClipAudioLink(url=f"/api/v1/clips/{clip_id}/audio?kind=wav")
 
 
 @router.get("/clips/{clip_id}/audio", response_class=Response)

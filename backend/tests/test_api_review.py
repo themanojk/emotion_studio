@@ -302,3 +302,15 @@ def test_delivery_filters_match_spans_without_duplicates(client, ids):
     assert client.get("/api/v1/clips", params={"delivery": "expressive", "eligible": True}).json()["total"] == 0
     assert client.get("/api/v1/clips", params={"delivery": "expressive", "tenant": "demo"}).json()["total"] == 0
     assert client.get("/api/v1/clips", params={"delivery": "invented"}).status_code == 422
+
+
+def test_local_audio_link_checks_existence_and_tenant(client, ids, url):
+    cid = ids["1-1"]
+    response = client.get(f"/api/v1/clips/{cid}/audio-link")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {"url": f"/api/v1/clips/{cid}/audio?kind=wav"}
+    assert client.get(f"/api/v1/clips/{cid}/audio-link?tenant=demo").status_code == 404
+    with session_scope(url) as s:
+        s.get(Clip, cid).wav_path = "missing-test-audio.wav"
+    assert client.get(f"/api/v1/clips/{cid}/audio-link").status_code == 404

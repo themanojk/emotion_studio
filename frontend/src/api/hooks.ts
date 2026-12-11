@@ -175,6 +175,14 @@ export type ClipFilter = {
   text?: string;
 };
 
+export function getClipAudioLink(clipId: number) {
+  return unwrap(
+    api.GET("/api/v1/clips/{clip_id}/audio-link", {
+      params: { path: { clip_id: clipId } },
+    }),
+  );
+}
+
 export function useClips(filter: ClipFilter) {
   return useQuery({
     queryKey: ["clips", filter],

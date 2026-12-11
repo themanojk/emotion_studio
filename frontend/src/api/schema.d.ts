@@ -149,6 +149,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/clips/{clip_id}/audio-link": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Clip Audio Link
+     * @description Stored WAV object path for internal sharing, checked against the active tenant.
+     */
+    get: operations["clip_audio_link_api_v1_clips__clip_id__audio_link_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/clips/{clip_id}/audio": {
     parameters: {
       query?: never;
@@ -1227,6 +1247,11 @@ export interface components {
        * Format: date-time
        */
       created_at: string;
+    };
+    /** ClipAudioLink */
+    ClipAudioLink: {
+      /** Url */
+      url: string;
     };
     /**
      * ClipDetail
@@ -3279,6 +3304,39 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ClipDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  clip_audio_link_api_v1_clips__clip_id__audio_link_get: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: never;
+      path: {
+        clip_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ClipAudioLink"];
         };
       };
       /** @description Validation Error */

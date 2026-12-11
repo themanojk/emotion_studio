@@ -163,6 +163,22 @@ def test_clip_playback_is_signed_only_after_tenant_check(api, url, tmp_path, mon
     assert response.status_code == 307 and response.headers["cache-control"] == "no-store"
     assert response.headers["location"] == signer.return_value
     signer.assert_called_once_with("gs://voice-emotion/private.wav")
+    signer.reset_mock()
+    response = api.get(f"/api/v1/clips/{clip_id}/audio-link?tenant=demo")
+    assert response.status_code == 404 and signer.call_count == 0
+    response = api.get(f"/api/v1/clips/{clip_id}/audio-link")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {"url": "https://storage.googleapis.com/voice-emotion/private.wav"}
+    signer.assert_not_called()
+    with session_scope(url) as session:
+        session.get(Clip, clip_id).wav_path = "gs://voice-emotion/folder/clip name #1%.wav"
+    response = api.get(f"/api/v1/clips/{clip_id}/audio-link")
+    assert response.json() == {
+        "url": "https://storage.googleapis.com/voice-emotion/folder/clip%20name%20%231%25.wav"
+    }
+    signer.assert_not_called()
+
 
 
 def test_backfill_reuses_approved_assets_preserves_reviews_and_skips_other_tenant(url, tmp_path, monkeypatch):

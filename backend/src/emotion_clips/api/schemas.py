@@ -10,6 +10,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..dataset.contract import DeliveryLabel, Intensity, Record
 
 
+class ClipAudioLink(BaseModel):
+    url: str
+
+
 class Health(BaseModel):
     status: str
     database: bool

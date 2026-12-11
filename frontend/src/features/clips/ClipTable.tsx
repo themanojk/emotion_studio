@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { Link } from "react-router";
 
 import { clipAudioUrl } from "@/api/client";
-import type { useClips } from "@/api/hooks";
+import { getClipAudioLink, type useClips } from "@/api/hooks";
 import { EligibleBadge } from "@/components/EligibleBadge";
 import { Button } from "@/components/ui/button";
 import { PlayButton } from "@/components/PlayButton";
@@ -64,18 +64,23 @@ export function ClipTable({
                     size="icon"
                     variant="ghost"
                     className="relative z-10 size-8 shrink-0"
-                    aria-label={`Copy review link for clip ${c.display_number}`}
-                    title="Copy clip review link"
+                    aria-label={`Copy audio URL for clip ${c.display_number}`}
+                    title="Copy direct clip audio URL"
                     onClick={async (event) => {
                       event.stopPropagation();
-                      const url = new URL(`/review/${c.id}?status=all`, window.location.origin)
-                        .href;
                       try {
-                        await navigator.clipboard.writeText(url);
-                        toast.success("Clip review link copied");
+                        const link = await getClipAudioLink(c.id);
+                        await navigator.clipboard.writeText(
+                          new URL(link.url, window.location.origin).href,
+                        );
+                        toast.success("Clip audio URL copied", {
+                          description: link.url.startsWith("https://storage.googleapis.com/")
+                            ? "Permanent Cloud Storage audio URL. Public clips open directly in a browser."
+                            : "Local audio URL. Recipients need access to this Studio server.",
+                        });
                       } catch {
                         toast.error("Could not copy the link", {
-                          description: "Open the clip and copy its address from the browser.",
+                          description: "Could not fetch or copy the audio URL. Please try again.",
                         });
                       }
                     }}
