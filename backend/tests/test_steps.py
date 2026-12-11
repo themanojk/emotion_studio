@@ -65,3 +65,21 @@ def test_a_scan_keeps_its_steps_and_their_times(api, url, tmp_path, monkeypatch)
     assert stages["audio"]["skipped"] and stages["model"]["skipped"]
     assert stages["listen"]["started_at"] and stages["listen"]["ended_at"]
     assert stages["save"]["ended_at"] and done["pct"] == 100
+
+
+def test_the_library_says_how_far_each_recording_got(api, url, tmp_path):  # noqa: F811
+    built(url, tmp_path)  # clips cut from the command line: processed, with no app job
+    (src,) = api.get("/api/v1/sources").json()
+    p = src["progress"]
+    assert (p["state"], p["job"], p["moments"], p["clips"]) == ("done", None, 2, p["clips"]) and p[
+        "clips"
+    ] > 0
+    api.put(
+        f"/api/v1/sources/{src['id']}/rights", json={"status": "approved", "evidence_ref": "synthetic-test"}
+    )
+    run = api.post(f"/api/v1/sources/{src['id']}/scan", headers=MK).json()
+    p = api.get("/api/v1/sources").json()[0]["progress"]
+    assert (p["state"], p["job"], p["done"]) == ("queued", "find", [])
+    api.post(f"/api/v1/runs/{run['id']}/cancel", headers=MK)
+    p = api.get("/api/v1/sources").json()[0]["progress"]
+    assert p["state"] == "failed" and p["error"].startswith("cancelled")

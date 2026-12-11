@@ -60,6 +60,11 @@ export function useSources() {
   return useQuery({
     queryKey: ["sources"],
     queryFn: () => unwrap(api.GET("/api/v1/sources")),
+    // while a recording is being processed, keep its progress current
+    refetchInterval: (q) =>
+      q.state.data?.some((s) => s.progress?.state === "queued" || s.progress?.state === "running")
+        ? 3000
+        : false,
   });
 }
 

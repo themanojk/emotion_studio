@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..core.categories import Category, event_categories
@@ -684,3 +684,68 @@ def run_build(run_id: int) -> None:
                 report("approving the new clips automatically", 99)
                 clips = s.scalars(select(Clip).where(Clip.source_id == src.id, Clip.is_current)).all()
                 auto_approve_clips(s, list(clips), project.tenant_id)
+
+
+def source_progress(s: Session, source_ids: list[int]) -> dict[int, dict[str, Any]]:
+    """For the library: per recording, its latest app job (scan, build or split) and what it has
+    produced so far (moments, unanswered ones, current clips). A few grouped queries for all."""
+    if not source_ids:
+        return {}
+    ids = list(source_ids)
+    jobs = (SCAN, BUILD, SPLIT)
+    latest: dict[int, int] = dict(
+        s.execute(  # type: ignore[arg-type]
+            select(Run.source_id, func.max(Run.id))
+            .where(Run.source_id.in_(ids), Run.kind.in_(jobs), Run.progress.is_not(None))
+            .group_by(Run.source_id)
+        ).all()
+    )
+    runs = {r.source_id: r for r in s.scalars(select(Run).where(Run.id.in_(list(latest.values()))))}
+    done: dict[int, list[str]] = {}
+    for sid, kind in s.execute(
+        select(Run.source_id, Run.kind)
+        .where(Run.source_id.in_(ids), Run.kind.in_(jobs), Run.status == "done")
+        .distinct()
+    ):
+        if sid is not None:
+            done.setdefault(sid, []).append(kind)
+    moments: dict[int, int] = dict(
+        s.execute(
+            select(Moment.source_id, func.count()).where(Moment.source_id.in_(ids)).group_by(Moment.source_id)
+        ).all()
+    )
+    unanswered: dict[int, int] = dict(
+        s.execute(
+            select(Moment.source_id, func.count())
+            .where(Moment.source_id.in_(ids), Moment.decision == PENDING)
+            .group_by(Moment.source_id)
+        ).all()
+    )
+    clips: dict[int, int] = dict(
+        s.execute(
+            select(Clip.source_id, func.count())
+            .where(Clip.source_id.in_(ids), Clip.is_current)
+            .group_by(Clip.source_id)
+        ).all()
+    )
+    out: dict[int, dict[str, Any]] = {}
+    for sid in ids:
+        run = runs.get(sid)
+        p = (run.progress or {}) if run else {}
+        made = {
+            "moments": moments.get(sid, 0),
+            "unanswered": unanswered.get(sid, 0),
+            "clips": clips.get(sid, 0),
+        }
+        out[sid] = {
+            # clips from the command line (no app job) still count as processed
+            "state": run.status if run else ("done" if made["clips"] or made["moments"] else "new"),
+            "job": run.kind if run else None,
+            "pct": p.get("pct") if run and run.status == RUNNING else None,
+            "step": p.get("step") if run and run.status == RUNNING else None,
+            "error": run.error if run else None,
+            "finished_at": run.finished_at if run else None,
+            "done": sorted(done.get(sid, []), key=jobs.index),
+            **made,
+        }
+    return out

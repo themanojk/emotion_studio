@@ -40,6 +40,25 @@ class DatasetStats(BaseModel):
     machine_moments: dict[str, int]
 
 
+class SourceProgress(BaseModel):
+    """How far a recording has got: its latest job, and what it has produced so far."""
+
+    state: Literal["new", "queued", "running", "done", "failed"] = Field(
+        description="new: never processed; else the state of its latest scan, build or split"
+    )
+    job: Literal["find", "build", "split"] | None = None
+    pct: int | None = None
+    step: str | None = None
+    error: str | None = None
+    finished_at: datetime | None = None
+    moments: int = Field(0, description="candidate moments found")
+    unanswered: int = Field(0, description="moments still waiting for a Yes or No")
+    clips: int = Field(0, description="current clips cut from it")
+    done: list[Literal["find", "build", "split"]] = Field(
+        default_factory=list, description="jobs that have finished on it at least once"
+    )
+
+
 class SourceOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -58,6 +77,7 @@ class SourceOut(BaseModel):
     added_at: datetime
     rights_status: Literal["pending", "approved", "rejected"]
     rights_evidence_ref: str | None
+    progress: SourceProgress | None = Field(None, description="in the library list only")
 
 
 class YouTubeImport(BaseModel):

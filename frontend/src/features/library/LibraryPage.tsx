@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/table";
 import { hhmmss } from "@/lib/format";
 
+import { ProcessingCell } from "./ProcessingCell";
 import { SourceSpeakers } from "./SourceSpeakers";
 import { RightsCell } from "./RightsCell";
 import { UploadButton } from "./UploadButton";
@@ -50,6 +51,7 @@ export function LibraryPage() {
                   <TableHead className="w-12 pl-4">#</TableHead>
                   <TableHead>File</TableHead>
                   <TableHead>Length</TableHead>
+                  <TableHead>Processing</TableHead>
                   <TableHead>Preview (30 sec)</TableHead>
                   <TableHead>Speakers</TableHead>
                   <TableHead>Rights</TableHead>
@@ -77,6 +79,9 @@ export function LibraryPage() {
                     <TableCell className="tabular-nums">
                       {s.duration_s == null ? "?" : hhmmss(s.duration_s)}
                     </TableCell>
+                    <TableCell className="min-w-52 whitespace-normal">
+                      <ProcessingCell progress={s.progress} />
+                    </TableCell>
                     <TableCell>
                       <audio
                         controls
@@ -98,11 +103,19 @@ export function LibraryPage() {
                       {new Date(s.added_at).toLocaleDateString()}
                     </TableCell>
                     <TableCell className={`pr-4 text-right ${stickyEnd}`}>
-                      <Button asChild size="sm">
-                        <Link to={`/library/${s.id}`}>
-                          <RadarIcon aria-hidden /> Find laughs
-                        </Link>
-                      </Button>
+                      {!s.progress || s.progress.state === "new" ? (
+                        <Button asChild size="sm">
+                          <Link to={`/library/${s.id}`}>
+                            <RadarIcon aria-hidden /> Find laughs
+                          </Link>
+                        </Button>
+                      ) : (
+                        <Button asChild size="sm" variant="outline">
+                          <Link to={`/library/${s.id}`}>
+                            <FolderOpenIcon aria-hidden /> Open
+                          </Link>
+                        </Button>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}

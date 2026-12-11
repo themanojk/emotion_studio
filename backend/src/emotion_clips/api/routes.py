@@ -12,7 +12,7 @@ from ..db import Project, Source
 from ..db.repo import dataset_summary
 from . import auth
 from .deps import SessionDep
-from .schemas import Dashboard, DatasetStats, Health, SourceOut
+from .schemas import Dashboard, DatasetStats, Health, SourceOut, SourceProgress
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1")
@@ -48,5 +48,13 @@ def dashboard(s: SessionDep, project: str | None = None, tenant: str | None = No
 def list_sources(s: SessionDep, tenant: str | None = None) -> list[SourceOut]:
     """Recordings of the tenant, newest first."""
     t = auth.tenant(s, tenant)
-    rows = s.scalars(select(Source).join(Project).where(Project.tenant_id == t.id).order_by(Source.id.desc()))
-    return [SourceOut.model_validate(r) for r in rows]
+    from ..services.moments import source_progress
+
+    rows = list(
+        s.scalars(select(Source).join(Project).where(Project.tenant_id == t.id).order_by(Source.id.desc()))
+    )
+    progress = source_progress(s, [r.id for r in rows])
+    return [
+        SourceOut.model_validate(r).model_copy(update={"progress": SourceProgress(**progress[r.id])})
+        for r in rows
+    ]

@@ -1692,6 +1692,53 @@ export interface components {
             rights_status: "pending" | "approved" | "rejected";
             /** Rights Evidence Ref */
             rights_evidence_ref: string | null;
+            /** @description in the library list only */
+            progress?: components["schemas"]["SourceProgress"] | null;
+        };
+        /**
+         * SourceProgress
+         * @description How far a recording has got: its latest job, and what it has produced so far.
+         */
+        SourceProgress: {
+            /**
+             * State
+             * @description new: never processed; else the state of its latest scan, build or split
+             * @enum {string}
+             */
+            state: "new" | "queued" | "running" | "done" | "failed";
+            /** Job */
+            job?: ("find" | "build" | "split") | null;
+            /** Pct */
+            pct?: number | null;
+            /** Step */
+            step?: string | null;
+            /** Error */
+            error?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /**
+             * Moments
+             * @description candidate moments found
+             * @default 0
+             */
+            moments: number;
+            /**
+             * Unanswered
+             * @description moments still waiting for a Yes or No
+             * @default 0
+             */
+            unanswered: number;
+            /**
+             * Clips
+             * @description current clips cut from it
+             * @default 0
+             */
+            clips: number;
+            /**
+             * Done
+             * @description jobs that have finished on it at least once
+             */
+            done?: ("find" | "build" | "split")[];
         };
         /**
          * SourceRightsEdit
