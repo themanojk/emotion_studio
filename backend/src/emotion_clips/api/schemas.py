@@ -46,7 +46,7 @@ class SourceProgress(BaseModel):
     state: Literal["new", "queued", "running", "done", "failed"] = Field(
         description="new: never processed; else the state of its latest scan, build or split"
     )
-    job: Literal["find", "build", "split"] | None = None
+    job: Literal["analyse", "find", "build", "split"] | None = None
     pct: int | None = None
     step: str | None = None
     error: str | None = None
@@ -54,7 +54,7 @@ class SourceProgress(BaseModel):
     moments: int = Field(0, description="candidate moments found")
     unanswered: int = Field(0, description="moments still waiting for a Yes or No")
     clips: int = Field(0, description="current clips cut from it")
-    done: list[Literal["find", "build", "split"]] = Field(
+    done: list[Literal["analyse", "find", "build", "split"]] = Field(
         default_factory=list, description="jobs that have finished on it at least once"
     )
 
@@ -249,6 +249,11 @@ class MomentOut(BaseModel):
     music: float | None
     crowd: float | None
     clips: list[MomentClip]
+    voice: int | None = Field(
+        None, description="suggested: which voice laughs (1 talks most), from the analysis; not reviewed"
+    )
+    voice_confidence: float | None = None
+    voice_ambiguous: bool = Field(False, description="two voices are about as likely")
 
 
 class RunStage(BaseModel):
@@ -271,7 +276,7 @@ class RunLogLine(BaseModel):
 class RunOut(BaseModel):
     id: int
     source_id: int | None = None
-    kind: Literal["find", "build", "split", "export", "import"]
+    kind: Literal["analyse", "find", "build", "split", "export", "import"]
     status: Literal["queued", "running", "done", "failed"]
     step: str | None
     pct: int | None
@@ -297,7 +302,7 @@ class SourceRuns(BaseModel):
 
 class ProcessRequest(BaseModel):
     source_ids: list[int] = Field(min_length=1, max_length=100)
-    job: Literal["find", "split"]
+    job: Literal["analyse", "find", "split"]
 
 
 class ProcessResult(BaseModel):
@@ -312,7 +317,9 @@ class MomentsPage(BaseModel):
     threshold: float
     moments: list[MomentOut]
     to_build: int = Field(description="yes answers without a clip yet")
-    runs: list[RunOut] = Field(description="the last scan and the last build, newest first")
+    runs: list[RunOut] = Field(description="the last job of each kind, newest first")
+    analysed: bool = Field(False, description="who speaks when and the sound scores are saved")
+    voices: int | None = Field(None, description="voices the analysis found")
 
 
 class DecisionEdit(BaseModel):

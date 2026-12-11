@@ -470,6 +470,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources/{source_id}/analyse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Analysis
+         * @description Queue the analysis of a recording: who speaks when across all of it, and the sound scores.
+         *     Saved once; finding laughs, building clips and splitting by speaker reuse it.
+         */
+        post: operations["start_analysis_api_v1_sources__source_id__analyse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sources/{source_id}/scan": {
         parameters: {
             query?: never;
@@ -1440,6 +1461,19 @@ export interface components {
             crowd: number | null;
             /** Clips */
             clips: components["schemas"]["MomentClip"][];
+            /**
+             * Voice
+             * @description suggested: which voice laughs (1 talks most), from the analysis; not reviewed
+             */
+            voice?: number | null;
+            /** Voice Confidence */
+            voice_confidence?: number | null;
+            /**
+             * Voice Ambiguous
+             * @description two voices are about as likely
+             * @default false
+             */
+            voice_ambiguous: boolean;
         };
         /** MomentsPage */
         MomentsPage: {
@@ -1457,9 +1491,20 @@ export interface components {
             to_build: number;
             /**
              * Runs
-             * @description the last scan and the last build, newest first
+             * @description the last job of each kind, newest first
              */
             runs: components["schemas"]["RunOut"][];
+            /**
+             * Analysed
+             * @description who speaks when and the sound scores are saved
+             * @default false
+             */
+            analysed: boolean;
+            /**
+             * Voices
+             * @description voices the analysis found
+             */
+            voices?: number | null;
         };
         /** ProcessRequest */
         ProcessRequest: {
@@ -1469,7 +1514,7 @@ export interface components {
              * Job
              * @enum {string}
              */
-            job: "find" | "split";
+            job: "analyse" | "find" | "split";
         };
         /** ProcessResult */
         ProcessResult: {
@@ -2027,7 +2072,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "find" | "build" | "split" | "export" | "import";
+            kind: "analyse" | "find" | "build" | "split" | "export" | "import";
             /**
              * Status
              * @enum {string}
@@ -2162,7 +2207,7 @@ export interface components {
              */
             state: "new" | "queued" | "running" | "done" | "failed";
             /** Job */
-            job?: ("find" | "build" | "split") | null;
+            job?: ("analyse" | "find" | "build" | "split") | null;
             /** Pct */
             pct?: number | null;
             /** Step */
@@ -2193,7 +2238,7 @@ export interface components {
              * Done
              * @description jobs that have finished on it at least once
              */
-            done?: ("find" | "build" | "split")[];
+            done?: ("analyse" | "find" | "build" | "split")[];
         };
         /**
          * SourceRightsEdit
@@ -3306,6 +3351,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProcessResult"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_analysis_api_v1_sources__source_id__analyse_post: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path: {
+                source_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunOut"];
                 };
             };
             /** @description Validation Error */

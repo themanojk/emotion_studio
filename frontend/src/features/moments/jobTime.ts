@@ -60,6 +60,7 @@ export const dayTime = (iso: string) =>
 
 /** What each kind of job is called. */
 export const NAME = {
+  analyse: "Analysing audio",
   find: "Finding laughs",
   build: "Building clips",
   split: "Splitting by speaker",

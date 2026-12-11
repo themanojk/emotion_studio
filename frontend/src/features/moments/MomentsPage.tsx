@@ -1,4 +1,4 @@
-import { HammerIcon, RadarIcon, SparklesIcon, UsersIcon } from "lucide-react";
+import { AudioLinesIcon, HammerIcon, RadarIcon, SparklesIcon, UsersIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { toast } from "sonner";
@@ -24,6 +24,7 @@ export function MomentsPage() {
   const sourceId = Number(useParams().sourceId);
   const { data, isPending, error } = useMoments(sourceId);
   const decide = useDecide(sourceId);
+  const analyse = useStartJob(sourceId, "analyse");
   const scan = useStartJob(sourceId, "scan");
   const build = useStartJob(sourceId, "build");
   const split = useStartJob(sourceId, "split");
@@ -47,11 +48,13 @@ export function MomentsPage() {
     const key = `${lastRun.id}:${lastRun.status}`;
     if (seen.current && seen.current !== key && lastRun.status === "done")
       toast.success(
-        lastRun.kind === "find"
-          ? `Scan done: ${lastRun.added ?? 0} new moments to listen to`
-          : lastRun.kind === "split"
-            ? `Split done: ${lastRun.added ?? 0} new speaker clips`
-            : "Clips built: they are in Review",
+        lastRun.kind === "analyse"
+          ? "Analysis done: Find laughs now takes seconds"
+          : lastRun.kind === "find"
+            ? `Scan done: ${lastRun.added ?? 0} new moments to listen to`
+            : lastRun.kind === "split"
+              ? `Split done: ${lastRun.added ?? 0} new speaker clips`
+              : "Clips built: they are in Review",
       );
     seen.current = key;
   }, [lastRun]);
@@ -111,9 +114,19 @@ export function MomentsPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const analyseButton = (
+    <SaveButton
+      saving={analyse.isPending}
+      disabled={running != null}
+      title="Who speaks when across the whole recording, and the laughter scores: worked out once, then Find laughs, Build and Split reuse them"
+      onClick={() => analyse.mutate(undefined, { onError: (e) => toast.error(e.message) })}
+    >
+      <AudioLinesIcon aria-hidden /> Analyse audio
+    </SaveButton>
+  );
   const scanButton = (
     <SaveButton
-      variant={list.length ? "outline" : "default"}
+      variant={list.length || !data?.analysed ? "outline" : "default"}
       saving={scan.isPending}
       disabled={running != null}
       onClick={() => scan.mutate(undefined, { onError: (e) => toast.error(e.message) })}
@@ -166,12 +179,21 @@ export function MomentsPage() {
         }
         actions={
           <>
+            {data && !data.analysed && analyseButton}
             {scanButton}
             {splitButton}
             {buildButton}
           </>
         }
       />
+      {data && (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <AudioLinesIcon aria-hidden className="size-4" />
+          {data.analysed
+            ? `Analysed: ${data.voices ?? 0} voice${data.voices === 1 ? "" : "s"} found. Each moment shows who most likely laughs (a suggestion).`
+            : "Not analysed yet. Analyse audio first: who speaks when and the laughter scores are worked out once, then finding laughs takes seconds and each laugh gets a likely speaker."}
+        </p>
+      )}
       {buildHint && list.length > 0 && (
         <p role="note" className="text-sm text-muted-foreground">
           {buildHint}{" "}

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-SCAN, BUILD, SPLIT = "find", "build", "split"
+SCAN, BUILD, SPLIT, ANALYSE = "find", "build", "split", "analyse"
 
 
 @dataclass(frozen=True)
@@ -24,6 +24,12 @@ class Step:
 
 
 PLANS: dict[str, list[Step]] = {
+    ANALYSE: [
+        Step("audio", "Reading the audio", ("reading the audio",)),
+        Step("speakers", "Finding who speaks when", ("finding who speaks", "who speaks")),
+        Step("sounds", "Scoring laughter and other sounds", ("sounds:",)),
+        Step("save", "Saving the analysis", ("saving the analysis",)),
+    ],
     SCAN: [
         Step("audio", "Reading the audio", ("reading the audio",)),
         Step("model", "Loading the sound model", ("loading the sound model",)),
@@ -110,7 +116,7 @@ def build_pct(step: str) -> int | None:
         # part i of n, k% into it: the parts before it are done
         done = int(m[1]) - 1 + int(m[3] or 0) / 100
         return 5 + round(55 * done / max(1, int(m[2])))
-    if step.startswith("diarization skipped"):
+    if step.startswith(("diarization skipped", "diarization: using")):
         return 60
     if step.startswith("voices"):
         return 62

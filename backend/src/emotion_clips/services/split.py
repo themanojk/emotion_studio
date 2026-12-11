@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -61,17 +60,11 @@ def voice_names(src: Source, n: int) -> list[str]:
 
 def run_split(run_id: int) -> None:
     """Worker side of a split."""
-    from ..cli import parse_args
     from ..pipeline.asr import VoskASR
-    from ..pipeline.audio import load_audio, pick_device, resample
+    from ..pipeline.audio import load_audio
     from ..pipeline.detect import detect_laughs
-    from ..pipeline.speakers import (
-        EMB_SR,
-        SpeakerEmbedder,
-        attribute_laughs,
-        build_diarizer,
-        diarization_pct,
-    )
+    from ..pipeline.speakers import attribute_laughs
+    from .analysis import diarization_args, who_speaks
 
     with _job(run_id, SPLIT) as (run, src, report):
         n_speakers = run.params.get("speakers")
@@ -82,40 +75,14 @@ def run_split(run_id: int) -> None:
             auto = project.auto_approve
             tenant_id = project.tenant_id
 
-        # first the audio as a whole (who speaks when), then the laughs within it
+        # first the audio as a whole (who speaks when, saved by an analysis), then the laughs in it
         report("reading the audio", 1)
         path = local_media(str(src.path))
         y, sr = load_audio(path)
-        total = len(y) / sr
-        argv = ["--input", str(path), "--permission", "--diarize-all"]
-        if n_speakers:
-            argv += ["--num-speakers", str(n_speakers)]
-        args = parse_args(argv)  # type: ignore[no-untyped-call]
-        device = pick_device(args.device)
-        # checkpoints, next to the cached scores: a stopped or failed split carries on from them
-        saved = cache_dir(src)
+        args = diarization_args(n_speakers)
+        saved = cache_dir(src)  # checkpoints: a stopped or failed split carries on from them
         saved.mkdir(parents=True, exist_ok=True)
-        model_slug = re.sub(r"[^A-Za-z0-9]+", "-", str(args.diarization_model)).strip("-")
-        turns_file = saved / f"split-turns-{model_slug}-{n_speakers or 'auto'}.json"
-        raw: list[tuple[float, float, str]]
-        if turns_file.is_file():
-            report("who speaks: using the saved result", 35)
-            raw = [(float(a), float(b), str(lab)) for a, b, lab in json.loads(turns_file.read_text())]
-        else:
-            report(f"finding who speaks across {total / 60:.0f} min (the longest step)", 3)
-            diarizer = build_diarizer(args, SpeakerEmbedder(device), device)  # type: ignore[no-untyped-call]
-            shown = {"at": -1}
-
-            def diarizing(step: str, done: int, steps: int) -> None:
-                share = diarization_pct(step, done, steps)
-                if share > shown["at"]:
-                    shown["at"] = share
-                    report(
-                        f"finding who speaks: {share}% of {total / 60:.0f} min", 3 + round(32 * share / 100)
-                    )
-
-            raw = diarizer(resample(y, sr, EMB_SR), num_speakers=n_speakers, progress=diarizing)
-            _write_atomic(turns_file, json.dumps(raw))
+        raw = who_speaks(src, y, sr, report, n_speakers, 3, 35)
 
         def scoring(step: str, pct: int | None = None) -> None:
             report(f"laughter: {step}", None if pct is None else 35 + round(pct * 0.1))
@@ -124,7 +91,7 @@ def run_split(run_id: int) -> None:
         talk: dict[str, float] = {}
         for a, b, lab in raw:
             talk[lab] = talk.get(lab, 0.0) + (b - a)
-        order = sorted(talk, key=lambda k: -talk[k])  # voice 1 talks most
+        order = sorted(talk, key=lambda k: -talk[k])  # voice 1 talks most (analysis.voices)
         keys = {lab: f"src{src.id}-voice{i}" for i, lab in enumerate(order, 1)}
         voice_name = {keys[lab]: names[i] if i < len(names) else keys[lab] for i, lab in enumerate(order)}
         turns = [{"start": a, "end": b, "speaker": keys[lab]} for a, b, lab in sorted(raw) if b - a > 0.05]

@@ -45,8 +45,9 @@ from .steps import Tracker, build_pct
 
 logger = logging.getLogger(__name__)
 
-SCAN, BUILD, SPLIT = "find", "build", "split"
-_JOB_NAMES = {SCAN: "scan", BUILD: "build", SPLIT: "speaker split"}
+SCAN, BUILD, SPLIT, ANALYSE = "find", "build", "split", "analyse"
+APP_JOBS = (ANALYSE, SCAN, BUILD, SPLIT)  # the jobs people start from the app
+_JOB_NAMES = {SCAN: "scan", BUILD: "build", SPLIT: "speaker split", ANALYSE: "analysis"}
 QUEUED, RUNNING = "queued", "running"
 SNIPPET_SR = 16000
 SNIPPET_PAD_S = 4.0  # context before and after a moment, so the listener hears what led up to it
@@ -242,7 +243,7 @@ def _busy(s: Session, src: Source) -> Run | None:
         .where(
             Run.source_id == src.id,
             Run.status.in_((QUEUED, RUNNING)),
-            Run.kind.in_((SCAN, BUILD, SPLIT)),
+            Run.kind.in_(APP_JOBS),
             Run.progress.is_not(None),  # queued by the app (a terminal run reports no progress)
         )
         .order_by(Run.id.desc())
@@ -266,7 +267,7 @@ def _busy(s: Session, src: Source) -> Run | None:
 def latest_runs(s: Session, src: Source) -> list[Run]:
     """The last scan, build and speaker split of a recording, newest first."""
     out = []
-    for kind in (SCAN, BUILD, SPLIT):
+    for kind in APP_JOBS:
         r = s.scalar(
             select(Run)
             .where(Run.source_id == src.id, Run.kind == kind, Run.progress.is_not(None))
@@ -667,6 +668,7 @@ def run_build(run_id: int) -> None:
             tenant = s.get(Tenant, project.tenant_id)
             assert tenant is not None
             project_name, tenant_slug = project.name, tenant.slug
+            n_speakers = len(s.get_one(Source, src.id).upload_speakers) or None
         at = ",".join(f"{float(t):.2f}" for t in run.params.get("moments", []))
         argv = [
             "--input", str(local_media(src.path)) if src.path else "",
@@ -680,6 +682,11 @@ def run_build(run_id: int) -> None:
         ]  # fmt: skip
         if run.params.get("by"):
             argv += ["--reviewer", str(run.params["by"])]
+        from .analysis import turns_file
+
+        analysed = turns_file(src, n_speakers)
+        if analysed.is_file():  # who speaks was worked out by an analysis: not again
+            argv += ["--saved-turns", str(analysed)]
         handler = _StepHandler(report)
         root = logging.getLogger("emotion_clips")
         root.addHandler(handler)
@@ -707,7 +714,7 @@ def source_progress(s: Session, source_ids: list[int]) -> dict[int, dict[str, An
     if not source_ids:
         return {}
     ids = list(source_ids)
-    jobs = (SCAN, BUILD, SPLIT)
+    jobs = APP_JOBS
     latest: dict[int, int] = dict(
         s.execute(  # type: ignore[arg-type]
             select(Run.source_id, func.max(Run.id))

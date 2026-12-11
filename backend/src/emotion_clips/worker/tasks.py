@@ -1,6 +1,6 @@
 """Worker entry point (make worker): two dramatiq workers, one thread each.
 
-- queue "speakers": speaker splits (long: diarization and speech recognition on a whole recording)
+- queue "speakers": analyses and speaker splits (long: diarization of a whole recording)
 - queue "default": scans and builds (minutes), so they never wait behind an hour-long split
 One thread per worker: a job's models stay loaded on one device and two jobs of a kind never
 compete for it. Each worker also runs job recovery (see services/jobs.py): every minute, lost
@@ -55,10 +55,18 @@ def split(run_id: int) -> None:
     run_split(run_id)
 
 
+@dramatiq.actor(max_retries=0, time_limit=6 * HOURS, queue_name=SPEAKERS)
+def analyse(run_id: int) -> None:
+    """Analyse a recording: who speaks when, and the sound scores (saved for the other jobs)."""
+    from ..services.analysis import run_analysis
+
+    run_analysis(run_id)
+
+
 def enqueue(kind: str, run_id: int) -> str:
     """Send a queued run to the worker. Returns "<queue>:<id>" of the message in Redis, so job
     recovery can tell whether it is still waiting there."""
-    actor = {"find": scan, "split": split}.get(kind, build)
+    actor = {"find": scan, "split": split, "analyse": analyse}.get(kind, build)
     message = actor.send(run_id)
     return f"{message.queue_name}:{message.options.get('redis_message_id', message.message_id)}"
 

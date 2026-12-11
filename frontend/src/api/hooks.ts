@@ -313,17 +313,19 @@ export function useDecide(sourceId: number) {
 }
 
 /** Queue a scan, a build or a speaker split of a recording. */
-export function useStartJob(sourceId: number, kind: "scan" | "build" | "split") {
+export function useStartJob(sourceId: number, kind: "analyse" | "scan" | "build" | "split") {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => {
       const params = { params: { path: { source_id: sourceId } } };
       return unwrap(
-        kind === "scan"
-          ? api.POST("/api/v1/sources/{source_id}/scan", params)
-          : kind === "split"
-            ? api.POST("/api/v1/sources/{source_id}/split", params)
-            : api.POST("/api/v1/sources/{source_id}/build", params),
+        kind === "analyse"
+          ? api.POST("/api/v1/sources/{source_id}/analyse", params)
+          : kind === "scan"
+            ? api.POST("/api/v1/sources/{source_id}/scan", params)
+            : kind === "split"
+              ? api.POST("/api/v1/sources/{source_id}/split", params)
+              : api.POST("/api/v1/sources/{source_id}/build", params),
       );
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: ["moments", sourceId] }),

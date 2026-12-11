@@ -24,6 +24,7 @@ from ..db.models import Run, Source, Tenant, User
 from ..db.repo import finish_run
 from .clips import require_writer
 from .moments import (
+    ANALYSE,
     BUILD,
     INTERRUPTED,
     QUEUED,
@@ -141,8 +142,8 @@ def retry(s: Session, tenant: Tenant, user: User | None, run_id: int, enqueue: E
 
 def queue_positions(s: Session) -> dict[int, int]:
     """For each queued run, how many jobs are ahead of it on its worker (the one running included).
-    Scans and builds share one worker; speaker splits have their own (worker/tasks.py)."""
-    lane = {SCAN: "default", BUILD: "default", SPLIT: "speakers"}
+    Scans and builds share one worker; analyses and speaker splits have their own (worker/tasks.py)."""
+    lane = {SCAN: "default", BUILD: "default", SPLIT: "speakers", ANALYSE: "speakers"}
     busy = list(s.scalars(select(Run).where(Run.status.in_((QUEUED, RUNNING)), Run.kind.in_(lane))))
     ahead: dict[int, int] = {}
     seen: dict[str, int] = {}

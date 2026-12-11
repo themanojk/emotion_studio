@@ -24,6 +24,9 @@ const moment = (id: number, at_s: number, score: number, over: Partial<Moment> =
   music: 0,
   crowd: 0,
   clips: [],
+  voice: null,
+  voice_confidence: null,
+  voice_ambiguous: false,
   ...over,
 });
 
@@ -38,6 +41,8 @@ const page = (moments: Moment[], over: Partial<Page> = {}): Page => ({
     added_at: "2026-12-10T00:00:00Z",
   } as Page["source"],
   category: "laugh",
+  analysed: false,
+  voices: null,
   threshold: 0.07,
   moments,
   to_build: moments.filter((m) => m.decision === "accepted" && m.clips.length === 0).length,
@@ -253,4 +258,22 @@ test("a build's steps become a share of the work in plain words", async () => {
     text: "Transcribing and cutting clip 21 of 42 (1:23:45)",
   });
   expect(runProgress({ ...run("listening"), kind: "find", pct: 40 }).pct).toBe(40);
+});
+
+test("an analysed recording says so and shows who most likely laughs", async () => {
+  data = page([moment(1, 1029, 0.097, { voice: 2, voice_confidence: 0.8 })], {
+    analysed: true,
+    voices: 2,
+  });
+  renderPage();
+  expect(await screen.findByText(/Analysed: 2 voices found/)).toBeInTheDocument();
+  expect(screen.getByRole("cell", { name: "Voice 2" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Analyse audio/ })).not.toBeInTheDocument();
+});
+
+test("a recording not analysed yet offers Analyse audio first", async () => {
+  data = page([]);
+  renderPage();
+  expect(await screen.findByText(/Not analysed yet/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Analyse audio/ })).toBeInTheDocument();
 });

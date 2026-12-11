@@ -1,4 +1,4 @@
-import { FolderOpenIcon, RadarIcon, UsersIcon, XIcon } from "lucide-react";
+import { AudioLinesIcon, FolderOpenIcon, RadarIcon, UsersIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -45,7 +45,11 @@ function useTracked() {
   return [ids, setIds] as const;
 }
 
-const JOB_WORDS: Record<ProcessJob, string> = { find: "Find laughs", split: "Split by speaker" };
+const JOB_WORDS: Record<ProcessJob, string> = {
+  analyse: "Analyse audio",
+  find: "Find laughs",
+  split: "Split by speaker",
+};
 
 /** The recordings the studio knows about. Pick several to process them together and follow them
  * in one place; every job's steps and log stay viewable after it ends. */
@@ -99,7 +103,7 @@ export function LibraryPage() {
       <PageHeader
         id="lib-title"
         title="Library"
-        description="Source recordings. Upload a recording, then choose Find laughs when you want to process it. Listen to the candidates, answer Yes or No, and build clips from the Yes answers. The originals are never changed."
+        description="Source recordings. Upload, then Analyse audio (who speaks when and the laughter scores, worked out once), then Find laughs: listen, answer Yes or No, and build clips from the Yes answers. Tick several recordings to process them together. The originals are never changed."
         actions={<UploadButton />}
       />
       <YouTubeImport />
@@ -110,7 +114,20 @@ export function LibraryPage() {
           className="sticky top-2 z-10 flex flex-wrap items-center gap-2 rounded-lg border bg-background/95 p-2 pl-4 shadow-sm backdrop-blur"
         >
           <span className="mr-auto text-sm font-medium">{selected.size} selected</span>
-          <Button size="sm" disabled={process.isPending} onClick={() => run("find")}>
+          <Button
+            size="sm"
+            disabled={process.isPending}
+            onClick={() => run("analyse")}
+            title="Who speaks when, and the laughter scores: worked out once, then reused"
+          >
+            <AudioLinesIcon aria-hidden /> Analyse audio
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={process.isPending}
+            onClick={() => run("find")}
+          >
             <RadarIcon aria-hidden /> Find laughs
           </Button>
           <Button

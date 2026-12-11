@@ -65,6 +65,7 @@ def parse_args(argv=None):
     g.add_argument("--run-id", type=int, help=argparse.SUPPRESS)  # a run queued by the app
     # the scores a scan saved for this recording: a build from the app doesn't listen again
     g.add_argument("--saved-scores", type=Path, help=argparse.SUPPRESS)
+    g.add_argument("--saved-turns", type=Path, help=argparse.SUPPRESS)  # an analysis's who-speaks
     g.add_argument(
         "--neutral-ratio",
         type=float,

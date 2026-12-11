@@ -11,8 +11,18 @@ import { Progress } from "@/components/ui/progress";
 
 type Status = NonNullable<Source["progress"]>;
 
-const JOB = { find: "Finding laughs", build: "Building clips", split: "Splitting by speaker" };
-const DID = { find: "laughs found", build: "clips built", split: "split by speaker" };
+const JOB = {
+  analyse: "Analysing audio",
+  find: "Finding laughs",
+  build: "Building clips",
+  split: "Splitting by speaker",
+};
+const DID = {
+  analyse: "analysed",
+  find: "laughs found",
+  build: "clips built",
+  split: "split by speaker",
+};
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -83,7 +93,14 @@ export function ProcessingCell({ progress }: { progress?: Status | null }) {
           className={`text-xs ${cancelled ? "text-muted-foreground" : "text-destructive"}`}
           title={progress.error ?? undefined}
         >
-          Last {progress.job === "find" ? "scan" : progress.job === "split" ? "split" : "build"}{" "}
+          Last{" "}
+          {progress.job === "find"
+            ? "scan"
+            : progress.job === "split"
+              ? "split"
+              : progress.job === "analyse"
+                ? "analysis"
+                : "build"}{" "}
           {cancelled ? "cancelled" : "failed"}
         </p>
       )}

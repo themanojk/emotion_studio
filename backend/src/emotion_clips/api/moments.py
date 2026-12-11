@@ -101,7 +101,16 @@ def list_moments(source_id: int, s: SessionDep, tenant: str | None = None) -> Mo
         for r in rows
         for m in [r.moment]
     ]
+    # who laughs: a suggestion from the saved analysis, worked out when asked (never stored)
+    from ..services.analysis import is_analysed, saved_turns, voices, who_laughed
+
+    turns = saved_turns(src)
+    if turns:
+        for m, who in zip(moments, who_laughed(turns, [(m.start_s, m.end_s) for m in moments]), strict=True):
+            m.voice, m.voice_confidence, m.voice_ambiguous = who["voice"], who["confidence"], who["ambiguous"]
     return MomentsPage(
+        analysed=is_analysed(src),
+        voices=len(voices(turns)) if turns else None,
         source=SourceOut.model_validate(src),
         category=cat.name,
         threshold=cat.threshold,
@@ -173,7 +182,7 @@ def list_runs(
         runs = list(
             s.scalars(
                 select(Run)
-                .where(Run.source_id == src.id, Run.kind.in_(("find", "build", "split")))
+                .where(Run.source_id == src.id, Run.kind.in_(svc.APP_JOBS))
                 .order_by(Run.id.desc())
                 .limit(limit)
             )
@@ -199,7 +208,9 @@ def process_sources(
 
     t = auth.tenant(s, tenant)
     user = require_writer(auth.user(s, t, x_user))
-    start = svc.start_scan if body.job == "find" else queue_split
+    from ..services.analysis import start_analysis
+
+    start = {"find": svc.start_scan, "split": queue_split, "analyse": start_analysis}[body.job]
     out = []
     for source_id in dict.fromkeys(body.source_ids):
         try:  # each queued job is committed on its own (services/moments._queue)
@@ -210,6 +221,19 @@ def process_sources(
             s.rollback()
             out.append(ProcessResult(source_id=source_id, error=str(e)))
     return out
+
+
+@router.post("/sources/{source_id}/analyse", response_model=RunOut, status_code=202)
+def start_analysis(
+    source_id: int, s: SessionDep, enqueue: EnqueueDep, x_user: UserHandle = None, tenant: str | None = None
+) -> RunOut:
+    """Queue the analysis of a recording: who speaks when across all of it, and the sound scores.
+    Saved once; finding laughs, building clips and splitting by speaker reuse it."""
+    from ..services.analysis import start_analysis as queue_analysis
+
+    t = auth.tenant(s, tenant)
+    user = auth.user(s, t, x_user)
+    return run_out(queue_analysis(s, t, source_id, user, enqueue))
 
 
 @router.post("/sources/{source_id}/scan", response_model=RunOut, status_code=202)
