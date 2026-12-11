@@ -275,7 +275,7 @@ def list_jobs(s: SessionDep, tenant: str | None = None) -> list[RemoteJobOut]:
         .order_by(RemoteMediaJob.created_at.desc())
         .limit(100)
     )
-    return [job_out(job) for job in jobs]
+    return [job_out(job) for job in jobs if not job.state.get("lane")]  # not the shared machines
 
 
 @router.post("", response_model=RemoteJobOut, status_code=201)

@@ -151,7 +151,7 @@ export function LibraryPage() {
               disabled={gpuBlocked != null}
               title={
                 gpuBlocked ??
-                "On rented machines: a GPU finds who speaks when; a split's clips are then made on a CPU machine. Costs money (owners and admins)."
+                "On rented machines: a GPU finds who speaks when; a split's clips are then made on a CPU machine. Several recordings share one GPU and one CPU machine, in turn. Costs money (owners and admins)."
               }
             >
               Remote GPU

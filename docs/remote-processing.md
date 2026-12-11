@@ -175,3 +175,21 @@ the audio and saves the clips with the import a local split uses (drafts, or app
 when the project approves automatically). The Library job lists both machines' steps. A split
 needs the GPU's frame scores, so it needs a bundle that sends `scores.npz` and has the `--split`
 stage: publish one first. Find laughs always runs on this Mac.
+
+**Shared machines** (`EMOTION_CLIPS_REMOTE_SHARED_MACHINES`, on by default;
+`services/remote_lanes.py`). Library jobs don't get a machine each: the team has one GPU machine
+and one CPU machine (a "lane" each: a `remote_media_jobs` row with `state.lane`), started when there
+is work and removed after `REMOTE_LANE_IDLE_SECONDS` (180) with nothing to do. A lane's machine
+installs the worker once, then runs `worker.remote lane`: it reads its queue (`queue.json` beside
+the jobs' folders, written only by the coordinator), runs each recording's stage as its own process
+(the same `worker.remote stage …` a machine of its own runs), and reports in `lane.json` (what it
+runs, what it finished, a check-in every 5 s). Each recording's progress, result and errors land in
+its own folder as before, so its job reads them as before. The GPU takes one recording at a time,
+the CPU machine `REMOTE_LANE_CPU_JOBS` (2). So several splits are a pipeline: the GPU machine
+analyses recording 2 while the CPU machine makes recording 1's clip list. A machine lives at most
+`REMOTE_LANE_MAX_SECONDS` (4 h; RunPod removes it then) and takes a recording only while it has a
+stage's time limit left. A recording's process that dies without an error (killed for memory) fails
+that recording only; a machine that stops checking in fails the recordings it was working on, and
+recordings it never reached join a new machine. Cancel in the Library takes a recording out of the
+queue, or stops its process. The Remote processing page doesn't list the lanes. With the setting off,
+every recording gets machines of its own, one recording at a time, as before.

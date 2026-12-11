@@ -55,9 +55,11 @@ def test_direct_install_payload_uses_secret_references_and_exec_arguments(monkey
         "--attempt",
         "1",
     ]
-    payload = bootstrap.bootstrap_payload(command, "gpu")
+    payload = bootstrap.bootstrap_payload(
+        command, "gpu", "gs://voice-emotion/GPU_POC/a #b/gpu/attempt-1/bootstrap.json"
+    )
     compile(payload["entrypoint"][2], "bootstrap", "exec")
     assert json.loads(payload["env"]["EMOTION_STAGE_ARGS"]) == command[3:]
     assert payload["env"]["EMOTION_CLIPS_REMOTE_ADC_JSON"] == "{{ RUNPOD_SECRET_gcs }}"
     assert payload["env"]["HF_TOKEN"] == "{{ RUNPOD_SECRET_hf }}"
-    assert "HF_TOKEN" not in bootstrap.bootstrap_payload(command, "cpu")["env"]
+    assert "HF_TOKEN" not in bootstrap.bootstrap_payload(command, "cpu", "gs://x/bootstrap.json")["env"]

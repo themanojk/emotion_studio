@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 from ..core.errors import UserError
 from ..core.remote_contract import Analysis, Artifact, JobSpec
 from ..core.remote_storage import RemoteStorage
+from ..core.settings import get_settings
 from ..db import session_scope
 from ..db.models import RemoteMediaJob, Run, Source, Tenant, User
 from ..db.repo import finish_run, start_run
@@ -120,6 +121,8 @@ def start_remote(
         job.state = {**job.state, "mode": "split", "run_id": run.id}
     else:
         job.state = {**job.state, "only": GPU, "run_id": run.id}
+    if get_settings().remote_shared_machines:  # one GPU and one CPU machine for all recordings
+        job.state = {**job.state, "lanes": True}
     start_job(job)
     run.params = {**run.params, "remote_job": job.id}
     s.flush()
@@ -179,7 +182,9 @@ def _events(run: Run, job: RemoteMediaJob) -> list[tuple[str, str]]:
     for stage in (CPU,) if resumed else (GPU, CPU):
         details: dict[str, Any] = job.state.get(stage, {})
         machine = stage.upper()
-        if details.get("attempted_at"):
+        if details.get("lane"):
+            out += _lane_events(job, stage, details)
+        elif details.get("attempted_at"):
             name = details.get("gpu_type") if stage == GPU else None
             out.append(
                 (details["attempted_at"], f"Starting the {machine} machine{f' ({name})' if name else ''}")
@@ -192,11 +197,42 @@ def _events(run: Run, job: RemoteMediaJob) -> list[tuple[str, str]]:
     return out
 
 
+def _lane_events(job: RemoteMediaJob, stage: str, details: dict[str, Any]) -> list[tuple[str, str]]:
+    """A recording on a shared machine: waiting for it, and the machine's own start and set-up
+    only when those happened after the recording joined its queue (otherwise it was ready)."""
+    from sqlalchemy.orm import object_session
+
+    queued = details.get("queued_at")
+    out = [(queued, "Waiting for the CPU machine")] if stage == CPU and queued else []
+    s = object_session(job)
+    lane = s.get(RemoteMediaJob, details["lane"]) if s is not None else None
+    if lane is None or not queued:
+        return out
+    machine: dict[str, Any] = lane.state.get(stage, {})
+    since = _when(queued)
+    if machine.get("attempted_at") and _when(machine["attempted_at"]) >= since:
+        name = machine.get("gpu_type") if stage == GPU else None
+        out.append(
+            (machine["attempted_at"], f"Starting the {stage.upper()} machine{f' ({name})' if name else ''}")
+        )
+        out += [
+            (step["started_at"], str(step["name"]))
+            for step in machine.get("steps", [])
+            if step.get("started_at")
+        ]
+    return out
+
+
+def _when(at: str) -> datetime:
+    when = datetime.fromisoformat(at.replace("Z", "+00:00"))
+    return when if when.tzinfo else when.replace(tzinfo=UTC)
+
+
 def _show(run: Run, job: RemoteMediaJob, extra: list[tuple[str, str]] | None = None) -> Tracker:
     tracker = Tracker(PLAN[run.kind])
     log: list[dict[str, str]] = []
     for at, text in [*_events(run, job), *(extra or [])]:
-        when = datetime.fromisoformat(at.replace("Z", "+00:00"))
+        when = _when(at)
         tracker.see(text, when)
         if len(log) < LOG_LINES:
             log.append({"at": when.isoformat(), "text": text})
@@ -317,8 +353,11 @@ def sync(s: Session, job: RemoteMediaJob, store: Any) -> None:
             cancel_job(job)
             logger.info("run %s was stopped: cancelling remote job %s", run.id, job.id)
         return
-    if job.status == "queued" and not job.state.get(GPU, {}).get("attempted_at"):
-        run.status = QUEUED
+    gpu = job.state.get(GPU, {})
+    if job.status == "queued" and job.state.get("stage", GPU) == GPU and not gpu.get("attempted_at"):
+        # in line for the shared GPU machine, or behind another recording's own machine; the
+        # next in line (its machine starting up for it) counts as running
+        run.status = RUNNING if gpu.get("ahead") == 0 else QUEUED
     elif job.status in ("launching", "running", "cleaning_up", "reconciling", "cancelling", "completed"):
         run.status = RUNNING
     if job.status == "failed":

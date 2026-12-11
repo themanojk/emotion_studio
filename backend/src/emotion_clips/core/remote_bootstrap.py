@@ -100,7 +100,7 @@ def bundle_worker(root: Path, store: RemoteStorage) -> Artifact:
         return store.put_file(uri, path, "application/gzip")
 
 
-def bootstrap_payload(command: list[str], stage: str) -> dict[str, Any]:
+def bootstrap_payload(command: list[str], stage: str, progress_uri: str) -> dict[str, Any]:
     """Use secret references and a short-lived signed source-code URL, never embed key material."""
     import json
 
@@ -114,10 +114,7 @@ def bootstrap_payload(command: list[str], stage: str) -> dict[str, Any]:
         "disk": 50,
         "env": {
             "EMOTION_BUNDLE_URL": signed_url(settings.runpod_bundle_uri),
-            "EMOTION_PROGRESS_URL": RemoteStorage().progress_url(
-                command[command.index("--spec") + 1].removesuffix("/spec.json")
-                + f"/{stage}/attempt-{command[command.index('--attempt') + 1]}/bootstrap.json"
-            ),
+            "EMOTION_PROGRESS_URL": RemoteStorage().progress_url(progress_uri),
             "EMOTION_BUNDLE_SHA256": settings.runpod_bundle_sha256,
             "EMOTION_STAGE": stage,
             "EMOTION_STAGE_ARGS": json.dumps(command[3:]),

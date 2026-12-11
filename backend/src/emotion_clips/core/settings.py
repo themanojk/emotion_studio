@@ -72,6 +72,12 @@ class Settings(BaseSettings):
     runpod_data_centers: list[str] = Field(default_factory=list)
     remote_stage_timeout_seconds: int = Field(default=3600, ge=300, le=86400)
     remote_poll_seconds: int = Field(default=15, ge=5, le=60)
+    # Library jobs share one GPU machine and one CPU machine that work through the recordings in
+    # turn (services/remote_lanes.py); off: a machine of its own for every recording, one at a time
+    remote_shared_machines: bool = True
+    remote_lane_idle_seconds: int = Field(default=180, ge=30, le=3600)  # a machine with nothing to do stops
+    remote_lane_max_seconds: int = Field(default=14400, ge=1800, le=86400)  # RunPod removes it by then
+    remote_lane_cpu_jobs: int = Field(default=2, ge=1, le=4)  # recordings at once on the CPU machine
     remote_diarization_model: str = "pyannote/speaker-diarization-community-1"
     remote_vosk_model: str = "vosk-model-hi-0.22"
     remote_cpu_workers: int = Field(default=4, ge=1, le=32)

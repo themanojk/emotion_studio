@@ -60,6 +60,7 @@ PLANS: dict[str, list[Step]] = {
         Step("sounds", "Scoring laughter and other sounds", ("detecting sound events",)),
         Step("check", "Checking the GPU's results", ("complete", "checking the results")),
         Step("remove", "Removing the GPU machine", ("removing the gpu machine",)),
+        Step("cpu_wait", "Waiting for the CPU machine", ("waiting for the cpu machine",)),
         Step("cpu_start", "Starting a CPU machine", ("starting the cpu machine",)),
         Step(
             "cpu_install",

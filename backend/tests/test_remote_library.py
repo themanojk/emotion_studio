@@ -45,6 +45,8 @@ class Store(MemoryStore):
 @pytest.fixture
 def remote(api, url, source, configured, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setenv("EMOTION_CLIPS_DATA", str(tmp_path / "data"))
+    # a machine of its own per recording; the shared machines: tests/test_remote_lanes.py
+    monkeypatch.setenv("EMOTION_CLIPS_REMOTE_SHARED_MACHINES", "false")
     from emotion_clips.core.settings import get_settings
 
     get_settings.cache_clear()

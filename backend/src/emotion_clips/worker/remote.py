@@ -34,6 +34,12 @@ def main() -> None:
     stage.add_argument("--attempt", required=True, type=int)
     stage.add_argument("--analysis-result", default="")
     stage.add_argument("--split", action="store_true", help="a Library split: the clip list only")
+    lane = sub.add_parser("lane", help="A shared machine's entry point: its queue's recordings in turn")
+    lane.add_argument("--root", required=True)
+    lane.add_argument("--stage", required=True, choices=["gpu", "cpu"])
+    lane.add_argument("--jobs", type=int, default=1)
+    lane.add_argument("--idle", type=int, default=180)
+    lane.add_argument("--until", required=True, help="stop taking recordings this late (ISO time)")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
     if args.command == "stage":
@@ -45,6 +51,14 @@ def main() -> None:
                 args.analysis_result,
                 split=args.split,
             )
+        return
+    if args.command == "lane":
+        from datetime import datetime
+
+        from ..services.remote_lanes import run_lane
+
+        with remote_adc():
+            run_lane(args.root, args.stage, args.jobs, args.idle, datetime.fromisoformat(args.until))
         return
     if args.command in {"submit", "start"}:
         with session_scope() as session:
