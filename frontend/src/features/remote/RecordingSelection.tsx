@@ -92,13 +92,11 @@ export function RecordingSelection({
   }
 
   return (
-    <Card className="space-y-4 p-5">
+    <Card className="min-w-0 gap-3 p-4">
       <h2 className="font-semibold">Select recordings</h2>
       <p className="text-sm text-muted-foreground">
-        Select multiple recordings from the configured cloud input folder. One GPU pod processes all
-        selected recordings, then shuts down. One CPU pod then cuts, transcribes, and uploads all
-        recordings. Setup runs once per stage. You can also select recordings tagged Processed;
-        preparing them creates a new reprocess draft and preserves their existing results.
+        Choose recordings for one batch. Processed recordings can be selected again; previous
+        results stay available.
       </p>
       {recordings.isPending && <p>Loading recordings…</p>}
       {recordings.error && <p role="alert">{recordings.error.message}</p>}
@@ -117,7 +115,7 @@ export function RecordingSelection({
           >
             Select eligible recordings
           </Button>
-          <div className="max-h-96 overflow-auto rounded-md border">
+          <div className="max-h-64 overflow-auto rounded-md border">
             {items.map((item) => (
               <div key={item.uri} className="flex items-start gap-3 border-b p-3 last:border-0">
                 <input
@@ -191,9 +189,7 @@ export function RecordingSelection({
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            Starting authorizes one shared GPU stage and one shared CPU stage at the limits above.
-            The automatic time limit applies to each whole stage, not to each recording. Preparing
-            alone starts no compute. Each recording has its own results folder.
+            Preparing is free. Starting authorizes paid compute within the configured limits.
           </p>
         </>
       )}
