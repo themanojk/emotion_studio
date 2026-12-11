@@ -3,11 +3,13 @@
 import uuid
 from datetime import UTC, datetime
 from unittest.mock import Mock
+
 import pytest
 from sqlalchemy import select
+
 from emotion_clips.core.errors import UserError
 from emotion_clips.db import session_scope
-from emotion_clips.db.models import Clip, Source, Speaker, Project, VoiceTrainingJob, VoiceCheckpoint
+from emotion_clips.db.models import Clip, Project, Source, Speaker, VoiceCheckpoint, VoiceTrainingJob
 from emotion_clips.db.repo import get_tenant
 from emotion_clips.services import training as svc
 from emotion_clips.services import training_coordinator as coordinator
@@ -342,8 +344,9 @@ def test_checkpoint_snapshot_import_once_and_failed_status(url):
 
 
 def test_runtime_validates_paths_probe_and_process_ownership(tmp_path, monkeypatch):
-    from emotion_clips.core import training_runtime as rt
     from types import SimpleNamespace
+
+    from emotion_clips.core import training_runtime as rt
 
     monkeypatch.setattr(rt, "get_settings", lambda: SimpleNamespace(training_runtime=tmp_path))
     with pytest.raises(UserError):
@@ -419,6 +422,7 @@ def test_catalog_duration_counts_only_current_eligible_clips_for_voice(client, u
 
 def test_only_owners_and_admins_can_start_paid_training_or_evaluation(client, url, monkeypatch):
     from types import SimpleNamespace
+
     from emotion_clips.api import auth
 
     body, _ = seed_data(url)
@@ -426,7 +430,12 @@ def test_only_owners_and_admins_can_start_paid_training_or_evaluation(client, ur
     job = client.post("/api/v1/training/jobs", json=body)
     assert job.status_code == 201
     assert client.post(f"/api/v1/training/jobs/{job.json()['id']}/start").status_code == 403
-    response = client.post("/api/v1/training/evaluations", json={
-        "checkpoint_ids": ["c" * 32], "environment": "cloud", "texts": ["Test sentence"],
-    })
+    response = client.post(
+        "/api/v1/training/evaluations",
+        json={
+            "checkpoint_ids": ["c" * 32],
+            "environment": "cloud",
+            "texts": ["Test sentence"],
+        },
+    )
     assert response.status_code == 403
