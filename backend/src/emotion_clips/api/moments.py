@@ -14,7 +14,7 @@ from ..core.settings import get_settings
 from ..db.models import Clip, Run, Tenant, User
 from ..services import moments as svc
 from ..services.clips import require_writer
-from ..services.moments import QueueUnavailableError
+from ..services.moments import ANALYSE, SPLIT, QueueUnavailableError
 from ..services.steps import Tracker
 from . import auth
 from .deps import SessionDep
@@ -214,12 +214,14 @@ def process_sources(
 
     start = {"find": svc.start_scan, "split": queue_split, "analyse": start_analysis}[body.job]
     if body.where == "gpu":
-        if body.job != "analyse":
-            raise UserError("Only Analyse audio runs on a remote GPU for now")
-        from ..services.remote_library import start_remote_analysis
+        if body.job == "find":
+            raise UserError("Find laughs runs on this Mac (it takes seconds once the audio is analysed)")
+        from ..services.remote_library import start_remote
+
+        kind = {"analyse": ANALYSE, "split": SPLIT}[body.job]
 
         def on_gpu(s_: Session, t_: Tenant, source_id: int, user_: User | None, _enqueue: object) -> Run:
-            run = start_remote_analysis(s_, t_, source_id, user_)
+            run = start_remote(s_, t_, source_id, user_, kind)
             s_.commit()
             return run
 

@@ -33,11 +33,18 @@ def main() -> None:
     stage.add_argument("--stage", required=True, choices=["gpu", "cpu"])
     stage.add_argument("--attempt", required=True, type=int)
     stage.add_argument("--analysis-result", default="")
+    stage.add_argument("--split", action="store_true", help="a Library split: the clip list only")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
     if args.command == "stage":
         with remote_adc():
-            run_stage(args.spec, cast(Literal["gpu", "cpu"], args.stage), args.attempt, args.analysis_result)
+            run_stage(
+                args.spec,
+                cast(Literal["gpu", "cpu"], args.stage),
+                args.attempt,
+                args.analysis_result,
+                split=args.split,
+            )
         return
     if args.command in {"submit", "start"}:
         with session_scope() as session:

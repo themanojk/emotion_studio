@@ -12,7 +12,6 @@ import json
 import logging
 import os
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +22,7 @@ from ..core.media import local_media
 from ..core.settings import get_settings
 from ..db import session_scope
 from ..db.models import Clip, Project, Run, Source, Tenant, User
-from ..pipeline.split import SplitOptions, clip_rows, reach_laughs, solo_pieces
+from ..pipeline.split import plan_split
 from .clips import ClipNotFoundError, require_writer
 from .moments import (
     SPLIT,
@@ -62,8 +61,6 @@ def run_split(run_id: int) -> None:
     """Worker side of a split."""
     from ..pipeline.asr import VoskASR
     from ..pipeline.audio import load_audio
-    from ..pipeline.detect import detect_laughs
-    from ..pipeline.speakers import attribute_laughs
     from .analysis import diarization_args, who_speaks
 
     with _job(run_id, SPLIT) as (run, src, report):
@@ -88,68 +85,37 @@ def run_split(run_id: int) -> None:
             report(f"laughter: {step}", None if pct is None else 35 + round(pct * 0.1))
 
         probs = _scores(src, scoring)
-        talk: dict[str, float] = {}
-        for a, b, lab in raw:
-            talk[lab] = talk.get(lab, 0.0) + (b - a)
-        order = sorted(talk, key=lambda k: -talk[k])  # voice 1 talks most (analysis.voices)
-        keys = {lab: f"src{src.id}-voice{i}" for i, lab in enumerate(order, 1)}
-        voice_name = {keys[lab]: names[i] if i < len(names) else keys[lab] for i, lab in enumerate(order)}
-        turns = [{"start": a, "end": b, "speaker": keys[lab]} for a, b, lab in sorted(raw) if b - a > 0.05]
-        logger.info(
-            "%s: %d voices (%s)",
-            src.file_name,
-            len(order),
-            ", ".join(f"{voice_name[keys[k]]}: {talk[k] / 60:.1f} min" for k in order),
-        )
-        o = SplitOptions(laugh_threshold=args.threshold)
-        laughs = detect_laughs(probs["laugh"], args.threshold, args.min_laugh, args.merge_gap)
-        attribute_laughs(laughs, turns)
-        by_owner: dict[str, list[dict[str, Any]]] = {}
-        for lg in laughs:
-            by_owner.setdefault(lg.get("owner") or "", []).append(lg)
-        pieces = reach_laughs(solo_pieces(turns, o.overlap_margin_s, o.join_gap_s), turns, by_owner, o)
-        pieces = [p for p in pieces if p["end"] - p["start"] >= o.min_s]
         report("loading the speech recogniser", 45)
         asr = VoskASR(args.vosk_model)
-        rows = []
         asr_file = saved / f"split-asr-{asr.name}.jsonl"
         heard = _read_transcripts(asr_file)
         if heard:
             logger.info("%s: %d stretches already transcribed", src.file_name, len(heard))
+        with asr_file.open("a", encoding="utf-8") as log:
 
-        def transcribe(p: dict[str, Any]) -> list[dict[str, Any]]:
-            done = heard.get(_stretch_key(p))
-            if done is not None:
-                return done
-            words = asr.words(y[int(p["start"] * sr) : int(p["end"] * sr)], sr)
-            return [{**w, "start": w["start"] + p["start"], "end": w["end"] + p["start"]} for w in words]
+            def keep(key: str, words: list[dict[str, Any]]) -> None:  # one line per stretch, as heard
+                log.write(json.dumps({"key": key, "words": words}, ensure_ascii=False) + "\n")
+                log.flush()
 
-        # Vosk decodes on one core per recogniser and releases the GIL: transcribe stretches in
-        # parallel, sharing one model, and cut them in order
-        with ThreadPoolExecutor(max_workers=ASR_THREADS) as pool, asr_file.open("a", encoding="utf-8") as log:
-            for i, (p, words) in enumerate(zip(pieces, pool.map(transcribe, pieces), strict=True), 1):
-                if _stretch_key(p) not in heard:  # one line per stretch, written as it is heard
-                    log.write(json.dumps({"key": _stretch_key(p), "words": words}, ensure_ascii=False) + "\n")
-                    log.flush()
-                if i == 1 or i % 5 == 0:
-                    report(
-                        f"transcribing and cutting: {i} of {len(pieces)} stretches",
-                        45 + round(45 * i / len(pieces)),
-                    )
-                for r in clip_rows(p, words, probs, by_owner, o):
-                    confs = [w["probability"] for w in r["words"] if w.get("probability") is not None]
-                    r.update(
-                        id=f"split{run_id}_{round(r['source_start'] * 100):08d}",
-                        speaker_name=voice_name[r["speaker"]],
-                        source_file=src.file_name,
-                        video_start=r["source_start"],
-                        asr_engine=asr.name,
-                        asr_confidence=round(sum(confs) / len(confs), 3) if confs else None,
-                        owner_confidence=None,
-                        owner_ambiguous=False,
-                        hindi_prob=None,
-                    )
-                    rows.append(r)
+            plan = plan_split(
+                raw,
+                y,
+                sr,
+                probs,
+                source_id=src.id,
+                run_id=run_id,
+                names=names,
+                detect=detect_args(args),
+                asr=asr,
+                threads=ASR_THREADS,
+                report=report,
+                heard=heard,
+                on_heard=keep,
+            )
+        rows, turns, stats = plan.rows, plan.turns, plan.stats
+        for r in rows:
+            r["source_file"] = src.file_name
+        logger.info("%s: %d voices, %d clips", src.file_name, len(plan.voices), len(rows))
         out = get_settings().data / "build" / f"split-{run_id}"
         out.mkdir(parents=True, exist_ok=True)
         (out / "metadata.jsonl").write_text(
@@ -157,12 +123,13 @@ def run_split(run_id: int) -> None:
         )
         (out / "turns.json").write_text(json.dumps(turns), encoding="utf-8")
         report(f"saving {len(rows)} clips", 90)
-        _ingest(src.id, out, src.file_name, run_id, rows, auto, tenant_id, o.stats, report)
-        logger.info("Split of %s: %s", src.file_name, o.stats)
+        _ingest(src.id, out, src.file_name, run_id, rows, auto, tenant_id, stats, report)
+        logger.info("Split of %s: %s", src.file_name, stats)
 
 
-def _stretch_key(p: dict[str, Any]) -> str:
-    return f"{p['speaker']}@{p['start']:.2f}-{p['end']:.2f}"
+def detect_args(args: Any) -> dict[str, float]:
+    """The laugh detector's settings a split uses (sent to a rented machine as they are)."""
+    return {"threshold": args.threshold, "min_laugh": args.min_laugh, "merge_gap": args.merge_gap}
 
 
 def _read_transcripts(path: Path) -> dict[str, list[dict[str, Any]]]:

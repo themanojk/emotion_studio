@@ -151,7 +151,7 @@ export function LibraryPage() {
               disabled={gpuBlocked != null}
               title={
                 gpuBlocked ??
-                "On a rented GPU: faster for long recordings, costs money (owners and admins). Analyse audio only for now."
+                "On rented machines: a GPU finds who speaks when; a split's clips are then made on a CPU machine. Costs money (owners and admins)."
               }
             >
               Remote GPU
@@ -177,8 +177,12 @@ export function LibraryPage() {
           <Button
             size="sm"
             variant="outline"
-            disabled={process.isPending || onGpu}
-            title={onGpu ? "Not on a remote GPU yet: choose This Mac" : undefined}
+            disabled={process.isPending}
+            title={
+              onGpu
+                ? "Who speaks when on a GPU, then a CPU machine transcribes and cuts the clips; they come into the Library"
+                : undefined
+            }
             onClick={() => run("split")}
           >
             <UsersIcon aria-hidden /> Split by speaker

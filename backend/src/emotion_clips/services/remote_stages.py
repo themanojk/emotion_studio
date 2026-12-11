@@ -7,6 +7,7 @@ import importlib.metadata
 import json
 import logging
 import multiprocessing
+import os
 import threading
 import time
 import traceback
@@ -630,6 +631,84 @@ def transcribe(
     ]
 
 
+SPLIT_SETTINGS = "library-split.json"  # what a Library split sends its CPU machine (no secrets)
+
+
+def split_clips(
+    spec: JobSpec, store: RemoteStorage, folder: Path, reporter: Reporter, analysis_result_uri: str
+) -> list[Artifact]:
+    """A Library "Split by speaker" on a rented CPU machine: the same clip list a split on the
+    Mac makes (services/split.py), from the GPU's speaker turns and sound scores. Only the list
+    (words, times, tags) comes back; the Library cuts the audio and saves the clips itself."""
+    import re
+
+    from ..pipeline.asr import VoskASR
+    from ..pipeline.split import plan_split
+
+    settings = store.read_json(f"{spec.output_uri}/{SPLIT_SETTINGS}")
+    if settings is None:
+        raise ValueError("The split's settings are missing")
+    value = store.read_json(analysis_result_uri)
+    if value is None:
+        raise ValueError("Verified GPU result is missing")
+    result = validate_result(store, value, spec, "gpu")
+    manifest = next(a for a in result.artifacts if a.uri.endswith("/analysis.json"))
+    analysis = Analysis.model_validate(read_artifact_json(store, manifest, folder))
+    if analysis.source != spec.source or analysis.job_id != spec.job_id:
+        raise ValueError("Analysis belongs to another source")
+    scores = next((a for a in result.artifacts if a.uri.endswith("/scores.npz")), None)
+    if scores is None:
+        raise ValueError("The GPU sent no sound scores (its worker bundle is older than this split)")
+    reporter.report("Downloading source", force=True, duration_ms=analysis.duration_ms)
+    source = folder / "source.media"
+    store.download(spec.source, source)
+    if digest_file(source) != analysis.source_sha256:
+        raise ValueError("Source checksum differs from GPU analysis")
+    reporter.report("Decoding audio", force=True)
+    # 16 kHz mono, the rate the recogniser listens at (this machine has no resampler)
+    pcm = folder / "source.wav"
+    decode_audio(source, pcm, 16000)
+    y, sr = sf.read(pcm, dtype="float32")
+    store.download(scores, folder / "scores.npz")
+    with np.load(folder / "scores.npz") as saved:
+        probs = {name: saved[name] for name in saved.files}
+    raw = [(t.start_ms / 1000, t.end_ms / 1000, t.speaker or "unknown") for t in analysis.turns]
+    reporter.report("Loading speech recogniser", force=True)
+    asr = VoskASR(str(cached_model(str(settings["vosk_model"]), reporter.report)))
+    count = re.compile(r"(\d+) of (\d+)")
+
+    def report(text: str, _pct: int | None = None) -> None:
+        got = count.search(text)
+        if got:
+            reporter.report("Transcribing and cutting", int(got[1]), int(got[2]), "stretches")
+
+    plan = plan_split(
+        raw,
+        y,
+        sr,
+        probs,
+        source_id=int(settings["source_id"]),
+        run_id=int(settings["run_id"]),
+        names=[str(n) for n in settings["names"]],
+        detect={k: float(v) for k, v in settings["detect"].items()},
+        asr=asr,
+        threads=max(1, (os.cpu_count() or 2) - 1),
+        report=report,
+    )
+    reporter.report("Saving clip list", force=True, clips=len(plan.rows))
+    rows_path = folder / "metadata.jsonl"
+    rows_path.write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in plan.rows), encoding="utf-8"
+    )
+    return [
+        store.put_file(f"{reporter.root}/metadata.jsonl", rows_path, "application/x-ndjson"),
+        store.put_json(
+            f"{reporter.root}/split.json",
+            {"job_id": spec.job_id, "turns": plan.turns, "stats": plan.stats, "voices": plan.voices},
+        ),
+    ]
+
+
 def run_stage(
     spec_uri: str,
     stage: Literal["gpu", "cpu"],
@@ -638,6 +717,7 @@ def run_stage(
     *,
     root_suffix: str = "",
     parent_reporter: Reporter | None = None,
+    split: bool = False,
 ) -> None:
     """Write completion last; failure never masquerades as a successful handoff."""
     store = RemoteStorage()
@@ -655,11 +735,12 @@ def run_stage(
     try:
         with TemporaryDirectory(prefix="emotion-stage-") as directory:
             folder = Path(directory)
-            artifacts = (
-                analyze(spec, store, folder, reporter)
-                if stage == "gpu"
-                else transcribe(spec, store, folder, reporter, analysis_result_uri)
-            )
+            if stage == "gpu":
+                artifacts = analyze(spec, store, folder, reporter)
+            elif split:
+                artifacts = split_clips(spec, store, folder, reporter, analysis_result_uri)
+            else:
+                artifacts = transcribe(spec, store, folder, reporter, analysis_result_uri)
         reporter.report("Saving resource measurements", force=True)
         reporter.close("completed")
         artifacts.append(

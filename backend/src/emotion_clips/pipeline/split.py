@@ -239,3 +239,97 @@ def clip_rows(
             }
         )
     return rows
+
+
+@dataclass
+class SplitPlan:
+    """Everything a split decides before audio is cut: the clip rows (with words), the voices'
+    turns, and the counts. Made the same way on this Mac and on a rented CPU machine."""
+
+    rows: list[dict[str, Any]]
+    turns: list[dict[str, Any]]
+    stats: dict[str, int]
+    voices: list[str]  # voice keys, most talk first
+
+
+def stretch_key(p: dict[str, Any]) -> str:
+    return f"{p['speaker']}@{p['start']:.2f}-{p['end']:.2f}"
+
+
+def plan_split(
+    raw: list[tuple[float, float, str]],
+    y: np.ndarray,
+    sr: int,
+    probs: dict[str, np.ndarray],
+    *,
+    source_id: int,
+    run_id: int,
+    names: list[str],
+    detect: dict[str, float],
+    asr: Any,
+    threads: int,
+    report: Any,
+    heard: dict[str, list[dict[str, Any]]] | None = None,
+    on_heard: Any = None,
+) -> SplitPlan:
+    """Who speaks when (`raw`: start, end, diarizer label) and the frame scores -> clip rows.
+
+    Voice 1 talks most; each voice gets `names[i]`. Solo stretches are transcribed in parallel
+    (`threads` recognisers share one model) and cut at pauses. `heard` holds stretches already
+    transcribed (by an earlier attempt); `on_heard(key, words)` is told of each new one.
+    `detect` is the laugh detector's threshold, min_laugh and merge_gap."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from .detect import detect_laughs
+    from .speakers import attribute_laughs
+
+    heard = heard or {}
+    talk: dict[str, float] = {}
+    for a, b, lab in raw:
+        talk[lab] = talk.get(lab, 0.0) + (b - a)
+    order = sorted(talk, key=lambda k: -talk[k])
+    keys = {lab: f"src{source_id}-voice{i}" for i, lab in enumerate(order, 1)}
+    voice_name = {keys[lab]: names[i] if i < len(names) else keys[lab] for i, lab in enumerate(order)}
+    turns = [{"start": a, "end": b, "speaker": keys[lab]} for a, b, lab in sorted(raw) if b - a > 0.05]
+    o = SplitOptions(laugh_threshold=detect["threshold"])
+    laughs = detect_laughs(probs["laugh"], detect["threshold"], detect["min_laugh"], detect["merge_gap"])
+    attribute_laughs(laughs, turns)
+    by_owner: dict[str, list[dict[str, Any]]] = {}
+    for lg in laughs:
+        by_owner.setdefault(lg.get("owner") or "", []).append(lg)
+    pieces = reach_laughs(solo_pieces(turns, o.overlap_margin_s, o.join_gap_s), turns, by_owner, o)
+    pieces = [p for p in pieces if p["end"] - p["start"] >= o.min_s]
+
+    def transcribe(p: dict[str, Any]) -> list[dict[str, Any]]:
+        done = heard.get(stretch_key(p))
+        if done is not None:
+            return done
+        words = asr.words(y[int(p["start"] * sr) : int(p["end"] * sr)], sr)
+        return [{**w, "start": w["start"] + p["start"], "end": w["end"] + p["start"]} for w in words]
+
+    rows: list[dict[str, Any]] = []
+    # Vosk decodes on one core per recogniser and releases the GIL: transcribe stretches in
+    # parallel, sharing one model, and cut them in order
+    with ThreadPoolExecutor(max_workers=max(1, threads)) as pool:
+        for i, (p, words) in enumerate(zip(pieces, pool.map(transcribe, pieces), strict=True), 1):
+            if on_heard is not None and stretch_key(p) not in heard:
+                on_heard(stretch_key(p), words)
+            if i == 1 or i % 5 == 0:
+                report(
+                    f"transcribing and cutting: {i} of {len(pieces)} stretches",
+                    45 + round(45 * i / len(pieces)),
+                )
+            for r in clip_rows(p, words, probs, by_owner, o):
+                confs = [w["probability"] for w in r["words"] if w.get("probability") is not None]
+                r.update(
+                    id=f"split{run_id}_{round(r['source_start'] * 100):08d}",
+                    speaker_name=voice_name[r["speaker"]],
+                    video_start=r["source_start"],
+                    asr_engine=asr.name,
+                    asr_confidence=round(sum(confs) / len(confs), 3) if confs else None,
+                    owner_confidence=None,
+                    owner_ambiguous=False,
+                    hindi_prob=None,
+                )
+                rows.append(r)
+    return SplitPlan(rows=rows, turns=turns, stats=o.stats, voices=[keys[lab] for lab in order])

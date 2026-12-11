@@ -1517,7 +1517,7 @@ export interface components {
             job: "analyse" | "find" | "split";
             /**
              * Where
-             * @description gpu: on a rented GPU (analyse only; costs money, owners and admins)
+             * @description gpu: on rented machines (analyse or split; costs money, owners and admins)
              * @default here
              * @enum {string}
              */
@@ -2125,7 +2125,7 @@ export interface components {
             ahead?: number | null;
             /**
              * Where
-             * @description here: this Mac's workers; gpu: a rented GPU
+             * @description here: this Mac's workers; gpu: rented machines (GPU, and CPU for a split)
              * @default here
              * @enum {string}
              */

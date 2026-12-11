@@ -93,12 +93,17 @@ test("pick several recordings and process them together", async () => {
     expect.anything(),
   );
 
-  // on a remote GPU: analysis only
+  // on rented machines: analysis and split; finding laughs stays here
   await userEvent.click(screen.getByRole("radio", { name: "Remote GPU" }));
   expect(within(bar).getByRole("button", { name: "Find laughs" })).toBeDisabled();
   await userEvent.click(within(bar).getByRole("button", { name: "Analyse audio" }));
   expect(mutate).toHaveBeenLastCalledWith(
     { source_ids: [3, 1], job: "analyse", where: "gpu" },
+    expect.anything(),
+  );
+  await userEvent.click(within(bar).getByRole("button", { name: "Split by speaker" }));
+  expect(mutate).toHaveBeenLastCalledWith(
+    { source_ids: [3, 1], job: "split", where: "gpu" },
     expect.anything(),
   );
 });

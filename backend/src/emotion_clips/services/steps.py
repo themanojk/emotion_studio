@@ -24,6 +24,7 @@ class Step:
 
 
 GPU_ANALYSE = "analyse@gpu"  # an analysis on a rented GPU (services/remote_library.py)
+GPU_SPLIT = "split@gpu"  # a split: the analysis on a rented GPU, the clip list on a CPU machine
 
 PLANS: dict[str, list[Step]] = {
     # the pod's own step names (bootstrap, then services/remote_stages.analyze), grouped
@@ -43,6 +44,39 @@ PLANS: dict[str, list[Step]] = {
         Step("check", "Checking the results", ("complete", "checking the results")),
         Step("remove", "Removing the GPU machine", ("removing the gpu machine",)),
         Step("import", "Bringing the analysis into the Library", ("bringing the analysis",)),
+    ],
+    GPU_SPLIT: [
+        Step("wait", "Waiting for a GPU", ("waiting for a gpu",)),
+        Step("start", "Starting the GPU machine", ("starting the gpu machine",)),
+        Step(
+            "install",
+            "Installing the software on it",
+            ("installing", "downloading verified worker", "starting worker"),
+        ),
+        Step("download", "Downloading the recording", ("downloading source", "decoding audio")),
+        Step("speaker_model", "Loading the speaker model", ("loading speaker model",)),
+        Step("speakers", "Finding who speaks when", ("speaker analysis",)),
+        Step("sound_model", "Loading the sound model", ("loading event model",)),
+        Step("sounds", "Scoring laughter and other sounds", ("detecting sound events",)),
+        Step("check", "Checking the GPU's results", ("complete", "checking the results")),
+        Step("remove", "Removing the GPU machine", ("removing the gpu machine",)),
+        Step("cpu_start", "Starting a CPU machine", ("starting the cpu machine",)),
+        Step(
+            "cpu_install",
+            "Installing the software on it",
+            ("installing", "downloading verified worker", "starting worker"),
+        ),
+        Step("cpu_download", "Downloading the recording", ("downloading source", "decoding audio")),
+        Step(
+            "asr_model",
+            "Loading the speech recogniser",
+            ("loading speech recogniser", "using cached transcription", "downloading transcription"),
+        ),
+        Step("transcribe", "Transcribing and cutting into clips", ("transcribing and cutting",)),
+        Step("list", "Saving the clip list", ("saving clip list",)),
+        Step("cpu_check", "Checking the clip list", ("complete",)),
+        Step("cpu_remove", "Removing the CPU machine", ("removing the cpu machine",)),
+        Step("import", "Bringing the clips into the Library", ("bringing the clips",)),
     ],
     ANALYSE: [
         Step("audio", "Reading the audio", ("reading the audio",)),

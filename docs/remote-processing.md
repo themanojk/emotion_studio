@@ -164,3 +164,14 @@ When the GPU result is verified, the speaker turns (and, from bundles that send 
 frame scores) are saved where a local analysis saves them, so Find laughs, Build and Split reuse
 them. Older bundles send no frame scores: Find laughs then scores the sounds on this Mac once.
 Publish a new bundle (above) to get them.
+
+**Split by speaker** with Remote GPU runs the same analysis on a GPU, then a CPU machine
+(`state.mode = "split"`, the stage runs with `--split`). The CPU machine makes the clip list with
+the split's own code (`pipeline/split.plan_split`, shared with a split on this Mac): solo
+stretches, transcribed with Vosk, cut at pauses, laughs and smiles tagged. It reads the settings
+the Library wrote next to the spec (`library-split.json`: run, voice names, detector settings,
+Vosk model; nothing secret) and uploads `metadata.jsonl` and `split.json`. The Library then cuts
+the audio and saves the clips with the import a local split uses (drafts, or approved by "auto"
+when the project approves automatically). The Library job lists both machines' steps. A split
+needs the GPU's frame scores, so it needs a bundle that sends `scores.npz` and has the `--split`
+stage: publish one first. Find laughs always runs on this Mac.

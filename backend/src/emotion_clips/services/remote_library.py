@@ -1,4 +1,8 @@
-"""Run a Library recording's analysis on a rented GPU instead of this Mac.
+"""Run a Library recording's analysis, or its split by speaker, on rented machines instead of this Mac.
+
+A split runs the analysis on a GPU, then a CPU machine makes the clip list (services/split.py's
+own code: solo stretches, transcribed, cut at pauses, laughs tagged); the Library cuts the audio
+and saves the clips with the same import a split here uses.
 
 The app's job (a Run of kind "analyse", params where="gpu") is the one people see: in the Library,
 its Processing panel and Job history, with the GPU's own steps (getting a machine, installing,
@@ -23,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from ..core.errors import UserError
 from ..core.remote_contract import Analysis, Artifact, JobSpec
+from ..core.remote_storage import RemoteStorage
 from ..db import session_scope
 from ..db.models import RemoteMediaJob, Run, Source, Tenant, User
 from ..db.repo import finish_run, start_run
@@ -32,16 +37,19 @@ from .moments import (
     QUEUED,
     RUNNING,
     SNIPPET_SR,
+    SPLIT,
     _busy,
     cache_dir,
     get_source,
     require_source_permission,
 )
-from .steps import GPU_ANALYSE, Tracker
+from .steps import GPU_ANALYSE, GPU_SPLIT, Tracker
 
 logger = logging.getLogger(__name__)
 
 GPU = "gpu"
+CPU = "cpu"
+PLAN = {ANALYSE: GPU_ANALYSE, SPLIT: GPU_SPLIT}
 LOG_LINES = 300
 
 
@@ -53,8 +61,19 @@ def start_remote_analysis(
     s: Session, tenant: Tenant, source_id: int, user: User | None, store: Any = None
 ) -> Run:
     """Queue a recording's analysis on a rented GPU. It costs money: owners and admins only."""
+    return start_remote(s, tenant, source_id, user, ANALYSE, store)
+
+
+def start_remote(
+    s: Session, tenant: Tenant, source_id: int, user: User | None, kind: str, store: Any = None
+) -> Run:
+    """Queue an analysis (GPU) or a split by speaker (GPU, then a CPU machine) on rented machines.
+    It costs money: owners and admins only."""
+    from .analysis import diarization_args
     from .library import _owner_or_admin
     from .remote_jobs import configuration_blockers, create_job, start_job
+    from .remote_stages import SPLIT_SETTINGS
+    from .split import detect_args, voice_names
 
     _owner_or_admin(user)
     src = get_source(s, tenant, source_id)
@@ -68,11 +87,9 @@ def start_remote_analysis(
     if running is not None:
         raise UserError(f"{src.file_name} already has a job {running.status} (run {running.id})")
     speakers = len(src.upload_speakers) or None
-    run = start_run(
-        s, ANALYSE, src, {"by": user.handle if user else None, "speakers": speakers, "where": GPU}
-    )
+    run = start_run(s, kind, src, {"by": user.handle if user else None, "speakers": speakers, "where": GPU})
     run.status = QUEUED
-    tracker = Tracker(GPU_ANALYSE)
+    tracker = Tracker(PLAN[kind])
     run.progress = {"step": "waiting for a GPU", "pct": 0, "stages": tracker.out(), "at": _now().isoformat()}
     s.flush()
     job = create_job(
@@ -86,31 +103,50 @@ def start_remote_analysis(
         library=True,
         num_speakers=speakers,
     )
-    job.state = {**job.state, "only": GPU, "run_id": run.id}
+    if kind == SPLIT:  # what the CPU machine needs to make the same clip list a split here makes
+        store = store or RemoteStorage()
+        args = diarization_args(speakers)
+        store.put_json(
+            f"{job.spec['output_uri']}/{SPLIT_SETTINGS}",
+            {
+                "run_id": run.id,
+                "source_id": src.id,
+                "names": voice_names(src, 8),
+                "detect": detect_args(args),
+                "vosk_model": str(args.vosk_model),
+            },
+        )
+        job.state = {**job.state, "mode": "split", "run_id": run.id}
+    else:
+        job.state = {**job.state, "only": GPU, "run_id": run.id}
     start_job(job)
     run.params = {**run.params, "remote_job": job.id}
     s.flush()
-    logger.info("Queued the GPU analysis of %s (run %s, remote job %s)", src.file_name, run.id, job.id)
+    logger.info("Queued the remote %s of %s (run %s, remote job %s)", kind, src.file_name, run.id, job.id)
     return run
 
 
 def _events(run: Run, job: RemoteMediaJob) -> list[tuple[str, str]]:
-    """(when, what) in order: the coordinator's own steps around the pod's steps."""
-    details: dict[str, Any] = job.state.get(GPU, {})
+    """(when, what) in order: the coordinator's own steps around each machine's steps."""
     out = [(run.started_at.isoformat(), "Waiting for a GPU")]
-    if details.get("attempted_at"):
-        name = details.get("gpu_type")
-        out.append((details["attempted_at"], f"Starting the GPU machine{f' ({name})' if name else ''}"))
-    for step in details.get("steps", []):
-        if step.get("started_at"):
-            out.append((step["started_at"], str(step["name"])))
-    if details.get("termination_requested_at"):
-        out.append((details["termination_requested_at"], "Removing the GPU machine"))
+    for stage in (GPU, CPU):
+        details: dict[str, Any] = job.state.get(stage, {})
+        machine = stage.upper()
+        if details.get("attempted_at"):
+            name = details.get("gpu_type") if stage == GPU else None
+            out.append(
+                (details["attempted_at"], f"Starting the {machine} machine{f' ({name})' if name else ''}")
+            )
+        for step in details.get("steps", []):
+            if step.get("started_at"):
+                out.append((step["started_at"], str(step["name"])))
+        if details.get("termination_requested_at"):
+            out.append((details["termination_requested_at"], f"Removing the {machine} machine"))
     return out
 
 
 def _show(run: Run, job: RemoteMediaJob, extra: list[tuple[str, str]] | None = None) -> Tracker:
-    tracker = Tracker(GPU_ANALYSE)
+    tracker = Tracker(PLAN[run.kind])
     log: list[dict[str, str]] = []
     for at, text in [*_events(run, job), *(extra or [])]:
         when = datetime.fromisoformat(at.replace("Z", "+00:00"))
@@ -162,6 +198,53 @@ def bring_in(src: Source, run: Run, job: RemoteMediaJob, store: Any) -> dict[str
     return {"turns": len(turns), "scores": scores is not None}
 
 
+def bring_in_clips(src: Source, run: Run, job: RemoteMediaJob, store: Any) -> dict[str, Any]:
+    """Cut and save the clips the CPU machine listed, with the import a split here uses (the
+    clips are drafts, or approved by "auto" when the project approves automatically)."""
+    import json
+
+    from ..core.settings import get_settings
+    from ..db.models import Project
+    from .split import _ingest
+
+    done = store.read_json(job.state[CPU]["result_uri"])
+    artifacts = [Artifact.model_validate(a) for a in done["artifacts"]]
+    out = get_settings().data / "build" / f"split-{run.id}"
+    out.mkdir(parents=True, exist_ok=True)
+    listed = next(a for a in artifacts if a.uri.endswith("/metadata.jsonl"))
+    store.download(listed, out / "metadata.jsonl")
+    with tempfile.TemporaryDirectory() as tmp:
+        from .remote_stages import read_artifact_json
+
+        info = read_artifact_json(
+            store, next(a for a in artifacts if a.uri.endswith("/split.json")), Path(tmp)
+        )
+    rows = [
+        json.loads(line) for line in (out / "metadata.jsonl").read_text(encoding="utf-8").splitlines() if line
+    ]
+    for r in rows:
+        r["source_file"] = src.file_name
+    (out / "metadata.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8"
+    )
+    (out / "turns.json").write_text(json.dumps(info["turns"]), encoding="utf-8")
+    with session_scope() as s:
+        project = s.get_one(Project, src.project_id)
+        auto, tenant_id = project.auto_approve, project.tenant_id
+    stats: dict[str, int] = dict(info.get("stats") or {})
+    _ingest(src.id, out, src.file_name, run.id, rows, auto, tenant_id, stats, lambda *_: None)
+    with session_scope() as s:
+        added = (s.get_one(Run, run.id).params or {}).get("added", 0)
+    voices = len(info.get("voices") or [])
+    return {
+        "clips": len(rows),
+        "found": stats.get("clips", len(rows)),
+        "voices": voices,
+        "added": added,
+        "stats": stats,
+    }
+
+
 def _audio16k(src: Source, folder: Path) -> None:
     """The 16 kHz copy moments are played from (a local analysis writes it while scoring)."""
     import soundfile as sf
@@ -180,7 +263,7 @@ def sync(s: Session, job: RemoteMediaJob, store: Any) -> None:
     from .remote_jobs import TERMINAL, cancel_job
 
     run = s.get(Run, job.state.get("run_id"))
-    if run is None or run.kind != ANALYSE:
+    if run is None or run.kind not in PLAN:
         return
     if run.status not in (QUEUED, RUNNING):  # cancelled in the app: stop the GPU too
         if job.status not in TERMINAL and job.status != "cancelling":
@@ -203,23 +286,37 @@ def sync(s: Session, job: RemoteMediaJob, store: Any) -> None:
         _show(run, job)
         return
     started = _now().isoformat()
-    _show(run, job, [(started, "Bringing the analysis into the Library")])
-    s.flush()
+    what = (
+        "Bringing the clips into the Library"
+        if run.kind == SPLIT
+        else "Bringing the analysis into the Library"
+    )
+    _show(run, job, [(started, what)])
+    s.commit()  # people see the import begin; saving many clips takes a while
     src = s.get_one(Source, run.source_id)
     got = bring_in(src, run, job, store)
-    tracker = _show(run, job, [(started, "Bringing the analysis into the Library")])
+    if run.kind == SPLIT:
+        got.update(bring_in_clips(src, run, job, store))
+    tracker = _show(run, job, [(started, what)])
     tracker.finish()
-    end = f"Done: {got['turns']} speaker turns" + ("" if got["scores"] else "; sounds are scored on this Mac")
+    if run.kind == SPLIT:
+        end = f"Done: {got['clips']} clips from {got['voices']} voices ({got['added']} new)"
+    else:
+        end = f"Done: {got['turns']} speaker turns" + (
+            "" if got["scores"] else "; sounds are scored on this Mac"
+        )
     shown = run.progress or {}
     log = [*shown.get("log", []), {"at": _now().isoformat(), "text": end}]
     run.progress = {**shown, "step": "done", "pct": 100, "stages": tracker.out(), "log": log}
-    run.params = {**run.params, "turns": got["turns"]}
+    run.params = {
+        **run.params,
+        **{k: got[k] for k in ("turns", "clips", "found", "added", "stats") if k in got},
+    }
     finish_run(run)
 
 
 def sync_all(store: Any = None) -> int:
     """After a coordinator pass: every remote analysis started from the Library, each on its own."""
-    from ..core.remote_storage import RemoteStorage
     from .remote_jobs import TERMINAL
 
     with session_scope() as s:

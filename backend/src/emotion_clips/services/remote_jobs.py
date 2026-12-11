@@ -374,6 +374,8 @@ def pod_payload(spec: JobSpec, stage: str, details: dict[str, Any], state: dict[
     ]
     if stage == "cpu":
         command += ["--analysis-result", f"{stage_root(spec, 'gpu', state['gpu'])}/done.json"]
+        if state.get("mode") == "split":  # a Library split: the same clip list a split here makes
+            command.append("--split")
     payload: dict[str, Any] = {
         "name": details["name"],
         "templateId": settings.runpod_gpu_template if stage == "gpu" else settings.runpod_cpu_template,
