@@ -54,6 +54,7 @@ class SourceProgress(BaseModel):
     moments: int = Field(0, description="candidate moments found")
     unanswered: int = Field(0, description="moments still waiting for a Yes or No")
     clips: int = Field(0, description="current clips cut from it")
+    analysed: bool = Field(False, description="who speaks when and the sound scores are saved")
     done: list[Literal["analyse", "find", "build", "split"]] = Field(
         default_factory=list, description="jobs that have finished on it at least once"
     )

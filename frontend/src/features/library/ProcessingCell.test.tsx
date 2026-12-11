@@ -16,6 +16,7 @@ const status = (over: Partial<Status>): Status => ({
   moments: 0,
   unanswered: 0,
   clips: 0,
+  analysed: false,
   done: [],
   ...over,
 });
@@ -63,4 +64,9 @@ test("a recording says whether it is processed, and how far a job has got", () =
     <ProcessingCell progress={status({ state: "failed", job: "find", error: "no librosa" })} />,
   );
   expect(screen.getByText("Finding laughs failed")).toBeTruthy();
+});
+
+test("an analysed recording with nothing found yet says Analysed", () => {
+  render(<ProcessingCell progress={status({ analysed: true, job: "analyse" })} />);
+  expect(screen.getByText("Analysed")).toBeInTheDocument();
 });

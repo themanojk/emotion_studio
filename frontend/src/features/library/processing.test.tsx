@@ -86,7 +86,8 @@ test("pick several recordings and process them together", async () => {
   await userEvent.click(screen.getByRole("checkbox", { name: "Select one.mp3" }));
   expect(screen.getByText("2 selected")).toBeInTheDocument();
   expect(within(panel).getByText("three.mp3")).toBeInTheDocument(); // picked ones join the panel
-  await userEvent.click(screen.getByRole("button", { name: "Find laughs" }));
+  const bar = screen.getByRole("toolbar", { name: "Selected recordings" });
+  await userEvent.click(within(bar).getByRole("button", { name: "Find laughs" }));
   expect(mutate).toHaveBeenCalledWith(
     { source_ids: [3, 1], job: "find", where: "here" },
     expect.anything(),
@@ -94,8 +95,8 @@ test("pick several recordings and process them together", async () => {
 
   // on a remote GPU: analysis only
   await userEvent.click(screen.getByRole("radio", { name: "Remote GPU" }));
-  expect(screen.getByRole("button", { name: "Find laughs" })).toBeDisabled();
-  await userEvent.click(screen.getByRole("button", { name: "Analyse audio" }));
+  expect(within(bar).getByRole("button", { name: "Find laughs" })).toBeDisabled();
+  await userEvent.click(within(bar).getByRole("button", { name: "Analyse audio" }));
   expect(mutate).toHaveBeenLastCalledWith(
     { source_ids: [3, 1], job: "analyse", where: "gpu" },
     expect.anything(),
@@ -137,4 +138,16 @@ test("a finished job keeps its steps and a timestamped log", async () => {
   expect(within(sheet).getByText(/took 2 min 00 s/)).toBeInTheDocument();
   expect(within(sheet).getByText("Done in 2.0 min")).toBeInTheDocument();
   expect(within(sheet).getAllByRole("listitem").length).toBeGreaterThanOrEqual(3);
+});
+
+test("a recording not analysed yet offers Analyse audio, not Find laughs", async () => {
+  runs.data = [];
+  page();
+  const row = screen.getByRole("row", { name: /one\.mp3/ });
+  expect(within(row).queryByRole("link", { name: /Find laughs/ })).not.toBeInTheDocument();
+  await userEvent.click(within(row).getByRole("button", { name: "Analyse audio" }));
+  expect(mutate).toHaveBeenCalledWith(
+    { source_ids: [1], job: "analyse", where: "here" },
+    expect.anything(),
+  );
 });

@@ -2249,6 +2249,12 @@ export interface components {
              */
             clips: number;
             /**
+             * Analysed
+             * @description who speaks when and the sound scores are saved
+             * @default false
+             */
+            analysed: boolean;
+            /**
              * Done
              * @description jobs that have finished on it at least once
              */

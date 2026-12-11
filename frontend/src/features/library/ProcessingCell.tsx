@@ -28,6 +28,19 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 /** Is the recording processed? Its latest job (running, waiting, failed) or what it has given. */
 export function ProcessingCell({ progress }: { progress?: Status | null }) {
+  if (
+    progress?.analysed &&
+    progress.moments === 0 &&
+    progress.clips === 0 &&
+    progress.state !== "running" &&
+    progress.state !== "queued" &&
+    progress.state !== "failed"
+  )
+    return (
+      <Badge variant="secondary" className="gap-1">
+        <CheckCircle2Icon aria-hidden className="size-3 text-primary" /> Analysed
+      </Badge>
+    );
   if (!progress || progress.state === "new")
     return (
       <Badge variant="outline" className="gap-1 text-muted-foreground">

@@ -10,6 +10,7 @@ The name of the turns file predates this module: splits made before it are reuse
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import re
@@ -56,9 +57,14 @@ def diarization_args(n_speakers: int | None) -> Any:
     return parse_args(argv)  # type: ignore[no-untyped-call]
 
 
+@functools.cache
+def _default_model() -> str:
+    return str(diarization_args(None).diarization_model)
+
+
 def turns_file(src: Source, n_speakers: int | None, model: str | None = None) -> Path:
     if model is None:
-        model = str(diarization_args(n_speakers).diarization_model)
+        model = _default_model()
     slug = re.sub(r"[^A-Za-z0-9]+", "-", model).strip("-")
     return cache_dir(src) / f"split-turns-{slug}-{n_speakers or 'auto'}.json"
 

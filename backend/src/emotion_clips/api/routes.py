@@ -53,8 +53,12 @@ def list_sources(s: SessionDep, tenant: str | None = None) -> list[SourceOut]:
     rows = list(
         s.scalars(select(Source).join(Project).where(Project.tenant_id == t.id).order_by(Source.id.desc()))
     )
+    from ..services.analysis import is_analysed
+
     progress = source_progress(s, [r.id for r in rows])
     return [
-        SourceOut.model_validate(r).model_copy(update={"progress": SourceProgress(**progress[r.id])})
+        SourceOut.model_validate(r).model_copy(
+            update={"progress": SourceProgress(**progress[r.id], analysed=is_analysed(r))}
+        )
         for r in rows
     ]

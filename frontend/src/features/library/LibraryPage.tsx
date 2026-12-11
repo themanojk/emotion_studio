@@ -90,19 +90,21 @@ export function LibraryPage() {
       else next.delete(id);
       return next;
     });
-  const run = (job: ProcessJob) => {
-    const ids = [...selected];
+  // the bar's buttons act on the ticked recordings; a row's own button on that one, on this Mac
+  const run = (job: ProcessJob, only?: number) => {
+    const ids = only != null ? [only] : [...selected];
+    const at: Where = only != null ? "here" : where;
     process.mutate(
-      { source_ids: ids, job, where },
+      { source_ids: ids, job, where: at },
       {
         onSuccess: (results) => {
           const queued = results.filter((r) => r.run);
           const refused = results.filter((r) => r.error);
           setTracked((cur) => [...new Set([...queued.map((r) => r.source_id), ...cur])]);
-          setSelected(new Set());
+          if (only == null) setSelected(new Set());
           if (queued.length > 0)
             toast.success(
-              `${JOB_WORDS[job]}${where === "gpu" ? " on a remote GPU" : ""}: ${queued.length} recording${queued.length === 1 ? "" : "s"} queued`,
+              `${JOB_WORDS[job]}${at === "gpu" ? " on a remote GPU" : ""}: ${queued.length} recording${queued.length === 1 ? "" : "s"} queued`,
             );
           for (const r of refused) {
             const name = data?.find((s) => s.id === r.source_id)?.file_name ?? `#${r.source_id}`;
@@ -282,7 +284,22 @@ export function LibraryPage() {
                       {new Date(s.added_at).toLocaleDateString()}
                     </TableCell>
                     <TableCell className={`pr-4 text-right ${stickyEnd}`}>
-                      {!s.progress || s.progress.state === "new" ? (
+                      {s.progress?.state === "queued" || s.progress?.state === "running" ? (
+                        <Button asChild size="sm" variant="outline">
+                          <Link to={`/library/${s.id}`}>
+                            <FolderOpenIcon aria-hidden /> Open
+                          </Link>
+                        </Button>
+                      ) : !s.progress?.analysed && !s.progress?.moments && !s.progress?.clips ? (
+                        <Button
+                          size="sm"
+                          disabled={process.isPending}
+                          title="Who speaks when, and the laughter scores: worked out once on this Mac (tick it and choose Remote GPU to use a GPU)"
+                          onClick={() => run("analyse", s.id)}
+                        >
+                          <AudioLinesIcon aria-hidden /> Analyse audio
+                        </Button>
+                      ) : s.progress.analysed && !s.progress.moments && !s.progress.clips ? (
                         <Button asChild size="sm">
                           <Link to={`/library/${s.id}`}>
                             <RadarIcon aria-hidden /> Find laughs
