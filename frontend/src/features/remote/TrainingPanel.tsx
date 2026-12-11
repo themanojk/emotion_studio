@@ -67,7 +67,7 @@ export function TrainingPanel() {
       (catalog.data ?? []).flatMap((r) => r.speakers.map((v) => [v.id, v] as const)),
     ).values(),
   ];
-  const speakerId = speaker || voices[0]?.id || 0;
+  const speakerId = speaker;
   const matches = (status: string, value: string) =>
     value === "all" || status === value || (value === "ready" && status === "partly_trained");
   const recordings = (catalog.data ?? []).filter((record) => matches(record.status, filter));
@@ -117,6 +117,7 @@ export function TrainingPanel() {
             setSelected([]);
           }}
         >
+          <option value={0}>Choose a voice</option>
           {voices.map((v) => (
             <option key={v.id} value={v.id}>
               {v.name}
@@ -189,7 +190,15 @@ export function TrainingPanel() {
             {recordings.slice((page - 1) * 10, page * 10).map((record) => {
               const voice = record.speakers.find((v) => v.id === speakerId);
               const count = voice?.eligible_clips ?? 0;
-              const hours = (voice?.eligible_audio_seconds ?? 0) / 3600;
+              const seconds = voice?.eligible_audio_seconds ?? 0;
+              const recordingSeconds = record.speakers.reduce(
+                (total, item) => total + item.eligible_audio_seconds,
+                0,
+              );
+              const recordingClips = record.speakers.reduce(
+                (total, item) => total + item.eligible_clips,
+                0,
+              );
               return (
                 <label key={record.id} className="flex items-start gap-3 rounded-md border p-3">
                   <input
@@ -211,7 +220,15 @@ export function TrainingPanel() {
                       {record.file_name}
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      {count} eligible clips · {hours.toFixed(3)} training hours for this voice
+                      {recordingClips} eligible clips · {(recordingSeconds / 3600).toFixed(3)} hours
+                      across voices
+                    </span>
+                    <span className="block text-xs text-muted-foreground">
+                      {!speakerId
+                        ? "Choose a voice to see what will be included in training."
+                        : count
+                          ? `${count} clips · ${(seconds / 3600).toFixed(3)} training hours (${seconds < 60 ? `${seconds.toFixed(1)} seconds` : `${(seconds / 60).toFixed(1)} minutes`}) for ${voice?.name}`
+                          : "No eligible clips assigned to the selected voice."}
                     </span>
                     <span
                       className={`ml-2 inline-block rounded-full border px-2 py-0.5 text-xs font-medium ${recordingStatuses[record.status]?.color ?? "bg-muted text-muted-foreground"}`}

@@ -74,9 +74,11 @@ function setup() {
 test("trained recordings stay selectable and prepare resolves multiple IDs without a storage URL", async () => {
   const sent = setup(),
     user = userEvent.setup();
-  await user.click(
-    await screen.findByRole("checkbox", { name: "Select voice-1.mp3 for training" }),
-  );
+  await screen.findByText("voice-1.mp3");
+  expect(screen.getByRole("checkbox", { name: "Select voice-1.mp3 for training" })).toBeDisabled();
+  expect(screen.getByText("12 eligible clips · 0.500 hours across voices")).toBeInTheDocument();
+  await user.selectOptions(screen.getByLabelText("Voice to train"), "3");
+  await user.click(screen.getByRole("checkbox", { name: "Select voice-1.mp3 for training" }));
   await user.click(screen.getByRole("checkbox", { name: "Select voice-2.mp3 for training" }));
   expect(screen.getByText("Training done", { exact: true })).toBeInTheDocument();
   expect(
@@ -115,6 +117,7 @@ test("filters recordings and bulk-selects eligible sources without starting work
   const sent = setup(),
     user = userEvent.setup();
   await screen.findByText("voice-1.mp3");
+  await user.selectOptions(screen.getByLabelText("Voice to train"), "3");
   await user.click(screen.getByRole("button", { name: "Training done (1)" }));
   expect(screen.getByText("voice-1.mp3")).toBeInTheDocument();
   expect(screen.queryByText("voice-2.mp3")).not.toBeInTheDocument();
