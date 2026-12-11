@@ -5,19 +5,21 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, Header, UploadFile
+from fastapi import APIRouter, File, Form, Header, Query, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse, Response
 
 from ..core.media import console_url, signed_url
 from ..dataset.auto import spot_check_tally
 from ..dataset.package import Only
 from ..db.models import Export
+from ..services import audio_map as map_svc
 from ..services import clips as clip_svc
 from ..services import library as svc
 from ..services import moments as moment_svc
 from . import auth
 from .deps import SessionDep
 from .schemas import (
+    AudioMap,
     ExportCreate,
     ExportOut,
     ExportsPage,
@@ -119,6 +121,28 @@ def preview_source(source_id: int, s: SessionDep, tenant: str | None = None) -> 
     if value.startswith("gs://"):
         return RedirectResponse(signed_url(value), headers={"Cache-Control": "no-store"})
     return FileResponse(value, media_type="audio/wav")
+
+
+@router.get("/sources/{source_id}/audio-map", response_model=AudioMap, tags=["sources"])
+def source_audio_map(
+    source_id: int,
+    s: SessionDep,
+    tenant: str | None = None,
+    start_s: Annotated[float | None, Query(ge=0)] = None,
+    end_s: Annotated[float | None, Query(gt=0)] = None,
+    bins: Annotated[int, Query(ge=50, le=4000)] = 1500,
+) -> AudioMap:
+    """What is in an analysed recording, bin by bin: levels, voices, laughter, music, crowd."""
+    return AudioMap.model_validate(
+        map_svc.audio_map(s, auth.tenant(s, tenant), source_id, start_s, end_s, bins)
+    )
+
+
+@router.get("/sources/{source_id}/audio", response_class=Response, tags=["sources"])
+def source_audio(source_id: int, s: SessionDep, tenant: str | None = None) -> Response:
+    """The analysed recording as 16 kHz mono WAV, seekable (the audio map plays from it)."""
+    src = moment_svc.get_source(s, auth.tenant(s, tenant), source_id)
+    return FileResponse(map_svc.audio_path(src), media_type="audio/wav")
 
 
 def _export(e: Export) -> ExportOut:

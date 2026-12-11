@@ -13,6 +13,7 @@ import { Card } from "@/components/ui/card";
 import { hhmmss } from "@/lib/format";
 import { isTyping } from "@/lib/isTyping";
 
+import { AudioMap } from "./AudioMap";
 import { JobStatus } from "./JobStatus";
 import { MomentList } from "./MomentList";
 import { MomentPlayer } from "./MomentPlayer";
@@ -234,6 +235,16 @@ export function MomentsPage() {
           </Link>
           .
         </p>
+      )}
+      {data?.analysed && (
+        <AudioMap
+          sourceId={sourceId}
+          moments={list}
+          onPickMoment={(id) => {
+            setChosen(id);
+            setAutoplay(true);
+          }}
+        />
       )}
       <QueryState isPending={isPending} error={error} skeleton={<TableSkeleton rows={6} />}>
         {list.length === 0 ? (

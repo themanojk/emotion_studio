@@ -280,6 +280,25 @@ export function useRecordingRights(clipId: number) {
 }
 
 export type MomentsPage = Schemas["MomentsPage"];
+export type AudioMapData = Schemas["AudioMap"];
+
+/** What is in an analysed recording (or in start..end of it), bin by bin, for the audio map. */
+export function useAudioMap(sourceId: number, view?: { start: number; end: number }) {
+  return useQuery({
+    queryKey: ["audio-map", sourceId, view ?? null],
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/v1/sources/{source_id}/audio-map", {
+          params: {
+            path: { source_id: sourceId },
+            query: view ? { start_s: view.start, end_s: view.end } : {},
+          },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+    staleTime: 5 * 60_000,
+  });
+}
 export type Moment = Schemas["MomentOut"];
 export type Run = Schemas["RunOut"];
 export type MomentDecision = Schemas["DecisionEdit"]["decision"];

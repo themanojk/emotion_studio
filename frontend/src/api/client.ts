@@ -29,6 +29,11 @@ export function momentAudioUrl(momentId: number): string {
   return `/api/v1/moments/${momentId}/audio`;
 }
 
+/** URL of an analysed recording's audio (16 kHz mono WAV, seekable), for the audio map. */
+export function sourceAudioUrl(sourceId: number): string {
+  return `/api/v1/sources/${sourceId}/audio`;
+}
+
 /** URL of an export's ZIP (the browser downloads it). */
 export function exportDownloadUrl(exportId: number): string {
   return `/api/v1/exports/${exportId}/download`;

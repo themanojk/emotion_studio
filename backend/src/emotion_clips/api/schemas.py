@@ -525,3 +525,88 @@ class Dashboard(BaseModel):
     runs: list[DashboardRun] = Field(description="the latest jobs")
     spot_checks: dict[str, int]
     emotion: dict[str, EmotionCount] = Field(description="the whole project, per emotional label")
+
+
+# --- audio map (services/audio_map.py) -------------------------------------------------------------
+
+
+class AudioLevels(BaseModel):
+    """Per bin: the peak sample, loudness and noise floor (dBFS), the share of silence, and how many
+    samples sit at full scale (clipping, likely)."""
+
+    peak: list[float]
+    rms: list[float]
+    loudness_db: list[float]
+    noise_db: list[float]
+    silence: list[float]
+    clipped: list[int]
+    spectrum: AudioSpectrum
+
+
+class AudioSpectrum(BaseModel):
+    """How loud each pitch band is per bin: one byte (0..255 across db_range) per band, bin after
+    bin, base64. Bands are log-spaced; bands_hz gives each one's lowest frequency."""
+
+    bands_hz: list[int]
+    db_range: list[float]
+    data: str
+
+
+class AudioSoundTrack(BaseModel):
+    """The sound model's score for one kind of sound (0..1), the highest per bin."""
+
+    key: str
+    label: str
+    colour: str
+    threshold: float
+    values: list[float]
+
+
+class AudioTurn(BaseModel):
+    start_s: float
+    end_s: float
+    label: str
+
+
+class AudioSpan(BaseModel):
+    start_s: float
+    end_s: float
+
+
+class AudioVoice(BaseModel):
+    """A voice of the analysis, named after the speaker of its clips when there are any."""
+
+    label: str
+    name: str
+    speaker_id: int | None
+    colour: str
+
+
+class AudioSummary(BaseModel):
+    """Shares of the time (0..1) and levels (dBFS) of the recording, or of the window shown."""
+
+    speech: float
+    overlap: float
+    silence: float
+    laugh: float
+    music: float
+    crowd: float
+    noise_floor_db: float | None
+    speech_db: float | None
+    snr_db: float | None
+    clipped_s: float
+    voice_seconds: dict[str, float]
+
+
+class AudioMap(BaseModel):
+    source_id: int
+    duration_s: float
+    start_s: float
+    end_s: float
+    bin_s: float
+    levels: AudioLevels
+    sounds: list[AudioSoundTrack]
+    turns: list[AudioTurn]
+    overlaps: list[AudioSpan]
+    voices: list[AudioVoice]
+    summary: AudioSummary

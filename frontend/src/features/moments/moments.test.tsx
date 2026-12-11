@@ -4,9 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import type { MomentsPage as Page, Moment } from "@/api/hooks";
+import type { AudioMapData, MomentsPage as Page, Moment } from "@/api/hooks";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
+import { cleanupNotes } from "./cleanup";
 import { MomentsPage } from "./MomentsPage";
 import { byStrength, nextPending } from "./order";
 
@@ -50,6 +51,42 @@ const page = (moments: Moment[], over: Partial<Page> = {}): Page => ({
   ...over,
 });
 
+const audioMap: AudioMapData = {
+  source_id: 1,
+  duration_s: 20,
+  start_s: 0,
+  end_s: 20,
+  bin_s: 10,
+  levels: {
+    peak: [0.5, 0.1],
+    rms: [0.1, 0.01],
+    loudness_db: [-20, -40],
+    noise_db: [-50, -50],
+    silence: [0, 0.5],
+    clipped: [0, 0],
+    spectrum: { bands_hz: [40, 4000], db_range: [-100, -10], data: "AAAAAA==" },
+  },
+  sounds: [
+    { key: "laugh", label: "Laughter", colour: "#f5a623", threshold: 0.07, values: [0, 0.4] },
+  ],
+  turns: [{ start_s: 0, end_s: 10, label: "SPEAKER_00" }],
+  overlaps: [],
+  voices: [{ label: "SPEAKER_00", name: "Zakir", speaker_id: 3, colour: "#3b82f6" }],
+  summary: {
+    speech: 0.5,
+    overlap: 0,
+    silence: 0.25,
+    laugh: 0.05,
+    music: 0.15,
+    crowd: 0,
+    noise_floor_db: -38,
+    speech_db: -22,
+    snr_db: 12,
+    clipped_s: 0,
+    voice_seconds: { SPEAKER_00: 10 },
+  },
+};
+
 type Call = { method: string; path: string; body: unknown };
 let calls: Call[] = [];
 let data: Page;
@@ -73,6 +110,7 @@ beforeEach(() => {
         });
       if (path === "/api/v1/sources/1/moments") return json(data);
       if (path === "/api/v1/clips") return json(clipList);
+      if (path === "/api/v1/sources/1/audio-map") return json(audioMap);
       const put = path.match(/^\/api\/v1\/moments\/(\d+)$/);
       if (put) {
         // the server keeps the answer: later reads of the page include it
@@ -272,6 +310,20 @@ test("an analysed recording says so and shows who most likely laughs", async () 
   expect(await screen.findByText(/Analysed: 2 voices found/)).toBeInTheDocument();
   expect(screen.getByRole("cell", { name: "Voice 2" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Analyse audio/ })).not.toBeInTheDocument();
+  // the audio map: what is in the recording, and what that means for cleanup
+  const map = await screen.findByRole("img", { name: /Audio map from 0:00:00 to 0:00:20/ });
+  expect(map).toBeInTheDocument();
+  expect(screen.getByText("Zakir", { selector: "span" })).toBeInTheDocument();
+  expect(screen.getByText("12 dB")).toBeInTheDocument();
+  expect(screen.getByText(/Noisy: speech is only 12 dB above the background/)).toBeInTheDocument();
+  expect(screen.getByText(/Music in 15%/)).toBeInTheDocument();
+});
+
+test("cleanup notes say what the numbers mean", () => {
+  const clean = { ...audioMap.summary, snr_db: 30, noise_floor_db: -60, music: 0, silence: 0 };
+  expect(cleanupNotes(clean, 600).map((n) => [n.key, n.level])).toEqual([["snr", "info"]]);
+  const rough = { ...clean, snr_db: 20, clipped_s: 2.5, speech_db: -35, overlap: 0.05 };
+  expect(cleanupNotes(rough, 600).map((n) => n.key)).toEqual(["snr", "clip", "quiet", "overlap"]);
 });
 
 test("a recording not analysed yet offers Analyse audio first", async () => {

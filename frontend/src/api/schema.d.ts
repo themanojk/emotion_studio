@@ -633,6 +633,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/sources/{source_id}/audio-map": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Source Audio Map
+     * @description What is in an analysed recording, bin by bin: levels, voices, laughter, music, crowd.
+     */
+    get: operations["source_audio_map_api_v1_sources__source_id__audio_map_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sources/{source_id}/audio": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Source Audio
+     * @description The analysed recording as 16 kHz mono WAV, seekable (the audio map plays from it).
+     */
+    get: operations["source_audio_api_v1_sources__source_id__audio_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/exports": {
     parameters: {
       query?: never;
@@ -1153,6 +1193,138 @@ export interface components {
       archive: components["schemas"]["ArchiveBlock"] | null;
       /** Transformations */
       transformations: string[];
+    };
+    /**
+     * AudioLevels
+     * @description Per bin: the peak sample, loudness and noise floor (dBFS), the share of silence, and how many
+     *     samples sit at full scale (clipping, likely).
+     */
+    AudioLevels: {
+      /** Peak */
+      peak: number[];
+      /** Rms */
+      rms: number[];
+      /** Loudness Db */
+      loudness_db: number[];
+      /** Noise Db */
+      noise_db: number[];
+      /** Silence */
+      silence: number[];
+      /** Clipped */
+      clipped: number[];
+      spectrum: components["schemas"]["AudioSpectrum"];
+    };
+    /** AudioMap */
+    AudioMap: {
+      /** Source Id */
+      source_id: number;
+      /** Duration S */
+      duration_s: number;
+      /** Start S */
+      start_s: number;
+      /** End S */
+      end_s: number;
+      /** Bin S */
+      bin_s: number;
+      levels: components["schemas"]["AudioLevels"];
+      /** Sounds */
+      sounds: components["schemas"]["AudioSoundTrack"][];
+      /** Turns */
+      turns: components["schemas"]["AudioTurn"][];
+      /** Overlaps */
+      overlaps: components["schemas"]["AudioSpan"][];
+      /** Voices */
+      voices: components["schemas"]["AudioVoice"][];
+      summary: components["schemas"]["AudioSummary"];
+    };
+    /**
+     * AudioSoundTrack
+     * @description The sound model's score for one kind of sound (0..1), the highest per bin.
+     */
+    AudioSoundTrack: {
+      /** Key */
+      key: string;
+      /** Label */
+      label: string;
+      /** Colour */
+      colour: string;
+      /** Threshold */
+      threshold: number;
+      /** Values */
+      values: number[];
+    };
+    /** AudioSpan */
+    AudioSpan: {
+      /** Start S */
+      start_s: number;
+      /** End S */
+      end_s: number;
+    };
+    /**
+     * AudioSpectrum
+     * @description How loud each pitch band is per bin: one byte (0..255 across db_range) per band, bin after
+     *     bin, base64. Bands are log-spaced; bands_hz gives each one's lowest frequency.
+     */
+    AudioSpectrum: {
+      /** Bands Hz */
+      bands_hz: number[];
+      /** Db Range */
+      db_range: number[];
+      /** Data */
+      data: string;
+    };
+    /**
+     * AudioSummary
+     * @description Shares of the time (0..1) and levels (dBFS) of the recording, or of the window shown.
+     */
+    AudioSummary: {
+      /** Speech */
+      speech: number;
+      /** Overlap */
+      overlap: number;
+      /** Silence */
+      silence: number;
+      /** Laugh */
+      laugh: number;
+      /** Music */
+      music: number;
+      /** Crowd */
+      crowd: number;
+      /** Noise Floor Db */
+      noise_floor_db: number | null;
+      /** Speech Db */
+      speech_db: number | null;
+      /** Snr Db */
+      snr_db: number | null;
+      /** Clipped S */
+      clipped_s: number;
+      /** Voice Seconds */
+      voice_seconds: {
+        [key: string]: number;
+      };
+    };
+    /** AudioTurn */
+    AudioTurn: {
+      /** Start S */
+      start_s: number;
+      /** End S */
+      end_s: number;
+      /** Label */
+      label: string;
+    };
+    /**
+     * AudioVoice
+     * @description A voice of the analysis, named after the speaker of its clips when there are any.
+     */
+    AudioVoice: {
+      /** Label */
+      label: string;
+      /** Name */
+      name: string;
+      /** Speaker Id */
+      speaker_id: number | null;
+      /** Colour */
+      colour: string;
     };
     /** Body_upload_source_api_v1_sources_post */
     Body_upload_source_api_v1_sources_post: {
@@ -4110,6 +4282,73 @@ export interface operations {
     };
   };
   preview_source_api_v1_sources__source_id__preview_get: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+      };
+      header?: never;
+      path: {
+        source_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  source_audio_map_api_v1_sources__source_id__audio_map_get: {
+    parameters: {
+      query?: {
+        tenant?: string | null;
+        start_s?: number | null;
+        end_s?: number | null;
+        bins?: number;
+      };
+      header?: never;
+      path: {
+        source_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AudioMap"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  source_audio_api_v1_sources__source_id__audio_get: {
     parameters: {
       query?: {
         tenant?: string | null;
