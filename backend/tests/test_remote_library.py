@@ -211,6 +211,7 @@ def test_a_split_on_rented_machines_brings_its_clips_in(api, url, source, remote
     assert settings["run_id"] == run["id"] and settings["source_id"] == source
     assert settings["names"][0].startswith("Voice 1") and settings["vosk_model"]
     assert set(settings["detect"]) == {"threshold", "min_laugh", "merge_gap"}
+    assert settings["threads"] <= 8  # a recogniser of the big model each: more ran out of memory
 
     job = tick(url, job.id, store, pods)  # the GPU machine
     root = _steps(store, job, ["Installing system dependencies", "Speaker analysis: embeddings"])

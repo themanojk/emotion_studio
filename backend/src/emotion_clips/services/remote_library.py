@@ -72,7 +72,7 @@ def start_remote(
     from .analysis import diarization_args
     from .library import _owner_or_admin
     from .remote_jobs import configuration_blockers, create_job, start_job
-    from .remote_stages import SPLIT_SETTINGS
+    from .remote_stages import SPLIT_SETTINGS, SPLIT_THREADS
     from .split import detect_args, voice_names
 
     _owner_or_admin(user)
@@ -114,6 +114,7 @@ def start_remote(
                 "names": voice_names(src, 8),
                 "detect": detect_args(args),
                 "vosk_model": str(args.vosk_model),
+                "threads": SPLIT_THREADS,
             },
         )
         job.state = {**job.state, "mode": "split", "run_id": run.id}

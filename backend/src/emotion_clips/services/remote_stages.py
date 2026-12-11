@@ -632,6 +632,7 @@ def transcribe(
 
 
 SPLIT_SETTINGS = "library-split.json"  # what a Library split sends its CPU machine (no secrets)
+SPLIT_THREADS = 6  # recognisers at once on a rented CPU machine (a split here uses up to 8)
 
 
 def split_clips(
@@ -692,7 +693,8 @@ def split_clips(
         names=[str(n) for n in settings["names"]],
         detect={k: float(v) for k, v in settings["detect"].items()},
         asr=asr,
-        threads=max(1, (os.cpu_count() or 2) - 1),
+        # each recogniser of the big Hindi model holds GBs: 15 at once killed a 32 GB machine
+        threads=int(settings.get("threads") or min(SPLIT_THREADS, max(1, (os.cpu_count() or 2) - 1))),
         report=report,
     )
     reporter.report("Saving clip list", force=True, clips=len(plan.rows))
