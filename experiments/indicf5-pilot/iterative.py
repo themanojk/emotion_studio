@@ -15,9 +15,9 @@ from runner import (adapter_metadata, batch_pair, digest, generate_samples, gpu_
 from trainer import BASE_SEED, install_adapters, restore, save, train_step
 
 
-def epoch_batches(rows, epoch, batch_size=4):
+def epoch_batches(rows, epoch, batch_size=4, seed=BASE_SEED):
     # Shuffle small duration buckets and the resulting batches while retaining all rows.
-    rng = random.Random(BASE_SEED + epoch)
+    rng = random.Random(seed + epoch)
     ordered = sorted(rows, key=lambda r: (r['duration_ms'], r['audio']))
     batches = []
     for offset in range(0, len(ordered), batch_size * 8):

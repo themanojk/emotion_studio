@@ -42,6 +42,11 @@ class CloudRun:
                 for key in ('completed', 'total', 'loss', 'delivery', 'speaker_id'):
                     self.state.pop(key, None)
             self.state.update(details)
+            if self.spec.get('training', {}).get('mode') == 'finite_training':
+                marker = self.root / 'progress-activity.json'
+                temporary = marker.with_suffix('.tmp')
+                temporary.write_text(json.dumps({'step': step, 'updated_at': utc_now()}))
+                temporary.replace(marker)
 
     def put_status(self):
         with self.lock:
@@ -91,6 +96,9 @@ class CloudRun:
                 self.state['samples'] = [s for s in self.state['samples'] if s['path'] != sample['path']] + [sample]
 
     def prepare_data(self):
+        if self.spec.get('input_archives'):
+            from training_io import prepare_archives
+            return prepare_archives(self)
         from runner import digest, write_json
         directory = self.root / 'data'
         directory.mkdir(parents=True, exist_ok=True)
@@ -125,7 +133,10 @@ class CloudRun:
             from install_models import install
             self.progress('Downloading and verifying IndicF5 model')
             install(self.progress)
-            if self.spec.get('training', {}).get('mode') == 'denoised_comparison':
+            if self.spec.get('training', {}).get('mode') == 'finite_training':
+                from batch_training import run
+                outcome = run(self)
+            elif self.spec.get('training', {}).get('mode') == 'denoised_comparison':
                 from denoised_training import run
                 outcome = run(self)
             elif self.spec.get('training', {}).get('mode') == 'iterative':

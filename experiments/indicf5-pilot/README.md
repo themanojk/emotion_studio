@@ -37,12 +37,11 @@ The controller refreshes the configured HF secret on an explicit launch.
 The default runtime directory is `outputs/indicf5-pilot`; override it with
 `EMOTION_CLIPS_PILOT_OUTPUT_DIR`. Outputs, private manifests, model weights, audio, signed URLs,
 and live launch state are intentionally absent from Git. Preserve them in private storage.
-The bucket and source export currently identify the pilot dataset in `control.py`; review them
-before preparing a different dataset. This is not yet a generic training service.
+Use `training_cli.py` for a new export and selected speaker; see the [training guide](../../docs/indicf5-training.md). The older `control.py prepare` command remains specific to the historical pilot dataset.
 
 Install the backend environment and provide `backend/src` on `PYTHONPATH` when invoking the
 controller. Its `serve` action listens on loopback port 5186; `prepare` and `launch` are separate,
-explicit actions. Preparation requires the private `outputs/pilot-training-manifest.jsonl`,
+explicit actions. Historical `control.py prepare` requires the private `outputs/pilot-training-manifest.jsonl`,
 `pilot-plan.json` (sample texts), and `base-image.json` (pinned image) in the runtime directory.
 An existing launch plan is never silently replaced. The comparison preparer additionally needs
 archived checkpoint receipts, pinned official source, and a verified reference plan.
@@ -58,8 +57,7 @@ keep a pod allocated and billed. Use Stop and release to save artifacts and end 
 The independent controller must remain running to reconcile failures and releases. Pods are also
 configured to terminate on worker exit. Do not stop the controller while it owns paid compute.
 
-Checkpoint files include optimizer state, but automatic cloud training resume is not wired into
-the entrypoint. A saved checkpoint must not be mistaken for an automatically resumable job.
+New finite jobs support explicit, verified cloud recovery through `training_cli.py resume`. This prepares a new attempt without allocating compute; a separate launch is required. Historical pilot jobs remain on their original recovery workflow.
 The dashboard proxies only the current job's listed audio artifacts; keep it on loopback.
 
 ## Validation
