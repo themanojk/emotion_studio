@@ -2303,6 +2303,8 @@ export interface components {
       name: string;
       /** Eligible Clips */
       eligible_clips: number;
+      /** Eligible Audio Seconds */
+      eligible_audio_seconds: number;
     };
     /** TranscriptBlock */
     TranscriptBlock: {

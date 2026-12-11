@@ -33,7 +33,9 @@ function setup() {
             eligible_clips: 12,
             status: id === 1 ? "trained" : "ready",
             trained_jobs: [],
-            speakers: [{ id: 3, name: "Test voice", eligible_clips: 12 }],
+            speakers: [
+              { id: 3, name: "Test voice", eligible_clips: 12, eligible_audio_seconds: id * 1800 },
+            ],
           })),
         );
       if (path.endsWith("checkpoints"))
@@ -77,6 +79,9 @@ test("trained recordings stay selectable and prepare resolves multiple IDs witho
   );
   await user.click(screen.getByRole("checkbox", { name: "Select voice-2.mp3 for training" }));
   expect(screen.getByText("Training done", { exact: true })).toBeInTheDocument();
+  expect(
+    screen.getByText("2 recordings · 24 eligible clips · 1.500 training hours"),
+  ).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Prepare selected for training" }));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]?.path).toBe("/api/v1/training/jobs");

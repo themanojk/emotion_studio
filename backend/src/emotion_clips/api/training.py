@@ -22,6 +22,7 @@ class TrainingSpeaker(BaseModel):
     id: int
     name: str
     eligible_clips: int
+    eligible_audio_seconds: float
 
 
 class TrainingRecording(BaseModel):

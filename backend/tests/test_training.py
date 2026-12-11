@@ -401,3 +401,17 @@ def test_shared_processing_session_does_not_break_training_catalog(client, url, 
     response = client.get("/api/v1/remote-jobs")
     assert response.status_code == 200, response.text
     assert response.json()[0]["source_uri"] == "Shared processing session"
+
+
+def test_catalog_duration_counts_only_current_eligible_clips_for_voice(client, url):
+    body, clips = seed_data(url)
+    with session_scope(url) as s:
+        s.get(Source, body["source_ids"][0]).duration_s = 7200
+        s.get(Clip, clips[1]).training_eligible = False
+    response = client.get("/api/v1/training/recordings", params={"project_id": body["project_id"]})
+    assert response.status_code == 200
+    recordings = {row["id"]: row for row in response.json()}
+    voice = recordings[body["source_ids"][0]]["speakers"][0]
+    assert voice["eligible_audio_seconds"] == 6
+    assert voice["eligible_clips"] == 1
+    assert recordings[body["source_ids"][1]]["speakers"] == []

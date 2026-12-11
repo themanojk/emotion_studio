@@ -124,6 +124,7 @@ def catalog(s: Session, tenant: Tenant, project_id: int) -> list[dict[str, Any]]
                         "id": identity,
                         "name": voice.name or voice.key,
                         "eligible_clips": sum(c.speaker_id == identity for c in rows),
+                        "eligible_audio_seconds": sum(c.duration_s for c in rows if c.speaker_id == identity),
                     }
                     for identity, voice in voices.items()
                 ],

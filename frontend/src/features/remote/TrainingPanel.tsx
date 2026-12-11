@@ -77,6 +77,14 @@ export function TrainingPanel() {
   const eligible = recordings
     .filter((r) => r.speakers.some((v) => v.id === speakerId && v.eligible_clips > 0))
     .map((r) => r.id);
+  const selectedVoices = (catalog.data ?? [])
+    .filter((record) => selected.includes(record.id))
+    .flatMap((record) => record.speakers.filter((voice) => voice.id === speakerId));
+  const selectedClips = selectedVoices.reduce((total, voice) => total + voice.eligible_clips, 0);
+  const selectedSeconds = selectedVoices.reduce(
+    (total, voice) => total + voice.eligible_audio_seconds,
+    0,
+  );
   return (
     <div className="space-y-7">
       <div className="flex flex-wrap items-center gap-3">
@@ -179,7 +187,9 @@ export function TrainingPanel() {
               <p className="text-sm text-muted-foreground">No recordings in this category.</p>
             )}
             {recordings.slice((page - 1) * 10, page * 10).map((record) => {
-              const count = record.speakers.find((v) => v.id === speakerId)?.eligible_clips ?? 0;
+              const voice = record.speakers.find((v) => v.id === speakerId);
+              const count = voice?.eligible_clips ?? 0;
+              const hours = (voice?.eligible_audio_seconds ?? 0) / 3600;
               return (
                 <label key={record.id} className="flex items-start gap-3 rounded-md border p-3">
                   <input
@@ -201,7 +211,7 @@ export function TrainingPanel() {
                       {record.file_name}
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      {count} eligible clips for this voice
+                      {count} eligible clips · {hours.toFixed(3)} training hours for this voice
                     </span>
                     <span
                       className={`ml-2 inline-block rounded-full border px-2 py-0.5 text-xs font-medium ${recordingStatuses[record.status]?.color ?? "bg-muted text-muted-foreground"}`}
@@ -226,8 +236,13 @@ export function TrainingPanel() {
         <Card className="gap-3 p-4">
           <h3 className="font-semibold">Prepare selected training</h3>
           <p className="text-sm">
-            {selected.length} recordings selected. Preparation validates and stages data without
-            allocating a GPU. A separate Start paid training button appears when ready.
+            <strong className="block" aria-live="polite">
+              {selected.length} recordings · {selectedClips} eligible clips ·{" "}
+              {(selectedSeconds / 3600).toFixed(3)} training hours
+            </strong>
+            Duration counts only eligible clips for the selected voice, once per clip. Preparation
+            validates and stages data without allocating a GPU. A separate Start paid training
+            button appears when ready.
           </p>
           <details>
             <summary className="cursor-pointer text-sm font-medium">
