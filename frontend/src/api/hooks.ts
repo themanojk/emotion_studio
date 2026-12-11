@@ -576,6 +576,7 @@ export function useCreateRemoteBatch() {
 
 export type SourceRuns = Schemas["SourceRuns"];
 export type ProcessJob = Schemas["ProcessRequest"]["job"];
+export type Where = Schemas["ProcessRequest"]["where"];
 
 /** The jobs of some recordings, newest first, with step times and a timestamped log; polled
  * every 2 s while any is waiting or running. */
@@ -594,7 +595,7 @@ export function useRuns(sourceIds: number[], limit = 10) {
 export function useProcessMany() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { source_ids: number[]; job: ProcessJob }) =>
+    mutationFn: (body: { source_ids: number[]; job: ProcessJob; where: Where }) =>
       unwrap(api.POST("/api/v1/sources/process", { body })),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["sources"] });

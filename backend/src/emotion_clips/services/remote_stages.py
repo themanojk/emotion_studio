@@ -15,6 +15,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Literal
 
+import numpy as np
 import soundfile as sf
 
 from ..core.media import digest_file
@@ -176,7 +177,7 @@ def analyze(spec: JobSpec, store: RemoteStorage, folder: Path, reporter: Reporte
     import torch
 
     from ..core.categories import event_categories
-    from ..pipeline.detect import SED_SR, SoundDetector, detect_laughs
+    from ..pipeline.detect import SED_FPS, SED_SR, SoundDetector, detect_laughs
     from ..pipeline.speakers import PyannoteDiarizer
 
     if not torch.cuda.is_available():
@@ -235,6 +236,8 @@ def analyze(spec: JobSpec, store: RemoteStorage, folder: Path, reporter: Reporte
     event_pcm = folder / "events.wav"
     decode_audio(source, event_pcm, SED_SR)
     events: list[Interval] = []
+    # the frame scores of the whole recording too, so the app can find moments without listening again
+    frames: dict[str, list[np.ndarray]] = {}
     with sf.SoundFile(event_pcm) as stream:
         total_frames = len(stream)
         chunk_frames = 60 * SED_SR
@@ -244,6 +247,10 @@ def analyze(spec: JobSpec, store: RemoteStorage, folder: Path, reporter: Reporte
             stream.seek(start)
             chunk = stream.read(chunk_frames + offset - start, dtype="float32")
             scores = detector.frame_probs(chunk, SED_SR)
+            skip = round((offset - start) / SED_SR * SED_FPS)  # the second of context before it
+            take = round(min(chunk_frames, total_frames - offset) / SED_SR * SED_FPS)
+            for name, values in scores.items():
+                frames.setdefault(name, []).append(np.asarray(values[skip : skip + take], dtype=np.float32))
             for category in categories:
                 for event in detect_laughs(
                     scores[category.name], category.threshold, category.min_length, 0.1
@@ -310,7 +317,14 @@ def analyze(spec: JobSpec, store: RemoteStorage, folder: Path, reporter: Reporte
                         **span.model_dump(),
                     }
                 )
-    return [artifact, store.put_file(f"{reporter.root}/intervals.csv", csv_path, "text/csv")]
+    scores_path = folder / "scores.npz"
+    stitched: dict[str, Any] = {name: np.concatenate(parts) for name, parts in frames.items()}
+    np.savez_compressed(scores_path, **stitched)
+    return [
+        artifact,
+        store.put_file(f"{reporter.root}/intervals.csv", csv_path, "text/csv"),
+        store.put_file(f"{reporter.root}/scores.npz", scores_path, "application/octet-stream"),
+    ]
 
 
 _recognizer_model: Any = None

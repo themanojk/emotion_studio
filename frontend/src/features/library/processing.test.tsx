@@ -47,6 +47,7 @@ vi.mock("@/api/hooks", () => ({
     error: null,
   }),
   useJobAction: () => ({ mutate: vi.fn(), isPending: false }),
+  useRemoteConfiguration: () => ({ data: { blockers: [] } }),
 }));
 vi.mock("./UploadButton", () => ({ UploadButton: () => null }));
 vi.mock("./YouTubeImport", () => ({ YouTubeImport: () => null }));
@@ -86,7 +87,19 @@ test("pick several recordings and process them together", async () => {
   expect(screen.getByText("2 selected")).toBeInTheDocument();
   expect(within(panel).getByText("three.mp3")).toBeInTheDocument(); // picked ones join the panel
   await userEvent.click(screen.getByRole("button", { name: "Find laughs" }));
-  expect(mutate).toHaveBeenCalledWith({ source_ids: [3, 1], job: "find" }, expect.anything());
+  expect(mutate).toHaveBeenCalledWith(
+    { source_ids: [3, 1], job: "find", where: "here" },
+    expect.anything(),
+  );
+
+  // on a remote GPU: analysis only
+  await userEvent.click(screen.getByRole("radio", { name: "Remote GPU" }));
+  expect(screen.getByRole("button", { name: "Find laughs" })).toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: "Analyse audio" }));
+  expect(mutate).toHaveBeenLastCalledWith(
+    { source_ids: [3, 1], job: "analyse", where: "gpu" },
+    expect.anything(),
+  );
 });
 
 test("a finished job keeps its steps and a timestamped log", async () => {

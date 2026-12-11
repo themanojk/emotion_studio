@@ -4,7 +4,13 @@ import { Link } from "react-router";
 import { toast } from "sonner";
 
 import { sourcePreviewUrl } from "@/api/client";
-import { type ProcessJob, useProcessMany, useSources } from "@/api/hooks";
+import {
+  type ProcessJob,
+  type Where,
+  useProcessMany,
+  useRemoteConfiguration,
+  useSources,
+} from "@/api/hooks";
 import { EmptyState } from "@/components/EmptyState";
 import { PageHeader } from "@/components/PageHeader";
 import { QueryState } from "@/components/QueryState";
@@ -12,6 +18,7 @@ import { TableSkeleton } from "@/components/TableSkeleton";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   Table,
   TableBody,
@@ -59,6 +66,14 @@ export function LibraryPage() {
   const [tracked, setTracked] = useTracked();
   const [history, setHistory] = useState<number | null>(null);
   const process = useProcessMany();
+  const [where, setWhere] = useState<Where>("here");
+  const remote = useRemoteConfiguration();
+  const gpuBlocked = remote.data?.blockers.length
+    ? `Remote GPU isn't set up: ${remote.data.blockers.join(", ")}`
+    : !remote.data
+      ? "Checking the remote GPU setup…"
+      : null;
+  const onGpu = where === "gpu";
   const known = useMemo(() => new Set(data?.map((s) => s.id)), [data]);
   // in the panel: what's being processed now, what was sent together, and what's picked
   const busy = data
@@ -78,7 +93,7 @@ export function LibraryPage() {
   const run = (job: ProcessJob) => {
     const ids = [...selected];
     process.mutate(
-      { source_ids: ids, job },
+      { source_ids: ids, job, where },
       {
         onSuccess: (results) => {
           const queued = results.filter((r) => r.run);
@@ -87,7 +102,7 @@ export function LibraryPage() {
           setSelected(new Set());
           if (queued.length > 0)
             toast.success(
-              `${JOB_WORDS[job]}: ${queued.length} recording${queued.length === 1 ? "" : "s"} queued`,
+              `${JOB_WORDS[job]}${where === "gpu" ? " on a remote GPU" : ""}: ${queued.length} recording${queued.length === 1 ? "" : "s"} queued`,
             );
           for (const r of refused) {
             const name = data?.find((s) => s.id === r.source_id)?.file_name ?? `#${r.source_id}`;
@@ -114,6 +129,32 @@ export function LibraryPage() {
           className="sticky top-2 z-10 flex flex-wrap items-center gap-2 rounded-lg border bg-background/95 p-2 pl-4 shadow-sm backdrop-blur"
         >
           <span className="mr-auto text-sm font-medium">{selected.size} selected</span>
+          <ToggleGroup
+            type="single"
+            size="sm"
+            variant="outline"
+            spacing={0}
+            value={where}
+            onValueChange={(v) => v && setWhere(v as Where)}
+            aria-label="Where to run"
+          >
+            <ToggleGroupItem
+              value="here"
+              title="On this Mac's workers: free, one job of a kind at a time"
+            >
+              This Mac
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              value="gpu"
+              disabled={gpuBlocked != null}
+              title={
+                gpuBlocked ??
+                "On a rented GPU: faster for long recordings, costs money (owners and admins). Analyse audio only for now."
+              }
+            >
+              Remote GPU
+            </ToggleGroupItem>
+          </ToggleGroup>
           <Button
             size="sm"
             disabled={process.isPending}
@@ -125,7 +166,8 @@ export function LibraryPage() {
           <Button
             size="sm"
             variant="outline"
-            disabled={process.isPending}
+            disabled={process.isPending || onGpu}
+            title={onGpu ? "Runs on this Mac (it takes seconds after an analysis)" : undefined}
             onClick={() => run("find")}
           >
             <RadarIcon aria-hidden /> Find laughs
@@ -133,7 +175,8 @@ export function LibraryPage() {
           <Button
             size="sm"
             variant="outline"
-            disabled={process.isPending}
+            disabled={process.isPending || onGpu}
+            title={onGpu ? "Not on a remote GPU yet: choose This Mac" : undefined}
             onClick={() => run("split")}
           >
             <UsersIcon aria-hidden /> Split by speaker

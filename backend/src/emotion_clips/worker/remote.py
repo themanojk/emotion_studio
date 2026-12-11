@@ -49,8 +49,11 @@ def main() -> None:
                 start_job(job)
             print(f"{job.id}: {job.status}")
         return
+    from ..services.remote_library import sync_all
+
     while True:
         reconcile_all()
+        sync_all()  # Library analyses on a GPU: their steps, and their results once verified
         if args.once:
             return
         time.sleep(get_settings().remote_poll_seconds)

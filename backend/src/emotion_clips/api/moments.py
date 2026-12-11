@@ -7,10 +7,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Query, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from ..core.errors import UserError
 from ..core.settings import get_settings
-from ..db.models import Clip, Run
+from ..db.models import Clip, Run, Tenant, User
 from ..services import moments as svc
 from ..services.clips import require_writer
 from ..services.moments import QueueUnavailableError
@@ -67,6 +68,7 @@ def run_out(r: Run) -> RunOut:
         stages=[RunStage(**x) for x in p.get("stages") or Tracker(r.kind).out()],
         source_id=r.source_id,
         log=[RunLogLine(**x) for x in p.get("log") or []],
+        where="gpu" if (r.params or {}).get("where") == "gpu" else "here",
     )
 
 
@@ -211,6 +213,17 @@ def process_sources(
     from ..services.analysis import start_analysis
 
     start = {"find": svc.start_scan, "split": queue_split, "analyse": start_analysis}[body.job]
+    if body.where == "gpu":
+        if body.job != "analyse":
+            raise UserError("Only Analyse audio runs on a remote GPU for now")
+        from ..services.remote_library import start_remote_analysis
+
+        def on_gpu(s_: Session, t_: Tenant, source_id: int, user_: User | None, _enqueue: object) -> Run:
+            run = start_remote_analysis(s_, t_, source_id, user_)
+            s_.commit()
+            return run
+
+        start = on_gpu  # type: ignore[assignment]
     out = []
     for source_id in dict.fromkeys(body.source_ids):
         try:  # each queued job is committed on its own (services/moments._queue)

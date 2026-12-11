@@ -251,6 +251,8 @@ def _busy(s: Session, src: Source) -> Run | None:
     )
     if run is None:
         return None
+    if (run.params or {}).get("where") == "gpu":  # the remote coordinator looks after these
+        return run
     beat = (run.progress or {}).get("at")
     if run.status == RUNNING and beat:
         if _now() - datetime.fromisoformat(beat) > SILENT_AFTER:

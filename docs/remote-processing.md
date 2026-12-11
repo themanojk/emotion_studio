@@ -149,3 +149,18 @@ Each recording writes `annotations/<clip-id>.json` and `manifest.jsonl` using th
 to the existing 16 kHz WAVs so this export creates no second audio copy. Native archive is null;
 24 kHz training audio is not claimed. The internal `clips/<id>/record.json` remains a resume checkpoint.
 Only explicit reprocessing produces a separate result set; normal retries keep deterministic paths.
+
+## From the Library
+
+Tick recordings in the Library, choose **Remote GPU** and **Analyse audio**: each recording gets an
+app job (a `runs` row, kind `analyse`, `params.where = "gpu"`) backed by a GPU-only remote job
+(`state.only = "gpu"`, no CPU stage). The coordinator, which `make dev` now starts, copies the
+pod's steps onto that job after every pass (`services/remote_library.sync_all`), so the Library's
+Processing panel and Job history show them: waiting for a GPU, starting the machine, installing,
+downloading, loading models, finding who speaks, scoring sounds, checking, removing the machine,
+bringing the analysis in. Cancel and Try again in the Library act on the remote job.
+
+When the GPU result is verified, the speaker turns (and, from bundles that send `scores.npz`, the
+frame scores) are saved where a local analysis saves them, so Find laughs, Build and Split reuse
+them. Older bundles send no frame scores: Find laughs then scores the sounds on this Mac once.
+Publish a new bundle (above) to get them.

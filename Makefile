@@ -67,11 +67,12 @@ pilot-dashboard: ## local IndicF5 checkpoint and comparison dashboard (does not 
 web: ## the frontend on http://127.0.0.1:5173
 	$(PNPM) dev
 
-dev: up ## everything: Docker, migrations, API, worker and frontend; Ctrl+C stops all three
+dev: up ## everything: Docker, migrations, API, workers, remote GPU coordinator, frontend; Ctrl+C stops all
 	$(UV) emotion-clips db upgrade
 	@trap 'kill 0' INT TERM EXIT; \
 	  $(MAKE) --no-print-directory api & \
 	  $(MAKE) --no-print-directory worker & \
+	  $(MAKE) --no-print-directory remote-worker & \
 	  $(MAKE) --no-print-directory web & \
 	  wait
 

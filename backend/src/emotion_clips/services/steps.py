@@ -23,7 +23,27 @@ class Step:
     starts: tuple[str, ...]  # a report beginning with one of these belongs to this step
 
 
+GPU_ANALYSE = "analyse@gpu"  # an analysis on a rented GPU (services/remote_library.py)
+
 PLANS: dict[str, list[Step]] = {
+    # the pod's own step names (bootstrap, then services/remote_stages.analyze), grouped
+    GPU_ANALYSE: [
+        Step("wait", "Waiting for a GPU", ("waiting for a gpu",)),
+        Step("start", "Starting the GPU machine", ("starting the gpu machine",)),
+        Step(
+            "install",
+            "Installing the software on it",
+            ("installing", "downloading verified worker", "starting worker"),
+        ),
+        Step("download", "Downloading the recording", ("downloading source", "decoding audio")),
+        Step("speaker_model", "Loading the speaker model", ("loading speaker model",)),
+        Step("speakers", "Finding who speaks when", ("speaker analysis",)),
+        Step("sound_model", "Loading the sound model", ("loading event model",)),
+        Step("sounds", "Scoring laughter and other sounds", ("detecting sound events",)),
+        Step("check", "Checking the results", ("complete", "checking the results")),
+        Step("remove", "Removing the GPU machine", ("removing the gpu machine",)),
+        Step("import", "Bringing the analysis into the Library", ("bringing the analysis",)),
+    ],
     ANALYSE: [
         Step("audio", "Reading the audio", ("reading the audio",)),
         Step("speakers", "Finding who speaks when", ("finding who speaks", "who speaks")),

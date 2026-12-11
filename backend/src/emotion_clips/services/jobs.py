@@ -67,12 +67,14 @@ def recover(s: Session, enqueue: Enqueue, waiting: Callable[[str], bool]) -> dic
     runs = s.scalars(
         select(Run).where(
             Run.status.in_((QUEUED, RUNNING)),
-            Run.kind.in_((SCAN, BUILD, SPLIT)),
+            Run.kind.in_((ANALYSE, SCAN, BUILD, SPLIT)),
             Run.progress.is_not(None),  # started from the app (a terminal run has no worker)
         )
     ).all()
     for run in runs:
         params: dict[str, Any] = run.params or {}
+        if params.get("where") == "gpu":  # not on a worker here: the remote coordinator's
+            continue
         if run.status == QUEUED:
             if now - _aware(run.started_at) < LOST_AFTER:
                 continue
@@ -133,6 +135,11 @@ def retry(s: Session, tenant: Tenant, user: User | None, run_id: int, enqueue: E
     if old.status != "failed":
         raise UserError(f"job {run_id} has not failed or been cancelled")
     src = s.get_one(Source, old.source_id)
+    if (old.params or {}).get("where") == "gpu":  # on a rented GPU again
+        from .remote_library import start_remote_analysis
+
+        assert old.source_id is not None
+        return start_remote_analysis(s, tenant, old.source_id, user)
     params = {k: v for k, v in (old.params or {}).items() if k not in ("message", "sends", "resumes")}
     params["by"] = user.handle if user else None
     run = _queue(s, src, old.kind, params, enqueue)
@@ -144,7 +151,11 @@ def queue_positions(s: Session) -> dict[int, int]:
     """For each queued run, how many jobs are ahead of it on its worker (the one running included).
     Scans and builds share one worker; analyses and speaker splits have their own (worker/tasks.py)."""
     lane = {SCAN: "default", BUILD: "default", SPLIT: "speakers", ANALYSE: "speakers"}
-    busy = list(s.scalars(select(Run).where(Run.status.in_((QUEUED, RUNNING)), Run.kind.in_(lane))))
+    busy = [
+        r
+        for r in s.scalars(select(Run).where(Run.status.in_((QUEUED, RUNNING)), Run.kind.in_(lane)))
+        if (r.params or {}).get("where") != "gpu"  # on a rented GPU, not in these lines
+    ]
     ahead: dict[int, int] = {}
     seen: dict[str, int] = {}
     for r in sorted(busy, key=lambda r: (r.status != RUNNING, r.id)):  # running ones are first in line

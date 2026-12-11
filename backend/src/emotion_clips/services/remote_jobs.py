@@ -77,6 +77,8 @@ def create_job(
     store: RemoteStorage | None = None,
     *,
     reprocess: bool = False,
+    library: bool = False,
+    num_speakers: int | None = None,
 ) -> RemoteMediaJob:
     """Prepare a draft and pin source generation; creating a draft never provisions compute."""
     if not authorized:
@@ -92,9 +94,13 @@ def create_job(
         uri = canonical_gcs_uri(source_uri, settings.gcs_bucket)
     except ValueError as exc:
         raise UserError(str(exc)) from exc
-    # only the shared recording folder: never another team's uploads or anyone's outputs
+    # only the shared recording folder: never another team's uploads or anyone's outputs. A
+    # Library recording (library=True) was looked up in this team's own sources by the caller.
     folder = f"gs://{settings.gcs_bucket}/{settings.remote_recording_prefix.strip('/')}/"
-    if not uri.startswith(folder) or "/../" in uri[len(folder) - 1 :]:
+    if library:
+        if "/../" in uri:
+            raise UserError("Not a recording path")
+    elif not uri.startswith(folder) or "/../" in uri[len(folder) - 1 :]:
         raise UserError(f"Only recordings in {folder} can be processed remotely")
     try:
         source = store.pin(uri)
@@ -105,6 +111,7 @@ def create_job(
         vosk_model=settings.remote_vosk_model,
         cpu_workers=min(settings.remote_cpu_workers, settings.runpod_cpu_cores),
         categories_sha256=digest_file(settings.categories_path),
+        **({"num_speakers": num_speakers} if num_speakers else {}),
     )
     key = hashlib.sha256(
         json.dumps({"source": source.model_dump(), "options": options.model_dump()}, sort_keys=True).encode()
@@ -505,6 +512,8 @@ def reconcile(
                 job.status = "cancelled"
             elif state.get("failure"):
                 job.status, job.error = "failed", state["failure"]
+            elif stage == "gpu" and state.get("only") == "gpu":  # an analysis: no CPU stage
+                job.status = "completed"
             elif stage == "gpu":
                 state["stage"], state["cpu"] = "cpu", {"attempt": 1}
                 job.status, job.progress = "queued", {}

@@ -37,7 +37,10 @@ function Row({
         {run ? (
           <>
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-muted-foreground">{NAME[run.kind]}</span>
+              <span className="text-muted-foreground">
+                {NAME[run.kind]}
+                {run.where === "gpu" && " · Remote GPU"}
+              </span>
               <RunBadge run={run} />
               {current && <span className="truncate text-muted-foreground">{current}</span>}
               {took && (

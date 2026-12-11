@@ -1515,6 +1515,13 @@ export interface components {
              * @enum {string}
              */
             job: "analyse" | "find" | "split";
+            /**
+             * Where
+             * @description gpu: on a rented GPU (analyse only; costs money, owners and admins)
+             * @default here
+             * @enum {string}
+             */
+            where: "here" | "gpu";
         };
         /** ProcessResult */
         ProcessResult: {
@@ -2116,6 +2123,13 @@ export interface components {
              * @description queued: jobs waiting before this one
              */
             ahead?: number | null;
+            /**
+             * Where
+             * @description here: this Mac's workers; gpu: a rented GPU
+             * @default here
+             * @enum {string}
+             */
+            where: "here" | "gpu";
         };
         /**
          * RunStage
