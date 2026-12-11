@@ -14,11 +14,11 @@ import { cleanupNotes } from "./cleanup";
 type View = { start: number; end: number };
 type Row = { key: string; label: string; height: number; colour?: string; hint?: string };
 
-const WAVE_H = 72;
-const LEVELS_H = 44;
-const SPECTRUM_H = 72;
-const LANE_H = 18;
-const THIN_H = 12;
+const WAVE_H = 120;
+const LEVELS_H = 72;
+const SPECTRUM_H = 140;
+const LANE_H = 28;
+const THIN_H = 18;
 const DB_FLOOR = -80; // the levels row spans -80..0 dBFS
 const DECISION_COLOURS: Record<Moment["decision"], string> = {
   accepted: "#22c55e",
@@ -140,7 +140,7 @@ export function AudioMap({
       <QueryState
         isPending={isPending && !data}
         error={error}
-        skeleton={<Skeleton className="h-80 w-full" />}
+        skeleton={<Skeleton className="h-[36rem] w-full" />}
       >
         {data && (
           <>
@@ -320,7 +320,7 @@ function Tracks({
 
   return (
     <div className="flex gap-2 select-none">
-      <div className="w-36 shrink-0 text-xs" aria-hidden>
+      <div className="w-44 shrink-0 text-sm" aria-hidden>
         {rows.map((r) => (
           <div
             key={r.key}
@@ -538,7 +538,7 @@ function draw(
   }
   // the time axis
   ctx.fillStyle = "rgba(127,127,127,0.9)";
-  ctx.font = "10px ui-sans-serif, system-ui, sans-serif";
+  ctx.font = "12px ui-sans-serif, system-ui, sans-serif";
   ctx.textBaseline = "top";
   const steps = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
   const step = steps.find((s) => (s / span) * width >= 80) ?? 3600;
