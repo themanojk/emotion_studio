@@ -15,7 +15,7 @@ type Props = { run: Run; sourceId: number };
 /** Cancel (queued or running) or Try again (failed); viewers are refused by the server. */
 export function JobActions({ run, sourceId }: Props) {
   const act = useJobAction(sourceId);
-  if (run.kind !== "find" && run.kind !== "build" && run.kind !== "split") return null;
+  if (!(["analyse", "find", "build", "split"] as string[]).includes(run.kind)) return null;
   const action = run.status === "failed" ? "retry" : "cancel";
   return (
     <Button

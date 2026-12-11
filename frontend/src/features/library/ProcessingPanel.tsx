@@ -4,6 +4,7 @@ import { type Run, useRuns } from "@/api/hooks";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import { JobActions } from "@/features/moments/JobStatus";
 import { NAME, runDuration, useNow } from "@/features/moments/jobTime";
 import { runProgress } from "@/features/moments/progress";
 
@@ -14,10 +15,12 @@ const ORDER = { running: 0, queued: 1, failed: 2, done: 3 } as const;
 /** One line per recording: its latest job, where it is in line or how far it got, and how long. */
 function Row({
   name,
+  sourceId,
   run,
   onHistory,
 }: {
   name: string;
+  sourceId: number;
   run: Run | undefined;
   onHistory: () => void;
 }) {
@@ -62,15 +65,12 @@ function Row({
           <span className="text-xs text-muted-foreground">No jobs yet</span>
         )}
       </div>
-      <Button
-        size="sm"
-        variant="ghost"
-        className="row-start-1 sm:row-auto"
-        onClick={onHistory}
-        aria-label={`Job history of ${name}`}
-      >
-        <HistoryIcon aria-hidden /> Log
-      </Button>
+      <div className="row-start-1 flex items-center gap-1 sm:row-auto">
+        {run && run.status !== "done" && <JobActions run={run} sourceId={sourceId} />}
+        <Button size="sm" variant="ghost" onClick={onHistory} aria-label={`Job history of ${name}`}>
+          <HistoryIcon aria-hidden /> Log
+        </Button>
+      </div>
     </li>
   );
 }
@@ -119,6 +119,7 @@ export function ProcessingPanel({
           <Row
             key={x.source_id}
             name={x.file_name}
+            sourceId={x.source_id}
             run={x.runs[0]}
             onHistory={() => onHistory(x.source_id)}
           />

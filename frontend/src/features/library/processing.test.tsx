@@ -156,3 +156,25 @@ test("a recording not analysed yet offers Analyse audio, not Find laughs", async
     expect.anything(),
   );
 });
+
+test("a failed job can be tried again from the processing panel, a GPU analysis too", async () => {
+  localStorage.setItem("library.tracked", JSON.stringify([1]));
+  runs.data = [
+    {
+      source_id: 1,
+      file_name: "one.mp3",
+      runs: [
+        run({
+          kind: "analyse",
+          where: "gpu",
+          status: "failed",
+          error: "GPU stage failed (GatedRepoError)",
+          finished_at: "2026-12-11T04:02:00Z",
+        }),
+      ],
+    },
+  ];
+  page();
+  expect(screen.getByText("GPU stage failed (GatedRepoError)")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+});
