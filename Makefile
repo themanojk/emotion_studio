@@ -8,7 +8,7 @@ PNPM := cd frontend && corepack pnpm
 WORKER := $(UV) dramatiq emotion_clips.worker.tasks --processes 1 --threads 1
 
 .DEFAULT_GOAL := help
-.PHONY: help setup up down db api worker worker-ping web dev legacy-app check gen-api migration db-copy backup
+.PHONY: help setup up down db api worker worker-ping web dev legacy-app check gen-api migration db-copy backup remote-worker pilot-dashboard
 
 help: ## every target
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-12s %s\n", $$1, $$2}'
@@ -38,6 +38,9 @@ worker-ping: ## check that a running worker receives jobs
 
 remote-worker: ## coordinate GPU/CPU pods (run outside the disposable pods)
 	$(UV) python -m emotion_clips.worker.remote coordinate
+
+pilot-dashboard: ## local IndicF5 checkpoint and comparison dashboard (does not launch a pod)
+	$(UV) python ../experiments/indicf5-pilot/control.py serve
 
 web: ## the frontend on http://127.0.0.1:5173
 	$(PNPM) dev
