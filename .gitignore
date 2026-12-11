@@ -25,3 +25,6 @@ data/
 /outputs/
 *.safetensors
 *.state.pt
+
+# Dedicated optional local checkpoint inference environment
+.venv-training/

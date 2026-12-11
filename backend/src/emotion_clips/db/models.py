@@ -476,3 +476,34 @@ class Export(Base):
     minutes: Mapped[float] = mapped_column(Float)
     summary: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class VoiceTrainingJob(Base):
+    """Tenant-owned training or checkpoint evaluation with frozen input provenance."""
+
+    __tablename__ = "voice_training_jobs"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20), default="training")
+    status: Mapped[str] = mapped_column(String(30), default="preparing", index=True)
+    spec: Mapped[dict[str, Any]] = mapped_column(JSONType)
+    state: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    progress: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class VoiceCheckpoint(Base):
+    """Immutable checkpoint catalog entry tied to its training inputs and verification receipt."""
+
+    __tablename__ = "voice_checkpoints"
+    __table_args__ = (UniqueConstraint("job_id", "update", name="uq_voice_checkpoint_update"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("voice_training_jobs.id"), index=True)
+    update: Mapped[int] = mapped_column(Integer)
+    adapter_uri: Mapped[str] = mapped_column(Text)
+    adapter_sha256: Mapped[str] = mapped_column(String(64))
+    optimizer_uri: Mapped[str | None] = mapped_column(Text)
+    receipt: Mapped[dict[str, Any]] = mapped_column(JSONType)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

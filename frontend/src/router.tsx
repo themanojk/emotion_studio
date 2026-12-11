@@ -9,6 +9,8 @@ import { ReviewQueuePage } from "./features/review/ReviewQueuePage";
 import { SpeakersPage } from "./features/speakers/SpeakersPage";
 import { RemoteJobsPage } from "./features/remote/RemoteJobsPage";
 
+import { TrainingPage } from "./features/remote/TrainingPage";
+
 export const router = createBrowserRouter([
   {
     element: <Layout />,
@@ -39,6 +41,7 @@ export const router = createBrowserRouter([
       { path: "speakers", element: <SpeakersPage /> },
       { path: "exports", element: <ExportsPage /> },
       { path: "remote-processing", element: <RemoteJobsPage /> },
+      { path: "training", element: <TrainingPage /> },
     ],
   },
 ]);

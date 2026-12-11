@@ -47,7 +47,8 @@ def main():
             archive.extractall(root, filter='data')
         state['step'] = 'Installing training dependencies'
         subprocess.run([sys.executable, '-m', 'pip', 'install', '--no-cache-dir',
-                        '-r', str(root / 'requirements.txt')], check=True)
+                        '-r', str(root / 'requirements.txt')], check=True,
+                       timeout=int(os.environ['PILOT_PROGRESS_TIMEOUT_SECONDS']) if os.environ.get('PILOT_PROGRESS_TIMEOUT_SECONDS') else None)
         state.update(status='completed', step='Dependencies ready')
     except Exception as exc:
         state.update(status='failed', error_type=type(exc).__name__)
@@ -58,6 +59,17 @@ def main():
         stop.set()
         thread.join(timeout=12)
     os.chdir(root)
+    idle_timeout = os.environ.get('PILOT_PROGRESS_TIMEOUT_SECONDS')
+    if idle_timeout:
+        sys.path.insert(0, str(root))
+        from worker_watchdog import wait_for_worker
+        process = subprocess.Popen([sys.executable, str(root / 'cloud_runtime.py')])
+        try:
+            code = wait_for_worker(process, pathlib.Path('/workspace/pilot-job/progress-activity.json'), int(idle_timeout))
+        except TimeoutError:
+            print('Worker stopped after prolonged absence of measurable progress', flush=True)
+            code = 1
+        raise SystemExit(code)
     os.execv(sys.executable, [sys.executable, str(root / 'cloud_runtime.py')])
 
 
