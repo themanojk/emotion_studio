@@ -449,3 +449,130 @@ def step_in_lane(
         "step": f"{ahead} recording{'s' if ahead > 1 else ''} ahead" if ahead else "",
         "updated_at": now_iso(),
     }
+
+
+# ---------------------------------------------------------------- what the Library shows
+
+RECENT_S = 1800  # a machine that stopped this recently is still shown (how long it ran, its cost)
+
+
+def _doing(details: dict[str, Any], progress: dict[str, Any] | None) -> str | None:
+    """A recording's current step on a machine, in the Library's words, with its count when the
+    machine reports one: "Finding who speaks when (embeddings: 12 of 40)"."""
+    from .steps import GPU_SPLIT, PLANS
+
+    steps = details.get("worker_steps") or []
+    if not steps:
+        return "Starting"
+    name = str(steps[-1].get("name") or "")
+    label = next((x.label for x in PLANS[GPU_SPLIT] if name.lower().startswith(x.starts)), name)
+    # the machine's own words add only what the label doesn't say: "embeddings", a count
+    detail = name.split(":", 1)[1].strip() if label != name and ":" in name else ""
+    progress = progress or {}
+    if progress.get("step") == name and progress.get("total"):
+        done, total = progress.get("completed") or 0, progress["total"]
+        count = f"{done:g} of {total:g} {progress.get('unit') or ''}".strip()
+        detail = f"{detail}: {count}" if detail else count
+    return f"{label} ({detail})" if detail else label
+
+
+def machines(s: Session, tenant: Tenant) -> list[dict[str, Any]]:
+    """The team's shared machines, working or recently stopped: what each is doing, its set-up
+    steps, and its queue with each recording's state and current step."""
+    from ..db.models import Run, Source
+    from .remote_jobs import TERMINAL, elapsed_seconds
+
+    settings = get_settings()
+    since = _now() - timedelta(seconds=RECENT_S)
+    rows = s.scalars(
+        select(RemoteMediaJob)
+        .join(Project)
+        .where(Project.tenant_id == tenant.id, RemoteMediaJob.updated_at >= since)
+        .order_by(RemoteMediaJob.created_at)
+    )
+    out = []
+    for lane in rows:
+        if not lane.state.get("lane"):
+            continue
+        stage = str(lane.state["stage"])
+        details: dict[str, Any] = lane.state.get(stage, {})
+        status = lane.progress or {}
+        running, finished = status.get("running", {}), status.get("finished", {})
+        items = []
+        for item in lane.state.get("items", []):
+            key = str(item["seq"])
+            member = s.get(RemoteMediaJob, item["job"])
+            run = s.get(Run, member.state.get("run_id")) if member is not None else None
+            src = s.get(Source, run.source_id) if run is not None and run.source_id else None
+            mine: dict[str, Any] = member.state.get(stage, {}) if member is not None else {}
+            if item.get("cancelled") and key not in running:
+                state, step = "cancelled", None
+            elif key in finished or mine.get("ended_at"):
+                ok = finished.get(key, {}).get("exit_code", 0) == 0 and mine.get("verified", True)
+                state, step = ("done", None) if ok else ("failed", member.error if member else None)
+            elif key in running:
+                state, step = "working", _doing(mine, member.progress if member is not None else None)
+            elif lane.status in TERMINAL:
+                state, step = "not reached", None
+            else:
+                state, step = "waiting", None
+            items.append(
+                {
+                    "seq": item["seq"],
+                    "run_id": run.id if run is not None else None,
+                    "source_id": src.id if src is not None else None,
+                    "file_name": src.file_name if src is not None else item["job"],
+                    "state": state,
+                    "step": step,
+                    "queued_at": item.get("queued_at"),
+                    "started_at": running.get(key)
+                    or (mine.get("started_at") if state != "waiting" else None),
+                    "ended_at": finished.get(key, {}).get("ended_at") or mine.get("ended_at"),
+                }
+            )
+        seconds = elapsed_seconds(details)
+        if lane.status in TERMINAL:
+            phase = "failed" if lane.status == "failed" else "stopped"
+        elif lane.status in ("cleaning_up", "cancelling") or status.get("stopped_at"):
+            phase = "stopping"
+        elif not details.get("attempted_at") or not details.get("pod_id"):
+            phase = "starting"
+        elif not status:
+            phase = "installing"
+        elif any(i["state"] == "working" for i in items):
+            phase = "working"
+        else:
+            phase = "idle"
+        idle = _at(status["idle_since"]) if status.get("idle_since") and phase == "idle" else None
+        out.append(
+            {
+                "id": lane.id,
+                "stage": stage,
+                "phase": phase,
+                "machine": details.get("gpu_type")
+                or (
+                    f"{details.get('allocated_cores')} CPU cores" if details.get("allocated_cores") else None
+                ),
+                "jobs_at_once": jobs_at_once(stage),
+                "requested_at": details.get("attempted_at"),
+                "ready_at": status.get("started_at"),
+                "ended_at": details.get("ended_at"),
+                "seconds": round(seconds),
+                "hourly_usd": details.get("quoted_hourly_usd"),
+                "cost_usd": round(seconds / 3600 * float(details.get("quoted_hourly_usd") or 0), 3),
+                "setup": [
+                    {
+                        "name": str(x.get("name")),
+                        "started_at": x.get("started_at"),
+                        "ended_at": x.get("ended_at"),
+                    }
+                    for x in details.get("steps", [])
+                ],
+                "stops_at": _iso(idle + timedelta(seconds=settings.remote_lane_idle_seconds))
+                if idle
+                else None,
+                "error": lane.error,
+                "items": items,
+            }
+        )
+    return out

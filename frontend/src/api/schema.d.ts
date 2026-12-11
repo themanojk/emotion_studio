@@ -808,6 +808,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/remote-jobs/machines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Machines
+         * @description The shared machines working now or stopped in the last half hour, with their queues.
+         */
+        get: operations["list_machines_api_v1_remote_jobs_machines_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/remote-jobs/configuration": {
         parameters: {
             query?: never;
@@ -1402,6 +1422,99 @@ export interface components {
             verified: string[] | null;
             /** Script Policy */
             script_policy: string;
+        };
+        /**
+         * Machine
+         * @description A shared GPU or CPU machine that works through the Library's remote jobs in turn.
+         */
+        Machine: {
+            /** Id */
+            id: string;
+            /** Stage */
+            stage: string;
+            /**
+             * Phase
+             * @description starting, installing, working, idle, stopping, stopped or failed
+             */
+            phase: string;
+            /**
+             * Machine
+             * @description the GPU type, or its CPU cores
+             */
+            machine?: string | null;
+            /** Jobs At Once */
+            jobs_at_once: number;
+            /** Requested At */
+            requested_at?: string | null;
+            /**
+             * Ready At
+             * @description when it finished setting up and began its queue
+             */
+            ready_at?: string | null;
+            /** Ended At */
+            ended_at?: string | null;
+            /**
+             * Seconds
+             * @description how long it has been (or was) rented
+             */
+            seconds: number;
+            /** Hourly Usd */
+            hourly_usd?: number | null;
+            /**
+             * Cost Usd
+             * @description an estimate: time rented × the quoted hourly price
+             */
+            cost_usd: number;
+            /** Setup */
+            setup: components["schemas"]["MachineStep"][];
+            /**
+             * Stops At
+             * @description idle: when it stops unless more work arrives
+             */
+            stops_at?: string | null;
+            /** Error */
+            error?: string | null;
+            /** Items */
+            items: components["schemas"]["MachineItem"][];
+        };
+        /**
+         * MachineItem
+         * @description A recording in a shared machine's queue.
+         */
+        MachineItem: {
+            /** Seq */
+            seq: number;
+            /** Run Id */
+            run_id?: number | null;
+            /** Source Id */
+            source_id?: number | null;
+            /** File Name */
+            file_name: string;
+            /**
+             * State
+             * @description waiting, working, done, failed, cancelled or not reached
+             */
+            state: string;
+            /**
+             * Step
+             * @description what the machine is doing for it now, or why it failed
+             */
+            step?: string | null;
+            /** Queued At */
+            queued_at?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            /** Ended At */
+            ended_at?: string | null;
+        };
+        /** MachineStep */
+        MachineStep: {
+            /** Name */
+            name: string;
+            /** Started At */
+            started_at?: string | null;
+            /** Ended At */
+            ended_at?: string | null;
         };
         /** MergeResult */
         MergeResult: {
@@ -4046,6 +4159,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MergeResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_machines_api_v1_remote_jobs_machines_get: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Machine"][];
                 };
             };
             /** @description Validation Error */

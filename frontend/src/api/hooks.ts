@@ -8,6 +8,7 @@ export type DatasetStats = Schemas["DatasetStats"];
 export type Source = Schemas["SourceOut"];
 export type User = Schemas["UserOut"];
 export type ClipSummary = Schemas["ClipSummary"];
+export type Machine = Schemas["Machine"];
 export type ClipDetail = Schemas["ClipDetail"];
 export type ClipRecord = Schemas["Record"];
 export type SpanIn = Schemas["SpanIn"];
@@ -21,6 +22,16 @@ export function useRemoteJobs() {
     refetchInterval: 5000,
     refetchIntervalInBackground: true,
     queryFn: () => unwrap(api.GET("/api/v1/remote-jobs")),
+  });
+}
+
+/** The shared GPU and CPU machines (working, or stopped in the last half hour) and their queues. */
+export function useMachines() {
+  return useQuery({
+    queryKey: ["remote-machines"],
+    refetchInterval: (q) =>
+      q.state.data?.some((m) => !["stopped", "failed"].includes(m.phase)) ? 5000 : 30000,
+    queryFn: () => unwrap(api.GET("/api/v1/remote-jobs/machines")),
   });
 }
 

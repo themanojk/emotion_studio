@@ -3,13 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 
-import type { Run, Source, SourceRuns } from "@/api/hooks";
+import type { Machine, Run, Source, SourceRuns } from "@/api/hooks";
 
 import { LibraryPage } from "./LibraryPage";
 
-const { mutate, runs } = vi.hoisted(() => ({
+const { mutate, runs, machines } = vi.hoisted(() => ({
   mutate: vi.fn(),
   runs: { data: [] as SourceRuns[] },
+  machines: { data: [] as Machine[] },
 }));
 const source = (id: number, name: string, state = "new"): Source =>
   ({
@@ -48,6 +49,7 @@ vi.mock("@/api/hooks", () => ({
   }),
   useJobAction: () => ({ mutate: vi.fn(), isPending: false }),
   useRemoteConfiguration: () => ({ data: { blockers: [] } }),
+  useMachines: () => ({ data: machines.data }),
 }));
 vi.mock("./UploadButton", () => ({ UploadButton: () => null }));
 vi.mock("./YouTubeImport", () => ({ YouTubeImport: () => null }));
@@ -55,6 +57,7 @@ vi.mock("./SourceSpeakers", () => ({ SourceSpeakers: () => null }));
 vi.mock("./RightsCell", () => ({ RightsCell: () => null }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 afterEach(() => {
+  machines.data = [];
   cleanup();
   vi.clearAllMocks();
   localStorage.clear();
@@ -177,4 +180,58 @@ test("a failed job can be tried again from the processing panel, a GPU analysis 
   page();
   expect(screen.getByText("GPU stage failed (GatedRepoError)")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+});
+
+test("the shared machines show what each is doing and its queue in order", () => {
+  const at = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+  const item = (seq: number, file_name: string, state: string, over = {}) => ({
+    seq,
+    run_id: 30 + seq,
+    source_id: seq,
+    file_name,
+    state,
+    step: null,
+    queued_at: at(10),
+    started_at: null,
+    ended_at: null,
+    ...over,
+  });
+  machines.data = [
+    {
+      id: "g",
+      stage: "gpu",
+      phase: "working",
+      machine: "NVIDIA RTX PRO 4000 Blackwell",
+      jobs_at_once: 1,
+      requested_at: at(10),
+      ready_at: at(7),
+      ended_at: null,
+      seconds: 600,
+      hourly_usd: 0.57,
+      cost_usd: 0.1,
+      setup: [{ name: "Installing Python dependencies", started_at: at(8), ended_at: at(7) }],
+      stops_at: null,
+      error: null,
+      items: [
+        item(1, "one.mp3", "done", { started_at: at(7), ended_at: at(3) }),
+        item(2, "two.mp3", "working", {
+          step: "Finding who speaks when (embeddings: 12 of 40)",
+          started_at: at(3),
+        }),
+        item(3, "three.mp3", "waiting"),
+      ],
+    },
+  ];
+  page();
+  const card = screen.getByLabelText("GPU machine");
+  expect(within(card).getByText("Working")).toBeInTheDocument();
+  expect(within(card).getByText(/up 10 min/)).toBeInTheDocument();
+  expect(within(card).getByLabelText("Now")).toHaveTextContent(
+    "two: Finding who speaks when (embeddings: 12 of 40)",
+  );
+  const queue = within(within(card).getByLabelText("Queue")).getAllByRole("listitem");
+  expect(queue.map((li) => li.getAttribute("data-state"))).toEqual(["done", "working", "waiting"]);
+  expect(queue[0]).toHaveTextContent("Done in 4 min 00 s");
+  expect(queue[2]).toHaveTextContent("Waiting (1 ahead)");
+  expect(within(card).getByText(/ready in 3 min 00 s/)).toBeInTheDocument();
 });

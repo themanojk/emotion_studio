@@ -125,7 +125,9 @@ def test_two_splits_share_one_gpu_machine_and_one_cpu_machine(api, url, source, 
     _sync(url, r2, store)
     assert _page(api, source)["status"] == "running"
     waiting = _page(api, second)
-    assert waiting["status"] == "queued" and waiting["step"] == "Waiting for a GPU: 1 recording ahead"
+    assert (
+        waiting["status"] == "queued" and waiting["step"] == "Waiting for the GPU machine: 1 recording ahead"
+    )
 
     lane = tick(url, gpu, store, pods)  # the lane's own pass starts the one GPU machine
     assert len(pods.created) == 1 and lane.status == "running"
@@ -158,6 +160,11 @@ def test_two_splits_share_one_gpu_machine_and_one_cpu_machine(api, url, source, 
     tick(url, gpu, store, pods)
     j2 = tick(url, j2.id, store, pods)
     assert j2.status == "running" and len(pods.pods) == 2  # both machines at work at once
+    shown = {m["stage"]: m for m in api.get("/api/v1/remote-jobs/machines").json()}
+    assert shown["gpu"]["phase"] == "working" and shown["gpu"]["machine"]
+    assert [(i["seq"], i["state"]) for i in shown["gpu"]["items"]] == [(1, "done"), (2, "working")]
+    assert shown["gpu"]["items"][1]["step"] == "Starting" and shown["gpu"]["items"][1]["run_id"] == r2
+    assert shown["cpu"]["jobs_at_once"] == 2 and shown["cpu"]["items"][0]["state"] == "waiting"
     _sync(url, r2, store)
     assert _page(api, second)["status"] == "running"
     root2 = _steps(store, j2, ["Downloading source", "Speaker analysis: embeddings"])

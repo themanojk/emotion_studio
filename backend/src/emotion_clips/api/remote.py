@@ -222,6 +222,54 @@ def job_out(job: RemoteMediaJob) -> RemoteJobOut:
     )
 
 
+class MachineStep(BaseModel):
+    name: str
+    started_at: str | None = None
+    ended_at: str | None = None
+
+
+class MachineItem(BaseModel):
+    """A recording in a shared machine's queue."""
+
+    seq: int
+    run_id: int | None = None
+    source_id: int | None = None
+    file_name: str
+    state: str = Field(description="waiting, working, done, failed, cancelled or not reached")
+    step: str | None = Field(None, description="what the machine is doing for it now, or why it failed")
+    queued_at: str | None = None
+    started_at: str | None = None
+    ended_at: str | None = None
+
+
+class Machine(BaseModel):
+    """A shared GPU or CPU machine that works through the Library's remote jobs in turn."""
+
+    id: str
+    stage: str
+    phase: str = Field(description="starting, installing, working, idle, stopping, stopped or failed")
+    machine: str | None = Field(None, description="the GPU type, or its CPU cores")
+    jobs_at_once: int
+    requested_at: str | None = None
+    ready_at: str | None = Field(None, description="when it finished setting up and began its queue")
+    ended_at: str | None = None
+    seconds: int = Field(description="how long it has been (or was) rented")
+    hourly_usd: float | None = None
+    cost_usd: float = Field(description="an estimate: time rented × the quoted hourly price")
+    setup: list[MachineStep]
+    stops_at: str | None = Field(None, description="idle: when it stops unless more work arrives")
+    error: str | None = None
+    items: list[MachineItem]
+
+
+@router.get("/machines", response_model=list[Machine])
+def list_machines(s: SessionDep, tenant: str | None = None) -> list[Machine]:
+    """The shared machines working now or stopped in the last half hour, with their queues."""
+    from ..services.remote_lanes import machines
+
+    return [Machine.model_validate(m) for m in machines(s, auth.tenant(s, tenant))]
+
+
 @router.get("/configuration", response_model=RemoteConfiguration)
 def configuration(s: SessionDep, tenant: str | None = None) -> RemoteConfiguration:
     organization = auth.tenant(s, tenant)

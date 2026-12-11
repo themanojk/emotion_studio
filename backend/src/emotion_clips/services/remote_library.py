@@ -238,6 +238,11 @@ def _show(run: Run, job: RemoteMediaJob, extra: list[tuple[str, str]] | None = N
             log.append({"at": when.isoformat(), "text": text})
     current = tracker.plan[tracker.at].label if tracker.at >= 0 else "Waiting for a GPU"
     detail = (job.progress or {}).get("step")
+    stage = str(job.state.get("stage", GPU))
+    mine: dict[str, Any] = job.state.get(stage, {})
+    if mine.get("lane") and not mine.get("started_at") and mine.get("ahead"):
+        # in line on a shared machine: whatever the machine did meanwhile isn't this job's step
+        current, detail = f"Waiting for the {stage.upper()} machine", (job.progress or {}).get("step")
     run.progress = {
         "step": f"{current}: {detail}" if detail and detail.lower() != current.lower() else current,
         "pct": round(100 * max(0, tracker.at) / len(tracker.plan)),

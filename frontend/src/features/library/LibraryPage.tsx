@@ -32,6 +32,7 @@ import { hhmmss } from "@/lib/format";
 
 import { JobHistory } from "./JobHistory";
 import { ProcessingCell } from "./ProcessingCell";
+import { MachinesPanel } from "./MachinesPanel";
 import { ProcessingPanel } from "./ProcessingPanel";
 import { SourceSpeakers } from "./SourceSpeakers";
 import { RightsCell } from "./RightsCell";
@@ -192,6 +193,7 @@ export function LibraryPage() {
           </Button>
         </div>
       )}
+      <MachinesPanel />
       <ProcessingPanel
         sourceIds={shown}
         onHistory={setHistory}
