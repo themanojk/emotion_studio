@@ -198,9 +198,19 @@ test("clips: a page at a time, the page in the URL", async () => {
     speaker: "1",
     page: "2",
   });
-  // a new filter starts again at the first page
+  // more on a page: back to the first one, at that size
+  await userEvent.selectOptions(screen.getByLabelText("Clips per page"), "100");
+  expect(await screen.findByText("Page 1 of 2")).toBeInTheDocument();
+  expect(offsets()).toContainEqual(["100", "0"]);
+  expect(Object.fromEntries(new URLSearchParams(router.state.location.search))).toEqual({
+    speaker: "1",
+    per: "100",
+  });
+  // a new filter starts again at the first page, keeping the page size
+  await userEvent.click(screen.getByRole("button", { name: /Next/ }));
   await userEvent.selectOptions(screen.getByLabelText("Status"), "approved");
-  expect(new URLSearchParams(router.state.location.search).get("page")).toBeNull();
+  const after = new URLSearchParams(router.state.location.search);
+  expect([after.get("page"), after.get("per")]).toEqual([null, "100"]);
 });
 
 test("create a named speaker from the Speakers page before uploading audio", async () => {
