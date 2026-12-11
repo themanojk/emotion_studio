@@ -1,3 +1,4 @@
+import { trainingDuration } from "./trainingDuration";
 import { TrainingPagination } from "./TrainingPagination";
 import { useState } from "react";
 import {
@@ -55,8 +56,8 @@ export function CheckpointPanel({ projectId }: { projectId: number }) {
             </label>
             <p className="text-sm">{c.recording_names.join(", ")}</p>
             <p className="text-xs text-muted-foreground">
-              {c.clip_count} input clips · {(c.audio_seconds / 3600).toFixed(2)} hours ·{" "}
-              {c.base_model} · {c.verified ? "Verified" : "Verification pending"} ·{" "}
+              {c.clip_count} input clips · {trainingDuration(c.audio_seconds)} · {c.base_model} ·{" "}
+              {c.verified ? "Verified" : "Verification pending"} ·{" "}
               {c.optimizer_available ? "Optimizer saved" : "Weights only"}
             </p>
             <details className="text-xs">

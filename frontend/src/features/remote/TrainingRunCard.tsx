@@ -1,3 +1,4 @@
+import { trainingDuration } from "./trainingDuration";
 import { useEffect, useState } from "react";
 import { type TrainingJob, useTrainingAction } from "@/api/hooks";
 import { Button } from "@/components/ui/button";
@@ -31,7 +32,7 @@ export function TrainingRunCard({ job }: { job: TrainingJob }) {
       <p className="text-sm text-muted-foreground">{job.recording_names.join(", ")}</p>
       <div className="grid grid-cols-3 gap-2 text-sm">
         <span>{job.clip_count} input clips</span>
-        <span>{(job.audio_seconds / 3600).toFixed(2)} audio hours</span>
+        <span>{trainingDuration(job.audio_seconds)} audio</span>
         <span>{job.environment === "local" ? "Local CPU" : (job.gpu_type ?? "Cloud GPU")}</span>
       </div>
       <p role="status" className="text-sm">

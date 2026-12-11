@@ -76,13 +76,15 @@ test("trained recordings stay selectable and prepare resolves multiple IDs witho
     user = userEvent.setup();
   await screen.findByText("voice-1.mp3");
   expect(screen.getByRole("checkbox", { name: "Select voice-1.mp3 for training" })).toBeDisabled();
-  expect(screen.getByText("12 eligible clips · 0.500 hours across voices")).toBeInTheDocument();
+  expect(screen.getByText("12 eligible clips · 30 min 0 sec across voices")).toBeInTheDocument();
   await user.selectOptions(screen.getByLabelText("Voice to train"), "3");
   await user.click(screen.getByRole("checkbox", { name: "Select voice-1.mp3 for training" }));
   await user.click(screen.getByRole("checkbox", { name: "Select voice-2.mp3 for training" }));
   expect(screen.getByText("Training done", { exact: true })).toBeInTheDocument();
   expect(
-    screen.getByText("2 recordings · 24 eligible clips · 1.500 training hours"),
+    screen.getByText(
+      "2 recordings · 24 eligible clips · 1 hr 30 min 0 sec eligible training audio",
+    ),
   ).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Prepare selected for training" }));
   await waitFor(() => expect(sent).toHaveLength(1));

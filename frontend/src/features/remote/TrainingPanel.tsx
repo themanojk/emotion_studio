@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { CheckpointPanel } from "./CheckpointPanel";
 import { TrainingPagination } from "./TrainingPagination";
 import { TrainingRunCard } from "./TrainingRunCard";
+import { trainingDuration } from "./trainingDuration";
 
 const filters = [
   { id: "all", label: "All" },
@@ -220,14 +221,14 @@ export function TrainingPanel() {
                       {record.file_name}
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      {recordingClips} eligible clips · {(recordingSeconds / 3600).toFixed(3)} hours
-                      across voices
+                      {recordingClips} eligible clips · {trainingDuration(recordingSeconds)} across
+                      voices
                     </span>
                     <span className="block text-xs text-muted-foreground">
                       {!speakerId
                         ? "Choose a voice to see what will be included in training."
                         : count
-                          ? `${count} clips · ${(seconds / 3600).toFixed(3)} training hours (${seconds < 60 ? `${seconds.toFixed(1)} seconds` : `${(seconds / 60).toFixed(1)} minutes`}) for ${voice?.name}`
+                          ? `${count} clips · ${trainingDuration(seconds)} for ${voice?.name}`
                           : "No eligible clips assigned to the selected voice."}
                     </span>
                     <span
@@ -255,7 +256,7 @@ export function TrainingPanel() {
           <p className="text-sm">
             <strong className="block" aria-live="polite">
               {selected.length} recordings · {selectedClips} eligible clips ·{" "}
-              {(selectedSeconds / 3600).toFixed(3)} training hours
+              {trainingDuration(selectedSeconds)} eligible training audio
             </strong>
             Duration counts only eligible clips for the selected voice, once per clip. Preparation
             validates and stages data without allocating a GPU. A separate Start paid training
