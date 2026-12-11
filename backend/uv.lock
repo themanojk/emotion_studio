@@ -586,6 +586,19 @@ dependencies = [
     { name = "yt-dlp" },
 ]
 
+[package.optional-dependencies]
+remote-cpu = [
+    { name = "vosk" },
+]
+remote-gpu = [
+    { name = "librosa" },
+    { name = "matplotlib" },
+    { name = "panns-inference" },
+    { name = "pyannote-audio" },
+    { name = "torch" },
+    { name = "torchlibrosa" },
+]
+
 [package.dev-dependencies]
 dev = [
     { name = "httpx" },
@@ -616,8 +629,12 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "flask", specifier = ">=3.0" },
     { name = "google-cloud-storage", specifier = ">=3.1,<4" },
+    { name = "librosa", marker = "extra == 'remote-gpu'", specifier = ">=0.10" },
+    { name = "matplotlib", marker = "extra == 'remote-gpu'", specifier = ">=3.8" },
     { name = "numpy", specifier = ">=1.26" },
+    { name = "panns-inference", marker = "extra == 'remote-gpu'", specifier = "==0.1.1" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
+    { name = "pyannote-audio", marker = "extra == 'remote-gpu'", specifier = ">=4.0" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pydantic-settings", specifier = ">=2.6" },
     { name = "python-multipart", specifier = ">=0.0.34" },
@@ -626,9 +643,14 @@ requires-dist = [
     { name = "soundfile", specifier = ">=0.12" },
     { name = "soxr", specifier = ">=0.5" },
     { name = "sqlalchemy", specifier = ">=2.0.36" },
+    { name = "torch", marker = "extra == 'remote-gpu'", specifier = ">=2.4" },
+    { name = "torchlibrosa", marker = "extra == 'remote-gpu'", specifier = ">=0.1" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
+    { name = "vosk", marker = "sys_platform == 'darwin' and extra == 'remote-cpu'", specifier = ">=0.3.42,<0.3.45" },
+    { name = "vosk", marker = "sys_platform != 'darwin' and extra == 'remote-cpu'", specifier = ">=0.3.42" },
     { name = "yt-dlp", specifier = ">=2025.1.26" },
 ]
+provides-extras = ["remote-cpu", "remote-gpu"]
 
 [package.metadata.requires-dev]
 dev = [

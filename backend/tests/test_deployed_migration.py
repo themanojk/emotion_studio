@@ -1,6 +1,7 @@
 """Upgrade the actually deployed 0006 branch while retaining its existing project setting."""
 
 from alembic import command
+from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, select, text
 
 from emotion_clips.db import session_scope
@@ -27,7 +28,10 @@ def test_upgrade_from_deployed_0006_keeps_existing_data(url):
         source = session.scalar(select(Source))
         assert source.file_name == "existing.wav" and source.licence_note == "existing evidence"
         assert source.normalized_sha256 is None and source.youtube_video_id is None
-        assert session.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "f720merge"
+        assert (
+            session.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+            == ScriptDirectory.from_config(alembic_config(url)).get_current_head()
+        )
     assert {"snippet_uri", "snippet_key"} <= {c["name"] for c in inspect(connect(url)).get_columns("moments")}
 
 

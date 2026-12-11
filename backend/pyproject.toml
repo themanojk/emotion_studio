@@ -23,6 +23,17 @@ dependencies = [
     "python-multipart>=0.0.34",
 ]
 
+[project.optional-dependencies]
+# Only what a remote (RunPod) worker of one kind needs; see deploy/ and docs/remote-processing.md.
+remote-cpu = [
+    "vosk>=0.3.42,<0.3.45; sys_platform == 'darwin'",
+    "vosk>=0.3.42; sys_platform != 'darwin'",
+]
+remote-gpu = [
+    "librosa>=0.10", "torch>=2.4", "torchlibrosa>=0.1", "matplotlib>=3.8",
+    "panns-inference==0.1.1", "pyannote.audio>=4.0",
+]
+
 [project.scripts]
 emotion-clips = "emotion_clips.cli:entry"
 

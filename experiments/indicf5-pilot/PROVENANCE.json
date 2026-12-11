@@ -1,0 +1,33 @@
+{
+  "source_commit": "c781145",
+  "files": {
+    "trainer.py": {
+      "source": "indicf5-worker/experiments/hindi_training.py",
+      "source_sha256": "2887f46a13ef921246525e3bde962e9285bfed32f6d10c75a12938ae1f743bb8"
+    },
+    "test_original_training.py": {
+      "source": "indicf5-worker/experiments/test_hindi_training.py",
+      "source_sha256": "ea42ed651521c9fd5c2de9fe9ff602d2cabccb3289947c899ebce5db8b659341"
+    },
+    "model_loader.py": {
+      "source": "indicf5-worker/model_loader.py",
+      "source_sha256": "7953e40b3529bcb1f0194b4e5c71483fdd3541e5d059147d48a05f88fcdde4f3"
+    },
+    "contracts.py": {
+      "source": "indicf5-worker/contracts.py",
+      "source_sha256": "e11bb6ebb11e98628453bbc889fb8005eed76f0f23aff40ec699366a46e05921"
+    },
+    "install_models.py": {
+      "source": "indicf5-worker/install_models.py",
+      "source_sha256": "924ffefac4f6b5802591c78fcce7ef88eef1a566d8d730d8ab230e0b97b4bfc1"
+    },
+    "requirements.txt": {
+      "source": "training-worker/indic_requirements.txt",
+      "source_sha256": "cacd94bff99483f12fa16d6692569f05384f892107a7b15919f6ec21173fc45e"
+    },
+    "runner.py": {
+      "source": "training-worker/indic_runner.py",
+      "source_sha256": "15f92600cf53494e217fd0e1041eaddc7c6a431d11b89dbc52853381d2f3ed44"
+    }
+  }
+}

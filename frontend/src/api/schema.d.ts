@@ -747,6 +747,126 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/remote-jobs/configuration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Configuration */
+        get: operations["configuration_api_v1_remote_jobs_configuration_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote-jobs/recordings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recordings */
+        get: operations["recordings_api_v1_remote_jobs_recordings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote-jobs/batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Batch */
+        post: operations["create_batch_api_v1_remote_jobs_batches_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote-jobs/{job_id}/reprocess": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reprocess Job */
+        post: operations["reprocess_job_api_v1_remote_jobs__job_id__reprocess_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Jobs */
+        get: operations["list_jobs_api_v1_remote_jobs_get"];
+        put?: never;
+        /** Create Job */
+        post: operations["create_job_api_v1_remote_jobs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote-jobs/{job_id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Job */
+        post: operations["start_job_api_v1_remote_jobs__job_id__start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote-jobs/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Job */
+        post: operations["cancel_job_api_v1_remote_jobs__job_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1466,6 +1586,255 @@ export interface components {
             permitted_scope?: string | null;
             /** Expiry */
             expiry?: string | null;
+        };
+        /** RemoteBatchCreate */
+        RemoteBatchCreate: {
+            /** Job Ids */
+            job_ids: string[];
+        };
+        /** RemoteConfiguration */
+        RemoteConfiguration: {
+            /** Blockers */
+            blockers: string[];
+            /** Projects */
+            projects: components["schemas"]["RemoteProjectOption"][];
+            /** Gpu Candidates */
+            gpu_candidates: string[];
+            /** Cpu Cores */
+            cpu_cores: number;
+            /** Cpu Type */
+            cpu_type: string;
+            /** Gpu Max Hourly Usd */
+            gpu_max_hourly_usd: number;
+            /** Cpu Max Hourly Usd */
+            cpu_max_hourly_usd: number;
+            /** Stage Timeout Seconds */
+            stage_timeout_seconds: number;
+        };
+        /** RemoteJobCreate */
+        RemoteJobCreate: {
+            /** Source Uri */
+            source_uri: string;
+            /** Project Id */
+            project_id: number;
+            /**
+             * Authorized Media
+             * @default true
+             */
+            authorized_media: boolean;
+        };
+        /** RemoteJobOut */
+        RemoteJobOut: {
+            /** Id */
+            id: string;
+            /** Project Id */
+            project_id: number;
+            /** Source Uri */
+            source_uri: string;
+            /** Output Uri */
+            output_uri: string;
+            /** Status */
+            status: string;
+            /** Stage */
+            stage: string;
+            /** Provider Status */
+            provider_status: string | null;
+            /** Gpu Type */
+            gpu_type: string | null;
+            /** Stage Hourly Usd */
+            stage_hourly_usd: number | null;
+            /** Gpu Seconds */
+            gpu_seconds: number;
+            /** Cpu Seconds */
+            cpu_seconds: number;
+            /** Error */
+            error: string | null;
+            progress: components["schemas"]["RemoteProgress"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Timeline */
+            timeline?: components["schemas"]["RemoteStep"][];
+            /**
+             * Gpu Status
+             * @default pending
+             */
+            gpu_status: string;
+            /**
+             * Cpu Status
+             * @default pending
+             */
+            cpu_status: string;
+            /**
+             * Allocated Cpu Cores
+             * @default 0
+             */
+            allocated_cpu_cores: number;
+            /**
+             * Configured Cpu Workers
+             * @default 0
+             */
+            configured_cpu_workers: number;
+            /** Auto Stop At */
+            auto_stop_at?: string | null;
+            /**
+             * Recording Count
+             * @default 1
+             */
+            recording_count: number;
+            /** Batch Parent */
+            batch_parent?: string | null;
+        };
+        /** RemoteProgress */
+        RemoteProgress: {
+            /**
+             * Step
+             * @default Waiting
+             */
+            step: string;
+            /** Completed */
+            completed?: number | null;
+            /** Total */
+            total?: number | null;
+            /**
+             * Unit
+             * @default
+             */
+            unit: string;
+            /**
+             * Elapsed Seconds
+             * @default 0
+             */
+            elapsed_seconds: number;
+            /** Updated At */
+            updated_at?: string | null;
+            /** Processed Audio Ms */
+            processed_audio_ms?: number | null;
+            /** Selected Audio Ms */
+            selected_audio_ms?: number | null;
+            /** Duration Ms */
+            duration_ms?: number | null;
+            /** Total Clips */
+            total_clips?: number | null;
+            /** Completed Clips */
+            completed_clips?: number | null;
+            /** Analyzed Audio Ms */
+            analyzed_audio_ms?: number | null;
+            /**
+             * Step Elapsed Seconds
+             * @default 0
+             */
+            step_elapsed_seconds: number;
+            /**
+             * Active Workers
+             * @default 0
+             */
+            active_workers: number;
+            /**
+             * Active Uploads
+             * @default 0
+             */
+            active_uploads: number;
+            /**
+             * Upload Worker Limit
+             * @default 0
+             */
+            upload_worker_limit: number;
+            /**
+             * Worker Limit
+             * @default 0
+             */
+            worker_limit: number;
+            /** Cpu Cores Used */
+            cpu_cores_used?: number | null;
+            /** Cpu Capacity Cores */
+            cpu_capacity_cores?: number | null;
+            /** Cpu Utilization Percent */
+            cpu_utilization_percent?: number | null;
+            /** Cpu Average Cores Used */
+            cpu_average_cores_used?: number | null;
+            /** Cpu Peak Cores Used */
+            cpu_peak_cores_used?: number | null;
+            /** Memory Bytes */
+            memory_bytes?: number | null;
+            /** Memory Limit Bytes */
+            memory_limit_bytes?: number | null;
+            /** Memory Peak Bytes */
+            memory_peak_bytes?: number | null;
+            /** Memory Working Set Bytes */
+            memory_working_set_bytes?: number | null;
+            /** Memory Peak Working Set Bytes */
+            memory_peak_working_set_bytes?: number | null;
+            /** Metrics Source */
+            metrics_source?: string | null;
+            /** Current Recording */
+            current_recording?: string | null;
+            /** Batch Completed */
+            batch_completed?: number | null;
+            /** Batch Total */
+            batch_total?: number | null;
+        };
+        /** RemoteProjectOption */
+        RemoteProjectOption: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+        };
+        /** RemoteRecording */
+        RemoteRecording: {
+            /** Uri */
+            uri: string;
+            /** File Name */
+            file_name: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Generation */
+            generation: number;
+            /** Status */
+            status: string;
+            /** Job Id */
+            job_id?: string | null;
+            /** Output Uri */
+            output_uri?: string | null;
+            /** Batch Parent */
+            batch_parent?: string | null;
+        };
+        /** RemoteStep */
+        RemoteStep: {
+            /** Stage */
+            stage: string;
+            /** Attempt */
+            attempt: number;
+            /** Name */
+            name: string;
+            /** Status */
+            status: string;
+            /** Started At */
+            started_at: string;
+            /** Ended At */
+            ended_at?: string | null;
+            /**
+             * Elapsed Seconds
+             * @default 0
+             */
+            elapsed_seconds: number;
+            /** Completed */
+            completed?: number | null;
+            /** Total */
+            total?: number | null;
+            /**
+             * Unit
+             * @default
+             */
+            unit: string;
         };
         /** ReviewBlock */
         ReviewBlock: {
@@ -3409,6 +3778,279 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MergeResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    configuration_api_v1_remote_jobs_configuration_get: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteConfiguration"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recordings_api_v1_remote_jobs_recordings_get: {
+        parameters: {
+            query: {
+                project_id: number;
+                tenant?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteRecording"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_batch_api_v1_remote_jobs_batches_post: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoteBatchCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteJobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reprocess_job_api_v1_remote_jobs__job_id__reprocess_post: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteJobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_jobs_api_v1_remote_jobs_get: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteJobOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_job_api_v1_remote_jobs_post: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoteJobCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteJobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_job_api_v1_remote_jobs__job_id__start_post: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteJobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_job_api_v1_remote_jobs__job_id__cancel_post: {
+        parameters: {
+            query?: {
+                tenant?: string | null;
+            };
+            header?: {
+                "X-User-Handle"?: string | null;
+            };
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteJobOut"];
                 };
             };
             /** @description Validation Error */
