@@ -308,7 +308,12 @@ class DBHook:
         from .db.repo import acting_user, get_tenant, start_run
         from .services.library import save_upload
 
-        params = {k: v for k, v in vars(self.args).items() if k not in ("hf_token",)}
+        # stored as JSON on the run: paths as text
+        params = {
+            k: str(v) if isinstance(v, Path) else v
+            for k, v in vars(self.args).items()
+            if k not in ("hf_token",)
+        }
         with session_scope() as s:
             tenant = get_tenant(s, self.args.tenant)
             run = s.get(Run, self.args.run_id) if self.args.run_id else None
