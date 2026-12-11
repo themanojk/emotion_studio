@@ -44,7 +44,7 @@ PLANS: dict[str, list[Step]] = {
     ],
     BUILD: [
         Step("start", "Getting ready", ("starting the build",)),
-        Step("laugh", "Finding the laughs", ("laughter",)),
+        Step("laugh", "Locating the laughs (from the scan's scores)", ("laughter",)),
         Step("speakers", "Finding who speaks", ("diarization",)),
         Step("voices", "Matching voices", ("voices",)),
         Step("clips", "Transcribing and cutting clips", ("clip ",)),

@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 
+import numpy as np
 from sqlalchemy import select
 
 from emotion_clips.db import Moment, session_scope
@@ -82,3 +83,27 @@ def test_the_library_says_how_far_each_recording_got(api, url, tmp_path):  # noq
     api.post(f"/api/v1/runs/{run['id']}/cancel", headers=MK)
     p = api.get("/api/v1/sources").json()[0]["progress"]
     assert p["state"] == "failed" and p["error"].startswith("cancelled")
+
+
+def test_a_build_uses_the_scores_its_scan_saved(tmp_path):
+    from emotion_clips.pipeline.detect import SED_FPS, SavedScores
+
+    sr, seconds = 16000, 10
+    y = np.zeros(sr * seconds, dtype=np.float32)
+    made = []
+
+    class Model:
+        def frame_probs(self, y, sr, progress=None):
+            return {"laugh": np.ones(3)}
+
+    def model():
+        made.append(1)
+        return Model()
+
+    for name in ("laugh", "music", "crowd"):
+        np.save(tmp_path / f"{name}.npy", np.full(seconds * SED_FPS, 0.5, dtype=np.float32))
+    probs = SavedScores(tmp_path, model).frame_probs(y, sr)
+    assert set(probs) == {"laugh", "music", "crowd"} and made == []  # the model is never loaded
+    longer = np.zeros(sr * 60, dtype=np.float32)  # not this recording's scores: ask the model
+    assert SavedScores(tmp_path, model).frame_probs(longer, sr)["laugh"].tolist() == [1, 1, 1] and made == [1]
+    assert SavedScores(tmp_path / "none", model).frame_probs(y, sr)["laugh"].size == 3

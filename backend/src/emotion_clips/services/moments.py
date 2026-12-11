@@ -662,6 +662,7 @@ def run_build(run_id: int) -> None:
             "--tenant", tenant_slug,
             "--run-id", str(run_id),
             "--permission",
+            "--saved-scores", str(cache_dir(src)),
         ]  # fmt: skip
         if run.params.get("by"):
             argv += ["--reviewer", str(run.params["by"])]
