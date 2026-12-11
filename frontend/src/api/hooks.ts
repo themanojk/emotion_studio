@@ -171,11 +171,18 @@ export type ClipFilter = {
   text?: string;
 };
 
-export function useClips(filter: ClipFilter) {
+/** Clips matching `filter`: the first 500, or one `page` of them (the previous page stays on
+ * screen while the next one loads). */
+export function useClips(filter: ClipFilter, page?: { limit: number; offset: number }) {
   return useQuery({
-    queryKey: ["clips", filter],
+    queryKey: ["clips", filter, page ?? null],
     queryFn: () =>
-      unwrap(api.GET("/api/v1/clips", { params: { query: { ...filter, limit: 500 } } })),
+      unwrap(
+        api.GET("/api/v1/clips", {
+          params: { query: { ...filter, limit: page?.limit ?? 500, offset: page?.offset ?? 0 } },
+        }),
+      ),
+    placeholderData: page ? keepPreviousData : undefined,
   });
 }
 

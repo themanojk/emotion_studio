@@ -34,10 +34,12 @@ const speaker = (over: Partial<SpeakerSummary>): SpeakerSummary => ({
 
 let speakers: SpeakerSummary[] = [];
 let sources: { id: number; file_name: string }[] = [];
+let clipTotal = 1;
 
 beforeEach(() => {
   calls = [];
   sources = [];
+  clipTotal = 1;
   speakers = [speaker({}), speaker({ id: 2, key: "spk_002", clips: 2, approved: 0, seconds: 0 })];
   vi.stubGlobal(
     "fetch",
@@ -77,7 +79,7 @@ beforeEach(() => {
       if (path === "/api/v1/sources") return json(sources);
       if (path === "/api/v1/clips")
         return json({
-          total: 1,
+          total: clipTotal,
           items: [clipSummary({ verbatim_text: "भाई बड़ा भाई हूँ", speaker_confirmed: true })],
         });
       return json({ detail: "not found" }, 404);
@@ -177,6 +179,28 @@ test("clips: with a recording picked, only its speakers are offered", async () =
   await userEvent.selectOptions(screen.getByLabelText("Speaker"), "3");
   await userEvent.selectOptions(screen.getByLabelText("Recording"), "5");
   expect(new URLSearchParams(router.state.location.search).get("speaker")).toBe("3"); // in both
+});
+
+test("clips: a page at a time, the page in the URL", async () => {
+  clipTotal = 120;
+  const router = renderAt("/clips?speaker=1");
+  const offsets = () =>
+    calls
+      .filter((c) => c.url.pathname === "/api/v1/clips")
+      .map((c) => [c.url.searchParams.get("limit"), c.url.searchParams.get("offset")]);
+  expect(await screen.findByText("Page 1 of 3")).toBeInTheDocument();
+  expect(offsets()).toContainEqual(["50", "0"]);
+  expect(screen.getByRole("button", { name: /Previous/ })).toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: /Next/ }));
+  expect(await screen.findByText("Page 2 of 3")).toBeInTheDocument();
+  expect(offsets()).toContainEqual(["50", "50"]);
+  expect(Object.fromEntries(new URLSearchParams(router.state.location.search))).toEqual({
+    speaker: "1",
+    page: "2",
+  });
+  // a new filter starts again at the first page
+  await userEvent.selectOptions(screen.getByLabelText("Status"), "approved");
+  expect(new URLSearchParams(router.state.location.search).get("page")).toBeNull();
 });
 
 test("create a named speaker from the Speakers page before uploading audio", async () => {

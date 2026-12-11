@@ -1,4 +1,4 @@
-import { AudioLinesIcon, SearchIcon, XIcon } from "lucide-react";
+import { AudioLinesIcon, ChevronLeftIcon, ChevronRightIcon, SearchIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 
@@ -25,12 +25,35 @@ const STATUS_OPTIONS: { value: QueueStatus; label: string }[] = [
   { value: "rejected", label: labelName("rejected") },
 ];
 
+const PAGE_SIZE = 50;
+
 /** Every clip in the library: filter by status, speaker, recording, readiness or words; play
  * one in place, or open it. */
 export function ClipsPage() {
   const [params, setParams] = useSearchParams();
   const filter = clipsFilter(params);
-  const { data, isPending, error } = useClips(filter);
+  // ?page=N alongside the filters; a new filter starts again at page 1 (clipsParams drops it)
+  const page = Math.max(1, Number(params.get("page")) || 1);
+  const { data, isPending, error } = useClips(filter, {
+    limit: PAGE_SIZE,
+    offset: (page - 1) * PAGE_SIZE,
+  });
+  const pages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
+  const first = (page - 1) * PAGE_SIZE + 1;
+  const last = (page - 1) * PAGE_SIZE + (data?.items.length ?? 0);
+
+  // past the last page (fewer clips now, or an old link): the last one
+  useEffect(() => {
+    if (data && page > pages) goTo(pages);
+  });
+
+  function goTo(n: number) {
+    const next = new URLSearchParams(params);
+    if (n > 1) next.set("page", String(n));
+    else next.delete("page");
+    setParams(next, { replace: true });
+    window.scrollTo({ top: 0 });
+  }
   const { data: speakers } = useSpeakers();
   const { data: sources } = useSources();
   const [text, setText] = useState(filter.text ?? "");
@@ -160,8 +183,9 @@ export function ClipsPage() {
           )}
           {data && (
             <p className="ml-auto text-sm text-muted-foreground" aria-live="polite">
-              {data.total} clip{data.total === 1 ? "" : "s"}
-              {data.total > data.items.length && ` (first ${data.items.length} shown)`}
+              {data.total > data.items.length && data.items.length > 0
+                ? `${first}–${last} of ${data.total} clips`
+                : `${data.total} clip${data.total === 1 ? "" : "s"}`}
             </p>
           )}
         </div>
@@ -176,7 +200,35 @@ export function ClipsPage() {
                 : "Upload a recording in Library, answer its moments and build clips."}
             </EmptyState>
           ) : (
-            <ClipTable items={data?.items ?? []} />
+            <>
+              <ClipTable items={data?.items ?? []} />
+              {pages > 1 && (
+                <nav
+                  aria-label="Pages"
+                  className="flex items-center justify-end gap-2 border-t px-4 py-3 text-sm"
+                >
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={page <= 1}
+                    onClick={() => goTo(page - 1)}
+                  >
+                    <ChevronLeftIcon aria-hidden /> Previous
+                  </Button>
+                  <span className="text-muted-foreground" aria-live="polite">
+                    Page {Math.min(page, pages)} of {pages}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={page >= pages}
+                    onClick={() => goTo(page + 1)}
+                  >
+                    Next <ChevronRightIcon aria-hidden />
+                  </Button>
+                </nav>
+              )}
+            </>
           )}
         </QueryState>
       </Card>
